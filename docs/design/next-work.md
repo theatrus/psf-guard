@@ -107,7 +107,7 @@ PSF Studio comes first.
 | # | Item | Status |
 |---|---|---|
 | 40 | One canvas for every filter of a picture in PSF Studio: one telescope's frame, or all the sky covered | Done (2026-12-23) |
-| 41 | Mosaics from several telescopes in PSF Studio | Needs a Seiza change for weights by pixel |
+| 41 | Mosaics from several telescopes in PSF Studio | Done (2026-12-23), with the weights by pixel of [theatrus/seiza#646](https://github.com/theatrus/seiza/pull/646) |
 | 42 | Fused stacks in PSF Guard, inside one catalog | Not started |
 | 43 | Fused projects across catalogs, kept in a `fusion.sqlite` of their own, with a fused stack for each filter, a record of the rig, frames and share behind each, and links both ways; includes mosaics whose panels Director divides between rigs | Not started |
 | 44 | Color pictures from fused stacks | Not started |

@@ -2,7 +2,10 @@
 //! of the stack, and how many samples the stack left out there. A noisy
 //! patch or a dark hole in a stack shows in one map or the other.
 //!
-//! Seiza measures both in its stack report, as block means on a grid of at
+//! Beside them is how much the frames' weights add up to at each place, which
+//! is how deep the stack is there: fusion counts the stack by it.
+//!
+//! Seiza measures the first two in its stack report, as block means on a grid of at
 //! most 128 by 128 cells. PSF Guard turns the two maps the way it turns the
 //! stack and keeps them beside the stack's FITS.
 
@@ -46,6 +49,13 @@ pub struct StackMaps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub rejected: Option<Vec<f32>>,
+    /// The weights of the frames that reached a pixel, added up, in the
+    /// order of `coverage`. The mean is over the pixels of a cell that any
+    /// frame reached. Fusion counts a stack for more where this is higher.
+    /// Absent for a stack made before PSF Guard 0.17.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub weight: Option<Vec<f32>>,
 }
 
 impl StackMaps {
@@ -69,9 +79,28 @@ impl StackMaps {
             height: coverage.height,
             channels: coverage.channels,
             accepted_frames: report.accepted_frames,
+            weight: Some(weight_map(snapshot, coverage.width, coverage.height)),
             coverage: coverage.values.iter().map(|&value| value as f32).collect(),
             rejected,
         })
+    }
+
+    /// How deep the stack is in each cell, for fusion: one value for a
+    /// cell, whatever the stack's channels. It is the frames' weights, or
+    /// how many frames there were for maps that do not have the weights.
+    /// `None` when no frame reached any cell.
+    pub fn depth(&self) -> Option<seiza_stacking::LinearImage> {
+        let values: Vec<f32> = self
+            .weight
+            .as_ref()
+            .unwrap_or(&self.coverage)
+            .chunks_exact(self.channels)
+            .map(|cell| cell.iter().sum::<f32>() / self.channels as f32)
+            .collect();
+        if !values.iter().any(|value| *value > 0.0) {
+            return None;
+        }
+        seiza_stacking::LinearImage::new(self.width, self.height, 1, values).ok()
     }
 
     /// These maps turned as the stack was turned for publishing.
@@ -103,8 +132,11 @@ impl StackMaps {
             };
         }
         let cells = width * height * self.channels;
-        let mut coverage = vec![0.0; cells];
-        let mut rejected = self.rejected.as_ref().map(|_| vec![0.0; cells]);
+        let turned = |map: &Vec<f32>| (vec![0.0; cells], map.clone());
+        // Each of the stack's maps, turned, and as it is.
+        let mut coverage = turned(&self.coverage);
+        let mut rejected = self.rejected.as_ref().map(turned);
+        let mut weight = self.weight.as_ref().map(turned);
         for row in 0..height {
             for column in 0..width {
                 // The published pixel at the cell's centre. Pixels count
@@ -124,12 +156,12 @@ impl StackMaps {
                 let source_row = ((down * self.height as f64) as usize).min(self.height - 1);
                 let from = (source_row * self.width + source_column) * self.channels;
                 let to = (row * width + column) * self.channels;
-                coverage[to..to + self.channels]
-                    .copy_from_slice(&self.coverage[from..from + self.channels]);
-                if let (Some(rejected), Some(source)) = (rejected.as_mut(), self.rejected.as_ref())
+                for (turned, map) in std::iter::once(&mut coverage)
+                    .chain(&mut rejected)
+                    .chain(&mut weight)
                 {
-                    rejected[to..to + self.channels]
-                        .copy_from_slice(&source[from..from + self.channels]);
+                    turned[to..to + self.channels]
+                        .copy_from_slice(&map[from..from + self.channels]);
                 }
             }
         }
@@ -141,8 +173,9 @@ impl StackMaps {
             height,
             channels: self.channels,
             accepted_frames: self.accepted_frames,
-            coverage,
-            rejected,
+            coverage: coverage.0,
+            rejected: rejected.map(|(turned, _)| turned),
+            weight: weight.map(|(turned, _)| turned),
         }
     }
 
@@ -211,8 +244,40 @@ impl StackMaps {
             && self.stack_width > 0
             && self.stack_height > 0
             && self.coverage.len() == cells
-            && self.rejected.as_ref().is_none_or(|map| map.len() == cells)
+            && [&self.rejected, &self.weight]
+                .into_iter()
+                .flatten()
+                .all(|map| map.len() == cells)
     }
+}
+
+/// The sum of the frames' weights in each of `width` by `height` cells of
+/// `snapshot`, for each channel: the mean over the cell's pixels that any
+/// frame reached, so a cell at the edge of a mosaic is as deep as the part
+/// of it with data.
+fn weight_map(snapshot: &seiza_stacking::StackSnapshot, width: usize, height: usize) -> Vec<f32> {
+    let image = &snapshot.image;
+    let channels = image.channels;
+    let mut sums = vec![0.0_f64; width * height * channels];
+    let mut counts = vec![0_u32; sums.len()];
+    for (at, &reached) in snapshot.coverage.iter().enumerate() {
+        if reached == 0 {
+            continue;
+        }
+        let pixel = at / channels;
+        let (x, y) = (pixel % image.width, pixel / image.width);
+        let cell = (y * height / image.height) * width + x * width / image.width;
+        let to = cell * channels + at % channels;
+        sums[to] += match &snapshot.weight_sum {
+            Some(weights) => f64::from(weights[at]),
+            None => f64::from(reached),
+        };
+        counts[to] += 1;
+    }
+    sums.iter()
+        .zip(&counts)
+        .map(|(&sum, &count)| (sum / f64::from(count.max(1))) as f32)
+        .collect()
 }
 
 /// One of a stack's maps as shades of gray, for a picture of it.
@@ -340,6 +405,7 @@ mod tests {
             channels: 1,
             accepted_frames: 9,
             rejected: Some(coverage.iter().map(|n| n * 10.0).collect()),
+            weight: Some(coverage.iter().map(|n| n * 0.5).collect()),
             coverage,
         }
     }
@@ -376,6 +442,10 @@ mod tests {
         assert_eq!(
             turned.rejected.unwrap(),
             expected.iter().map(|n| n * 10.0).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            turned.weight.unwrap(),
+            expected.iter().map(|n| n * 0.5).collect::<Vec<_>>()
         );
     }
 
@@ -435,6 +505,52 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&maps).unwrap()).unwrap();
         assert!(read_stack_maps(&path).is_err());
     }
+
+    #[test]
+    fn a_stack_s_depth_is_its_frames_weights_where_it_has_data() {
+        // 256 pixels across make 128 cells of two. The last 64 pixels have
+        // no frame, and neither does every second pixel of the first 64.
+        let (width, height) = (256, 4);
+        let reached = |x: usize| !(x >= 192 || x < 64 && x % 2 == 1);
+        let coverage: Vec<u32> = (0..width * height)
+            .map(|at| match at % width {
+                x if !reached(x) => 0,
+                x if x < 128 => 4,
+                _ => 8,
+            })
+            .collect();
+        let ones =
+            seiza_stacking::LinearImage::new(width, height, 1, vec![1.0; width * height]).unwrap();
+        let snapshot = seiza_stacking::StackSnapshot {
+            image: ones.clone(),
+            variance: ones,
+            weight_sum: Some(coverage.iter().map(|&count| count as f32 * 0.25).collect()),
+            coverage,
+            rejected_samples: vec![0; width * height],
+            accepted_frames: 8,
+            rejected_frames: 0,
+            acquisition: Default::default(),
+        };
+        let maps = StackMaps::of_snapshot(&snapshot).unwrap();
+        let weight = maps.weight.as_ref().unwrap();
+        // The cells half without data are as deep as the pixels with it.
+        assert_eq!((maps.coverage[3], weight[3]), (2.0, 1.0));
+        assert_eq!((weight[40], weight[70], weight[127]), (1.0, 2.0, 0.0));
+        assert_eq!(maps.depth().unwrap().data, *weight);
+        // Without the weights, the depth is how many frames there were.
+        let older = StackMaps {
+            weight: None,
+            ..maps.clone()
+        };
+        assert_eq!(older.depth().unwrap().data, maps.coverage);
+        let empty = StackMaps {
+            coverage: vec![0.0; 6],
+            weight: None,
+            ..counted(3, 2)
+        };
+        assert!(empty.depth().is_none());
+    }
+
     #[test]
     fn a_map_is_shaded_from_black_to_white_at_its_highest_cell() {
         let shaded = counted(2, 2).shaded_coverage(None);
@@ -452,6 +568,7 @@ mod tests {
             channels: 3,
             coverage: vec![3.0, 6.0, 9.0, 6.0, 6.0, 6.0],
             rejected: None,
+            weight: None,
             ..counted(2, 1)
         };
         // The mean of the first cell's channels equals the second's.

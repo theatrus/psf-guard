@@ -35,6 +35,7 @@ pub mod hosted;
 pub mod ids;
 pub mod models;
 pub mod stacking;
+pub mod telescopes;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod ts_schema;

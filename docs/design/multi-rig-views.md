@@ -230,7 +230,8 @@ of them.
 | PSF Studio, from stack files | Fuses two or more stacks of one channel. |
 | PSF Studio, from a server target | Opens the stacks of one target in one catalog. It cannot add another rig's stacks. |
 | PSF Guard | Never fuses. Each stack is made from one catalog's frames, and lights of every camera in that catalog go into the same stack. |
-| Mosaics | All lights are stacked together, whatever telescope they are from. |
+| Mosaics in PSF Studio | Stacks each telescope's panels that touch, then fuses the stacks. |
+| Mosaics in PSF Guard | All lights in the catalog are stacked together, whatever telescope they are from. |
 
 Seiza has what is needed. `FusionInput::prepare` resamples a solved stack
 onto any grid, and `fuse` weights each stack by how sharp and how clean it
@@ -267,16 +268,19 @@ same steps:
    that do not touch are linked through the stacks between them, which
    Seiza can do since 0.73.3.
 
-Three things need work before the result can be trusted:
+What limits the result:
 
-- **Uneven depth.** `fuse` gives each stack one noise level for its whole
-  area. A mosaic with 40 frames on one panel and 5 on the next would be
-  weighted as if both were equally clean. Seiza needs to accept a weight for
-  each pixel. The coverage map every new stack keeps supplies it. This is a
-  Seiza change.
-- **Uneven sharpness.** `fuse` also measures one star width for each stack.
-  Panels shot on nights with different seeing differ. Measure how much this
-  costs on real mosaics before deciding whether Seiza should handle it.
+- **Uneven depth.** A mosaic can have 40 frames on one panel and 5 on the
+  next. `fuse` measures one noise level for each stack, and takes a depth map
+  that says how the noise differs across it. The maps every new stack keeps
+  supply the depth. Checked on four panels divided unevenly between two
+  telescopes: the noise is within about 7% of one stack of all the frames, in
+  every panel.
+- **Uneven sharpness.** `fuse` measures one star width for each stack, so it
+  does not follow panels shot on nights with different seeing. In a mosaic
+  with a deep close-up whose stars were 11% wider, the close-up made the
+  stars there 8% wider and cut the noise to a third. Not handled by panel
+  yet.
 - **Memory.** `fuse` needs about 16 bytes for each pixel of each stack, plus
   40 for each pixel of the canvas. Two mono stacks on a 300-megapixel canvas
   need about 22 GB. The canvas therefore uses coarser pixels when the finest
@@ -294,15 +298,16 @@ without the next. Mosaics are part of every step from step 2 on.
    - **One telescope's frame**: the frame of the telescope with the finest
      pixels, which is today's result.
    - **All the sky covered**: every telescope's field, at the finest pixel
-     scale that fits in memory. The page shows the scale used.
+     scale whose telescopes show at least a quarter of that sky, or a coarser
+     one that fits in memory. A close-up covering 2% of a wide mosaic would
+     otherwise make a 935-megapixel picture. The page shows the scale used.
 
    Every filter of a picture uses the same canvas, and a filter from a
    single telescope is resampled onto it too. A picture that is already open
    keeps its frame, so its crop and masks stay in place.
-2. **Mosaics from several telescopes in PSF Studio.** One Seiza pull request
-   for weights by pixel, then the three cases above. **Lights from several
-   telescopes** then also applies to a mosaic, which today is always stacked
-   together.
+2. **Mosaics from several telescopes in PSF Studio.** Done. **Lights from
+   several telescopes** also applies to a mosaic, and covers the three cases
+   above.
 3. **Fuse in PSF Guard, inside one catalog.** The code that sorts lights by
    telescope and camera moves from Studio's stacking workspace to a module
    both apps use. A target or mosaic with lights from two cameras gets one

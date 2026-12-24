@@ -39,7 +39,7 @@ impl Cover {
                 "The picture covers the frame of the telescope with the finest pixels. Sky that only the others show is left out."
             }
             Self::AllSky => {
-                "The picture covers every telescope's frame, at the finest pixel scale that fits in memory. A color picture is still cropped to the sky that all of its filters cover. To show more, choose Whole for the final picture's crop."
+                "The picture covers every telescope's frame. Its pixels are those of the finest telescope that shows at least a quarter of that sky, or coarser when memory is short. A color picture is still cropped to the sky that all of its filters cover. To show more, choose Whole for the final picture's crop."
             }
         }
     }
@@ -116,15 +116,19 @@ impl Canvas {
 
     /// How much of the frame of `solution` lies on the canvas, 0 to 1.
     pub fn shows(&self, solution: &StackSolution) -> f64 {
+        self.shares(&Self::of(solution))
+    }
+
+    /// How much of `frame` lies on the canvas, 0 to 1.
+    pub fn shares(&self, frame: &Self) -> f64 {
         const STEPS: u32 = 40;
-        let wcs = self.wcs();
+        let (wcs, frame_wcs) = (self.wcs(), frame.wcs());
         let at = |step: u32, size: u32| f64::from(step) / f64::from(STEPS) * f64::from(size - 1);
         let mut inside = 0;
         for row in 0..=STEPS {
             for column in 0..=STEPS {
-                let (ra, dec) = solution
-                    .wcs
-                    .pixel_to_world(at(column, solution.width), at(row, solution.height));
+                let (ra, dec) =
+                    frame_wcs.pixel_to_world(at(column, frame.width), at(row, frame.height));
                 inside += u32::from(wcs.world_to_pixel(ra, dec).is_some_and(|(x, y)| {
                     (-1.0..=f64::from(self.width)).contains(&x)
                         && (-1.0..=f64::from(self.height)).contains(&y)
@@ -297,8 +301,9 @@ pub struct SharedCanvas {
 impl SharedCanvas {
     /// Lay out a canvas for `stacks`, the plate solved stacks of every
     /// filter. For one telescope's frame, that is the stack at `on`, or the
-    /// one with the finest pixels. `most` is the most pixels the canvas may
-    /// have for all of the sky.
+    /// one with the finest pixels. For all of the sky, the canvas has the
+    /// scale and angle of the finest stack that sets its scale
+    /// ([`sets_the_scale`]). `most` is the most pixels it may then have.
     pub fn lay_out(
         stacks: &[&StackPart],
         cover: Cover,
@@ -322,10 +327,11 @@ impl SharedCanvas {
             .map(|solution| solution.wcs.scale_arcsec_per_px())
             .collect();
         let at = match cover {
-            Cover::OneFrame => on.filter(|on| *on < stacks.len()),
-            Cover::AllSky => None,
-        }
-        .unwrap_or_else(|| finest(&scales));
+            Cover::OneFrame => on
+                .filter(|on| *on < stacks.len())
+                .unwrap_or_else(|| finest(&scales)),
+            Cover::AllSky => sets_the_scale(&solutions, &scales)?,
+        };
         let canvas = match cover {
             Cover::OneFrame => Canvas::of(solutions[at]),
             Cover::AllSky => Canvas::around(&solutions, solutions[at], most)?,
@@ -336,6 +342,18 @@ impl SharedCanvas {
             telescope_scale_arcsec: scales[at],
             canvas,
         })
+    }
+
+    /// The canvas a picture stays on when its one stack, solved as
+    /// `stack`, gives way to the fused stacks of several telescopes: that
+    /// stack's frame.
+    pub fn of_stack(stack: &StackSolution, cover: Cover, name: &str) -> Self {
+        Self {
+            cover,
+            telescope: name.to_string(),
+            telescope_scale_arcsec: stack.wcs.scale_arcsec_per_px(),
+            canvas: Canvas::of(stack),
+        }
     }
 
     /// A stable name for the canvas: canvases that differ in any pixel's
@@ -390,6 +408,65 @@ pub(super) fn finest(scales: &[f64]) -> usize {
         .iter()
         .position(|scale| *scale <= 1.01 * smallest)
         .unwrap_or(0)
+}
+
+/// How much of the sky covered must be shown at a pixel scale, or a finer
+/// one, for a canvas over all of it to have that scale. The canvas then has
+/// no more than about four times the pixels that show sky at its scale.
+const SHOWN_AT_SCALE: f64 = 0.25;
+
+/// The place of the stack whose pixel scale a canvas over all of
+/// `solutions` has: the finest that, with the stacks finer still, shows
+/// [`SHOWN_AT_SCALE`] of the sky they cover. A close-up in a wide mosaic
+/// does not set the scale of the whole.
+fn sets_the_scale(solutions: &[&StackSolution], scales: &[f64]) -> Result<usize, String> {
+    const STEPS: u32 = 64;
+    let finest_of_all = finest(scales);
+    // The shape of the canvas is the same at any scale.
+    let edges: Vec<(f64, f64)> = solutions
+        .iter()
+        .flat_map(|solution| edge_of(solution))
+        .collect();
+    let center = middle_of(&edges).ok_or_else(apart)?;
+    let whole = Canvas::over(
+        &edges,
+        center,
+        solutions[finest_of_all],
+        scales[finest_of_all],
+    )?;
+    let wcs = whole.wcs();
+    let at =
+        |step: u32, size: u32| (f64::from(step) + 0.5) / f64::from(STEPS) * f64::from(size) - 0.5;
+    // The finest scale at each place that any stack shows.
+    let mut shown: Vec<f64> = (0..STEPS * STEPS)
+        .filter_map(|step| {
+            let (ra, dec) = wcs.pixel_to_world(
+                at(step % STEPS, whole.width),
+                at(step / STEPS, whole.height),
+            );
+            solutions
+                .iter()
+                .zip(scales)
+                .filter(|(solution, _)| {
+                    solution.wcs.world_to_pixel(ra, dec).is_some_and(|(x, y)| {
+                        (-0.5..f64::from(solution.width) - 0.5).contains(&x)
+                            && (-0.5..f64::from(solution.height) - 0.5).contains(&y)
+                    })
+                })
+                .map(|(_, scale)| *scale)
+                .min_by(f64::total_cmp)
+        })
+        .collect();
+    if shown.is_empty() {
+        return Ok(finest_of_all);
+    }
+    shown.sort_by(f64::total_cmp);
+    let scale = shown[((shown.len() as f64 * SHOWN_AT_SCALE) as usize).min(shown.len() - 1)];
+    // Of one telescope's stacks solved on their own, the first.
+    Ok(scales
+        .iter()
+        .position(|own| (own / scale - 1.0).abs() <= 0.01)
+        .unwrap_or(finest_of_all))
 }
 
 #[cfg(test)]
@@ -450,10 +527,10 @@ mod tests {
     #[test]
     fn all_the_sky_is_every_frame_at_the_finest_scale() {
         for (dec, flipped) in [(58.0, false), (58.0, true), (-20.0, false), (85.0, true)] {
-            let wide = part("Wide", solution((341.0, dec), (900, 600), 4.0, 35.0, false));
+            let wide = part("Wide", solution((341.0, dec), (900, 600), 2.0, 35.0, false));
             let narrow = part(
                 "Narrow",
-                solution((343.0, dec + 0.4), (800, 500), 1.0, 33.0, flipped),
+                solution((343.0, dec + 0.4), (1200, 800), 1.0, 33.0, flipped),
             );
             let laid = SharedCanvas::lay_out(&[&wide, &narrow], Cover::AllSky, None, None).unwrap();
             let canvas = &laid.canvas;
@@ -488,10 +565,13 @@ mod tests {
 
     #[test]
     fn a_canvas_that_would_not_fit_has_coarser_pixels() {
-        let wide = part("Wide", solution((341.0, 58.0), (900, 600), 4.0, 0.0, false));
+        let wide = part(
+            "Wide",
+            solution((341.0, 58.0), (1800, 1200), 2.0, 0.0, false),
+        );
         let narrow = part(
             "Narrow",
-            solution((341.0, 58.0), (800, 500), 1.0, 0.0, false),
+            solution((341.0, 58.0), (2400, 1600), 1.0, 0.0, false),
         );
         let full = SharedCanvas::lay_out(&[&wide, &narrow], Cover::AllSky, None, None).unwrap();
         let most = full.canvas.pixels() / 4;
@@ -506,6 +586,31 @@ mod tests {
              coarser than the 1.00 of Narrow so that it fits in memory"
         );
         assert_ne!(laid.id(), full.id());
+    }
+
+    /// A close-up in a wide mosaic leaves the mosaic's scale, also with
+    /// stacks of several filters, and sets it when it shows a quarter of
+    /// the sky.
+    #[test]
+    fn a_close_up_does_not_set_the_scale_of_a_mosaic() {
+        let mosaic = || {
+            part(
+                "Mosaic",
+                solution((36.0, 61.0), (2000, 1500), 4.0, 0.0, false),
+            )
+        };
+        let close = |size| part("Close-up", solution((36.2, 61.1), size, 1.0, 95.0, false));
+        let (one, other) = (close((1600, 1000)), close((1600, 1000)));
+        let wide = mosaic();
+        let laid =
+            SharedCanvas::lay_out(&[&one, &wide, &other], Cover::AllSky, None, None).unwrap();
+        assert_eq!(laid.telescope, "Mosaic");
+        assert_eq!(laid.canvas, Canvas::of(wide.solution.as_ref().unwrap()));
+        assert!(laid.place().ends_with("at 4.00 arcseconds per pixel"));
+        let large = close((5000, 3000));
+        let laid = SharedCanvas::lay_out(&[&wide, &large], Cover::AllSky, None, None).unwrap();
+        assert_eq!(laid.telescope, "Close-up");
+        assert!((laid.canvas.scale_arcsec() - 1.0).abs() < 1e-9);
     }
 
     #[test]

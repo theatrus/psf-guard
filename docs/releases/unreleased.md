@@ -23,6 +23,13 @@
   frame of the telescope with the finest pixels, as before. Pictures you already
   made keep their frame. See
   [Choose the sky in the picture](../../studio/README.md#choose-the-sky-in-the-picture).
+- PSF Studio fuses mosaics from several telescopes. It stacks each telescope's
+  panels into a mosaic of its own, then fuses the mosaics, so the telescopes
+  can have different cameras and pixel scales, and can divide the panels
+  between them. A stack counts for more in the panels where it has more frames.
+  When you next update the stacks of such a mosaic, Studio stacks it this way;
+  choose **Stack together** to keep one stack for all of its lights. See
+  [Mosaics from several telescopes](../../studio/README.md#mosaics-from-several-telescopes).
 - The FITS header of a fused stack lists the name, camera, frames and share of
   each stack it was made from.
 - When you apply processing to a stack just as PSF Guard starts to repeat the

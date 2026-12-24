@@ -1759,6 +1759,13 @@ export type StackMaps = {
    * `coverage`. Absent when the stack kept no count.
    */
   rejected?: Array<number>;
+  /**
+   * The weights of the frames that reached a pixel, added up, in the
+   * order of `coverage`. The mean is over the pixels of a cell that any
+   * frame reached. Fusion counts a stack for more where this is higher.
+   * Absent for a stack made before PSF Guard 0.17.
+   */
+  weight?: Array<number>;
 };
 
 /**

@@ -669,9 +669,13 @@ keeps its panel when you update its stacks, so its crop and its masks stay
 in place. A mosaic you stacked with an earlier version stays laid out
 around its first panel.
 
-A filter needs lights of every panel. A filter that one panel lacks is not
-stacked, and the run's page shows which panel has no frames: leave the
-filter out, or add the panel's frames. A mosaic's stack is built again
+When a mosaic's lights are from one telescope, a filter needs lights of
+every panel. A filter that one panel lacks is not stacked, and the run's page
+shows which panel has no frames: leave the filter out, or add the panel's
+frames. For lights from more than one telescope, see
+[Mosaics from several telescopes](#mosaics-from-several-telescopes).
+
+A mosaic's stack is built again
 from every frame when its frames change, because the canvas is planned
 from all of them.
 
@@ -772,7 +776,33 @@ stack every telescope's lights as one stack, choose **Stack together** under
 **Lights from several telescopes**. Lights whose frames are another size than
 the reference frame's are then left out.
 
-A mosaic's lights are always stacked together.
+#### Mosaics from several telescopes
+
+Choose the panels as [Stack a mosaic](#stack-a-mosaic) describes. The
+telescopes can each shoot every panel, divide the panels between them, or add
+a close-up to a wide mosaic: choose the close-up's target as a panel too.
+
+For each filter, Studio stacks each telescope's panels into a mosaic of its
+own and fuses the mosaics. When some of a telescope's panels do not touch the
+others, as when another telescope shot the panel between them, each group of
+panels that touch is one stack. Studio finds the groups from the lights' `RA`
+and `DEC` headers and pixel scale. When these do not settle whether two
+panels overlap, it plate solves a light of each.
+
+- The picture always covers every panel, whichever choice **Sky in the
+  picture** shows.
+- A stack counts for more in the panels where it has more frames, so a panel
+  with few frames from a telescope adds little noise.
+- A filter does not need lights of every panel. Picture setup notes the panels
+  that a filter has no lights of; that sky is empty in the filter's stack
+  unless another panel covers it.
+- Every group of panels must overlap another telescope's, directly or through
+  other groups. Otherwise the stacks cannot be put on one level, and the
+  filter is not stacked.
+- A mosaic you already stacked with all of its telescopes together stays on
+  its frame when you update it, so its crop and masks stay in place. To keep
+  one stack for all of its lights, choose **Stack together** under **Lights
+  from several telescopes**.
 
 #### Choose the sky in the picture
 
@@ -781,9 +811,11 @@ telescopes covers:
 
 - **One telescope's frame** covers the frame of the telescope with the finest
   pixels. Sky that only the others show is left out. This is the default.
-- **All the sky covered** covers every telescope's frame, at the finest pixel
-  scale that fits in memory. Studio shows the scale under the filter's row or
-  the list of files.
+- **All the sky covered** covers every telescope's frame. Its pixels are those
+  of the finest telescope that shows at least a quarter of that sky, so a small
+  close-up does not make the whole picture larger. When memory is short, the
+  pixels are coarser. Studio shows the scale under the filter's row or the list
+  of files.
 
 A color picture needs all of its filters, so the automatic crop still cuts a
 picture to the sky that every filter covers. **All the sky covered** shows more
