@@ -25,6 +25,7 @@ import { formatReading, SOURCE_SUPERSCRIPTS, starReadings, usedReading } from '.
 import ScoringChangedNote from '../shared/ScoringChangedNote';
 import QualityRegionOverlay from './QualityRegionOverlay';
 import CalibrationPanel from './CalibrationPanel';
+import { FrameFusion } from '../fusion/FusionUses';
 import DetailSection from './DetailSection';
 import {
   colorPreviewEnabled,
@@ -1020,6 +1021,8 @@ export default function ImageDetailView({
             </>
           )}
         </dl>
+
+        <FrameFusion dbId={dbId} projectId={image.project_id} imageId={image.id} />
 
         <ImageFileLocation
           dbId={dbId}

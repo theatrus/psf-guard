@@ -81,6 +81,7 @@ import PreviewImage from '../images/PreviewImage';
 import { useColorPreview } from '../../hooks/useColorPreview';
 import { flatWarningNote, uncalibratedNote, withoutFlatsNote } from '../../utils/uncalibratedNote';
 import { useNavigateNow } from '../../hooks/useNavigateNow';
+import FusedProjectsSection from '../fusion/FusedProjectsSection';
 import '../shared/projectCard.css';
 import './Overview.css';
 
@@ -1062,6 +1063,7 @@ function LibraryPage() {
             </div>
           )}
 
+          <FusedProjectsSection search={projectSearch} database={dbFilter} />
           {/* One column grid for every group: rows, families and group
               headings take its tracks through subgrid, so a pill kind sits
               at the same x down the whole list. */}

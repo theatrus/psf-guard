@@ -15,6 +15,7 @@ import WbppStacks from './WbppStacks';
 import MosaicStacks from './MosaicStacks';
 import { useProjectMosaic } from '../../hooks/useProjectMosaic';
 import { keepAcrossNightSplit, useNightSplit } from '../../hooks/useNightSplit';
+import { ProjectFusion } from '../fusion/FusionUses';
 import './stacks.css';
 
 /** What Images hands over when a person stacks a selection. */
@@ -204,6 +205,12 @@ export default function StacksView() {
           dbId={dbId}
           projectId={projectId}
           canManage={access.canWrite}
+        />
+        <ProjectFusion
+          key={`fusion:${dbId}:${projectId}`}
+          dbId={dbId}
+          projectId={projectId}
+          name={images[0]?.project_name ?? `project ${projectId}`}
         />
       </div>
       {selection && (

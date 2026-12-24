@@ -223,6 +223,17 @@ export type FusedMemberView = {
 };
 
 /**
+ * A fused project of chosen projects, with their targets matched.
+ */
+export type FusionProposal = {
+  draft: FusedProjectDraft;
+  /**
+   * The chosen projects with the targets to choose from.
+   */
+  members: Array<FusedMemberView>;
+};
+
+/**
  * Where a filter's fused stack stands.
  */
 export type FusedChannelState = "new" | "current" | "out_of_date" | "kept";

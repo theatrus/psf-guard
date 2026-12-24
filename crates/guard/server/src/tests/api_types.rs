@@ -883,6 +883,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_fusion::view::FusedProjectSummary>(),
             declaration::<psf_guard_fusion::view::FusedMemberTarget>(),
             declaration::<psf_guard_fusion::view::FusedMemberView>(),
+            declaration::<psf_guard_fusion::routes::FusionProposal>(),
             declaration::<psf_guard_fusion::view::FusedChannelState>(),
             declaration::<psf_guard_fusion::view::FusedSourcePart>(),
             declaration::<psf_guard_fusion::view::FusedSourceView>(),

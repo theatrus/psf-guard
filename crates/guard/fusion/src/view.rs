@@ -5,7 +5,7 @@ use crate::job::{canvas_of, is_current, is_of, ChannelKey, RUNNER};
 use crate::model::{
     FusedProject, FusedProjectId, FusedStack, FusedStackId, FusedTargetId, Member, StackSource,
 };
-use crate::sources::{channels, Channel, Rigs, Source};
+use crate::sources::{channels, Channel, Rig, Rigs, Source};
 use crate::store::{FusionError, FusionStore};
 use psf_guard_api::error::AppError;
 use psf_stacking::ids::{DatabaseId, ImageId, ProjectId, TargetId};
@@ -431,10 +431,10 @@ pub(crate) fn page<H: FusionHost>(
     })
 }
 
-fn member_view(member: &Member, rigs: &Rigs) -> FusedMemberView {
-    let is = |other: &Member| other.catalog == member.catalog && other.project == member.project;
-    match rigs.found.iter().find(|rig| is(&rig.member)) {
-        Some(rig) => FusedMemberView {
+impl FusedMemberView {
+    /// A project that its catalog has now.
+    pub(crate) fn of(rig: &Rig) -> Self {
+        Self {
             member: rig.member.clone(),
             project_id: Some(rig.project),
             problem: None,
@@ -447,7 +447,14 @@ fn member_view(member: &Member, rigs: &Rigs) -> FusedMemberView {
                     name: target.name.clone(),
                 })
                 .collect(),
-        },
+        }
+    }
+}
+
+fn member_view(member: &Member, rigs: &Rigs) -> FusedMemberView {
+    let is = |other: &Member| other.catalog == member.catalog && other.project == member.project;
+    match rigs.found.iter().find(|rig| is(&rig.member)) {
+        Some(rig) => FusedMemberView::of(rig),
         None => FusedMemberView {
             member: member.clone(),
             project_id: None,

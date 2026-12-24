@@ -1,0 +1,398 @@
+/* A fused project's page, its dialog, and where other pages mention it. */
+
+.fused-page {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  min-width: 0;
+}
+
+.fused-page h1,
+.fused-page h2,
+.fused-page h3,
+.fused-page h4,
+.fused-page p {
+  margin: 0;
+}
+
+.fused-page h1 {
+  font-size: 1.4rem;
+}
+
+.fused-page h2 {
+  margin-bottom: 0.6rem;
+  font-size: 1.1rem;
+}
+
+.fused-page a,
+.fusion-uses a,
+.info-section .date-value a {
+  color: var(--color-primary);
+}
+
+.fused-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.fused-eyebrow {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.fused-rigs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.fused-rigs small {
+  display: block;
+}
+
+.fused-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.fused-actions .action-button {
+  flex: 0 0 auto;
+  padding: 0.38rem 1rem;
+}
+
+.fused-actions button:disabled,
+.fusion-dialog .action-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.fused-job {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+}
+
+.fused-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+  gap: 1rem;
+}
+
+.fused-card {
+  display: grid;
+  align-content: start;
+  overflow: hidden;
+  border: 1px solid var(--color-card-border);
+  border-radius: 8px;
+  background: var(--color-card-bg);
+}
+
+.fused-card-picture {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  border: 0;
+  background: var(--color-bg-image);
+  color: var(--color-text-muted);
+  cursor: zoom-in;
+}
+
+.fused-card-picture.is-empty {
+  cursor: default;
+}
+
+.fused-card-picture:focus-visible {
+  outline: 2px solid var(--state-focus-border);
+  outline-offset: -2px;
+}
+
+.fused-card-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.fused-card-body {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.75rem 0.9rem;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+
+.fused-card-body header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.fused-card-body h3 {
+  font-size: 1.05rem;
+}
+
+.fused-card-body h4 {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.fused-download {
+  margin-left: auto;
+}
+
+.fused-state {
+  padding: 1px 7px;
+  border: 1px solid var(--state-waiting-border);
+  border-radius: 999px;
+  color: var(--state-waiting-fg);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.fused-state[data-state='current'] {
+  border-color: var(--color-status-good);
+  color: var(--color-status-good);
+}
+
+.fused-state[data-state='out_of_date'] {
+  border-color: var(--state-attention-border);
+  color: var(--state-attention-fg);
+}
+
+.fused-change {
+  color: var(--state-attention-fg);
+}
+
+.fused-sources {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fused-sources li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fused-sources small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.fusion-hint {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.fusion-error {
+  color: var(--color-error-light);
+  font-size: 0.85rem;
+}
+
+.fusion-dialog {
+  width: min(52rem, 100%);
+}
+
+.fusion-candidates {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fusion-check {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.fusion-check small,
+.fusion-field small,
+.fusion-targets small {
+  display: block;
+  color: var(--color-field-help);
+  font-weight: 400;
+}
+
+.fusion-form {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fusion-field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.fusion-field input,
+.fusion-field select,
+.fusion-targets input,
+.fusion-targets select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-input-border);
+  border-radius: 4px;
+  background: var(--color-input-bg);
+  color: var(--color-input-text);
+  font: inherit;
+}
+
+.fusion-form :is(input, select, button):focus-visible {
+  border-color: var(--state-focus-border);
+  outline: none;
+  box-shadow: var(--state-focus-ring);
+}
+
+.fusion-targets-scroll {
+  overflow-x: auto;
+}
+
+.fusion-targets {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fusion-targets caption {
+  padding-bottom: 0.4rem;
+  text-align: left;
+}
+
+.fusion-targets th {
+  padding: 0.25rem 0.4rem;
+  text-align: left;
+  vertical-align: bottom;
+}
+
+.fusion-targets td {
+  min-width: 9rem;
+  padding: 0.25rem 0.4rem;
+}
+
+.fusion-targets td:last-child {
+  min-width: 0;
+  width: 2rem;
+}
+
+.fusion-icon-button {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.fusion-icon-button:hover {
+  background: var(--color-bg-tertiary);
+}
+
+.fusion-add-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  justify-self: start;
+}
+
+.fusion-uses {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fusion-uses .fused-state {
+  margin-left: 0.5rem;
+}
+
+.fused-list {
+  margin-bottom: 1.25rem;
+}
+
+.fused-list h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.fused-list ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fused-list a {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  height: 100%;
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  box-sizing: border-box;
+  border: 1px solid var(--color-card-border);
+  border-radius: 8px;
+  background: var(--color-card-bg);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.fused-list a:hover {
+  border-color: var(--color-border-quaternary);
+}
+
+.fused-list a:focus-visible {
+  border-color: var(--state-focus-border);
+  outline: none;
+  box-shadow: var(--state-focus-ring);
+}
+
+.fused-list img,
+.fused-list-empty {
+  display: block;
+  width: 5rem;
+  height: 3.5rem;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--color-bg-image);
+}
+
+.fused-list strong,
+.fused-list small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fused-list small {
+  color: var(--color-text-muted);
+}

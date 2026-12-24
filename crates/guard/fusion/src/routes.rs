@@ -5,7 +5,7 @@ use crate::matching::{candidates, propose, Candidate};
 use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, Member};
 use crate::sources::{find, project_guid};
 use crate::store::FusionError;
-use crate::view::{self, FusedProjectSummary, FusedProjectView, FusionUse};
+use crate::view::{self, FusedMemberView, FusedProjectSummary, FusedProjectView, FusionUse};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Json, Router};
@@ -95,12 +95,20 @@ pub struct MatchProjectsRequest {
     pub projects: Vec<ProjectChoice>,
 }
 
-/// A fused project of the chosen projects with their targets matched, for a
-/// person to look over. Nothing is saved.
+/// A fused project of chosen projects, with their targets matched.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+pub struct FusionProposal {
+    pub draft: FusedProjectDraft,
+    /// The chosen projects with the targets to choose from.
+    pub members: Vec<FusedMemberView>,
+}
+
+/// Matches the targets of the chosen projects, for a person to look over.
+/// Nothing is saved.
 async fn match_projects<H: FusionHost>(
     State(state): State<Arc<H>>,
     Json(request): Json<MatchProjectsRequest>,
-) -> Answer<FusedProjectDraft> {
+) -> Answer<FusionProposal> {
     blocking(move || {
         let rigs = request
             .projects
@@ -124,7 +132,10 @@ async fn match_projects<H: FusionHost>(
                     .map_err(|missing| AppError::BadRequest(missing.sentence(&member)))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(propose(&rigs))
+        Ok(FusionProposal {
+            draft: propose(&rigs),
+            members: rigs.iter().map(FusedMemberView::of).collect(),
+        })
     })
     .await
 }
@@ -262,6 +273,16 @@ async fn stack_fits<H: FusionHost>(
     stack_fits_response(&files.fits, &name).await
 }
 
+/// The linear pixel values around the pointer.
+async fn stack_window<H: FusionHost>(
+    State(state): State<Arc<H>>,
+    Path(id): Path<FusedStackId>,
+    Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
+) -> Answer<psf_guard_core::pixel_window::PixelWindowResponse> {
+    let (files, _) = files(state, id).await?;
+    psf_guard_core::pixel_window::read(files.fits, window).await
+}
+
 pub fn routes<H: FusionHost>() -> Router<Arc<H>> {
     use axum::routing::{get, post};
     Router::new()
@@ -277,6 +298,7 @@ pub fn routes<H: FusionHost>() -> Router<Arc<H>> {
         .route("/fusion/uses", get(list_uses::<H>))
         .route("/fusion/stacks/{id}/image", get(stack_image::<H>))
         .route("/fusion/stacks/{id}/fits", get(stack_fits::<H>))
+        .route("/fusion/stacks/{id}/fits/window", get(stack_window::<H>))
 }
 
 #[cfg(test)]

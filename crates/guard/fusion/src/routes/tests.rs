@@ -31,7 +31,7 @@ async fn matched(state: &Arc<TestHost>) -> FusedProjectDraft {
     let request = MatchProjectsRequest {
         projects: vec![choice("long"), choice("short")],
     };
-    answer(match_projects(State(Arc::clone(state)), Json(request)).await)
+    answer(match_projects(State(Arc::clone(state)), Json(request)).await).draft
 }
 
 #[tokio::test]
