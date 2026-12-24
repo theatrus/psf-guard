@@ -13,6 +13,7 @@
 //! was left.
 
 use super::Studio;
+use psf_stacking::fuse::Cover;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::{OscMode, OscSplit};
 use psf_studio_core::prepare::{
@@ -205,13 +206,15 @@ impl Studio {
     /// The same files are the same picture, and a one-shot-color stack in
     /// another mode than its filter suggests is another picture: its inputs
     /// differ, so it has a document and a store of its own. So is a file
-    /// opened as another channel than its header and name give.
+    /// opened as another channel than its header and name give, and so are
+    /// files whose picture covers another part of the sky (`cover`).
     pub(super) fn open_files_as(
         &mut self,
         mut files: Vec<PathBuf>,
         modes: &BTreeMap<PathBuf, OscMode>,
         marks: &FileMarks,
         roles: &BTreeMap<PathBuf, StackColorRole>,
+        cover: Cover,
     ) -> bool {
         if files.is_empty() {
             return false;
@@ -248,6 +251,9 @@ impl Studio {
                     hash.update([0]);
                 }
             }
+            if cover != Cover::default() {
+                hash.update(b"all sky\0");
+            }
             hash.finalize()
                 .iter()
                 .take(6)
@@ -259,7 +265,14 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        self.prepare_files_here(&name, files, splits, marks.clone(), roles.clone())
+        self.prepare_files_here(
+            &name,
+            files,
+            splits,
+            marks.clone(),
+            roles.clone(),
+            Some(cover),
+        )
     }
 
     /// Opens the open picture's stack files with the one-shot-color stack
@@ -284,7 +297,8 @@ impl Studio {
         modes.insert(file.to_path_buf(), mode);
         let marks = psf_studio_core::prepare::picture_marks(&folder);
         let roles = psf_studio_core::prepare::picture_roles(&folder);
-        self.open_files_as(files, &modes, &marks, &roles)
+        let cover = super::fuse_files::picture_cover(&folder).unwrap_or_default();
+        self.open_files_as(files, &modes, &marks, &roles, cover)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
@@ -292,7 +306,8 @@ impl Studio {
     /// for each file that is a one-shot-color stack, how it is split,
     /// `marks` the files that hold the stars of a stack or are stacks made
     /// on a comet, and `roles` the channel of the files a person chose one
-    /// for ([`prepare_files`]).
+    /// for ([`prepare_files`]), and `cover` the part of the sky the picture
+    /// covers, `None` to keep the picture's own.
     /// Returns whether the job started.
     pub(super) fn prepare_files_here(
         &mut self,
@@ -301,6 +316,7 @@ impl Studio {
         splits: Vec<Option<OscSplit>>,
         marks: FileMarks,
         roles: BTreeMap<PathBuf, StackColorRole>,
+        cover: Option<Cover>,
     ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
@@ -314,6 +330,7 @@ impl Studio {
                 marks: &marks,
                 roles: &roles,
                 title: None,
+                cover,
             };
             prepare_files(&host, &files, &choices, &store, &document, run)
                 .map_err(|error| format!("{error:#}"))
@@ -448,6 +465,21 @@ pub(super) struct FileChoices<'a> {
     /// A new picture's title. Without one, the picture is titled after the
     /// first file's OBJECT header, or its name.
     pub title: Option<&'a str>,
+    /// The part of the sky the picture covers when a channel has several
+    /// stacks. `None` keeps the picture's own, or for a new picture is one
+    /// telescope's frame.
+    pub cover: Option<Cover>,
+}
+
+/// The file whose name describes `stack`: the one-shot-color stack a channel
+/// was split from, the first of the files a fused stack was made from, or
+/// the stack itself.
+fn named_file(stack: &psf_studio_core::prepare::StackFile) -> &PathBuf {
+    match (&stack.osc, &stack.fused) {
+        (Some(origin), _) => &origin.file,
+        (None, Some(fused)) => fused.parts.first().map_or(&stack.path, |part| &part.file),
+        (None, None) => &stack.path,
+    }
 }
 
 /// The channel `roles` gives for `file`, listed under the path as given or
@@ -497,6 +529,7 @@ pub(super) fn prepare_files(
         marks,
         roles,
         title,
+        cover,
     } = *choices;
     use psf_studio_core::prepare::{
         channel_of_file, osc_stack_files, picture_document, picture_title, write_atomically,
@@ -594,6 +627,7 @@ pub(super) fn prepare_files(
     super::fuse_files::fuse_channels(
         &mut stacks,
         &earlier,
+        cover,
         &folder,
         super::settings::solve_folder().as_deref(),
         run,
@@ -610,14 +644,10 @@ pub(super) fn prepare_files(
         .map(|stack| stack.role)
         .collect();
     stacks.sort_by_key(|stack| {
-        let named = stack
-            .osc
-            .as_ref()
-            .map_or(&stack.path, |origin| &origin.file);
         (
             stack.stars,
             stack.comet,
-            starred.contains(&stack.role) || is_starless_file_name(named),
+            starred.contains(&stack.role) || is_starless_file_name(named_file(stack)),
         )
     });
     let Some(first) = stacks.first() else {
@@ -629,12 +659,7 @@ pub(super) fn prepare_files(
             first.label
         );
     }
-    // A channel split from a one-shot-color stack is named after the stack
-    // it came from.
-    let named = first
-        .osc
-        .as_ref()
-        .map_or(&first.path, |origin| &origin.file);
+    let named = named_file(first);
     let header = seiza_image_io::read_header(named)?;
     let title = title.map_or_else(|| picture_title(&header.cards, named), str::to_string);
     let roles: Vec<_> = stacks
@@ -728,6 +753,7 @@ mod tests {
             marks: &NO_MARKS,
             roles: &NO_ROLES,
             title: None,
+            cover: None,
         }
     }
 

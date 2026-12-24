@@ -1,22 +1,96 @@
-//! Fusing a channel's stack files into one stack.
+//! Fusing a channel's stack files into one stack, on the picture's canvas.
 //!
 //! A person may have two or more stacks of one channel, such as an H-alpha
 //! stack from each of two telescopes. A picture has one stack per channel,
 //! so Studio fuses them before it prepares the picture: each stack is plate
-//! solved and placed on one stack's pixels, and the fused stack is their
-//! mean with each stack weighted by how sharp and how clean it is
-//! ([`psf_stacking::fuse`]). The fused stack is a file in the picture's
-//! sources folder, and the picture's list of sources keeps the files it was
-//! fused from.
+//! solved, and the fused stack is their mean with each stack weighted by how
+//! sharp and how clean it is ([`psf_stacking::fuse`]).
+//!
+//! Every channel of such a picture is placed on one canvas, also a channel
+//! with one stack, so channels from telescopes with different pixel scales
+//! line up. The fused and placed stacks are files in the picture's sources
+//! folder, beside the canvas, and the picture's list of sources keeps the
+//! files they were made from.
 
 use psf_stacking::concurrency::Stop;
-use psf_stacking::fuse::{fuse_stacks, made_with, FuseOptions, Fused, StackPart};
+use psf_stacking::fuse::{
+    fuse_stacks, largest_canvas, made_with, solve_part, Cover, FuseOptions, Fused, SharedCanvas,
+    StackPart,
+};
 use psf_studio_core::calibration::PointingHint;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::prepare::{fused_stack_file, FusedPart, StackFile};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+/// The canvas in a picture's sources folder, for a picture that has one.
+const CANVAS_FILE: &str = "canvas.json";
+
+/// The canvas of the picture whose sources are in `folder`. It is kept when
+/// the picture is prepared again, so its crop and masks stay in place.
+fn picture_canvas(folder: &Path) -> Option<SharedCanvas> {
+    serde_json::from_str(&std::fs::read_to_string(folder.join(CANVAS_FILE)).ok()?).ok()
+}
+
+/// The part of the sky a person chose for the picture whose sources are in
+/// `folder`. `None` for a picture whose stacks were not placed on a canvas.
+pub(super) fn picture_cover(folder: &Path) -> Option<Cover> {
+    picture_canvas(folder).map(|canvas| canvas.cover)
+}
+
+/// What a stack's header tells about the telescope and camera it is from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Optics {
+    /// The pixel scale, in arcseconds: from the header's plate solution, or
+    /// its focal length and pixel size.
+    pub scale: Option<f64>,
+    pub camera: Option<String>,
+    /// The frame's width and height.
+    pub size: Option<(u32, u32)>,
+}
+
+impl Optics {
+    pub(super) fn of(path: &Path) -> Self {
+        let Ok(header) = seiza_image_io::read_header(path) else {
+            return Self::default();
+        };
+        let read =
+            psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_headers(&header.cards);
+        Self {
+            scale: read.pixel_scale_arcsec_per_pixel.map(|scale| scale.value),
+            camera: psf_studio_core::image_io::camera_of(path),
+            size: read
+                .width
+                .zip(read.height)
+                .map(|(width, height)| (width.value, height.value)),
+        }
+    }
+
+    /// Whether two stacks may be from telescopes whose pixel scales differ:
+    /// their scales do, or when a header gives none, their cameras, or their
+    /// sizes. Registration on stars alone lines up stacks whose scales differ
+    /// by at most 8%.
+    fn differs_from(&self, other: &Self) -> bool {
+        const ONE_TELESCOPE: f64 = 1.05;
+        match (self.scale.zip(other.scale), &self.camera, &other.camera) {
+            (Some((one, two)), _, _) => one.max(two) > ONE_TELESCOPE * one.min(two),
+            (None, Some(one), Some(two)) => one != two,
+            _ => self
+                .size
+                .zip(other.size)
+                .is_some_and(|(one, two)| one != two),
+        }
+    }
+}
+
+/// Whether the stacks with `optics` may be from several telescopes.
+pub(super) fn several_telescopes(optics: &[Optics]) -> bool {
+    optics
+        .iter()
+        .enumerate()
+        .any(|(at, one)| optics[at + 1..].iter().any(|other| one.differs_from(other)))
+}
 
 /// Where the summary of a fused stack is kept: a file beside the stack.
 pub(super) fn summary_path(stack: &Path) -> PathBuf {
@@ -51,110 +125,258 @@ fn labels(parts: &[FusedPart]) -> Vec<String> {
         .collect()
 }
 
-/// Replaces the stacks of each channel that has more than one in `stacks`
-/// with the channel's fused stack, at the place of the first. Stars and
-/// stacks made on a comet are left as they are.
+/// A channel's stacks on a picture's list, without its stars and without a
+/// stack made on a comet.
+struct Channel {
+    role: StackColorRole,
+    stacks: Vec<StackFile>,
+    parts: Vec<StackPart>,
+    /// Whether the list also has the channel's stars or its comet stack.
+    /// Those have the pixels of the channel's stack.
+    paired: bool,
+}
+
+/// The channels of `stacks`, in the order of the list.
+fn channels_of(stacks: &[StackFile]) -> Vec<Channel> {
+    let plain: Vec<&StackFile> = stacks
+        .iter()
+        .filter(|stack| !stack.stars && !stack.comet)
+        .collect();
+    let files: Vec<FusedPart> = plain.iter().map(|stack| FusedPart::of(stack)).collect();
+    let mut channels: Vec<Channel> = Vec::new();
+    for (stack, label) in plain.iter().zip(labels(&files)) {
+        let part = StackPart {
+            path: stack.path.clone(),
+            label,
+            hint: PointingHint::default(),
+            solution: None,
+        };
+        match channels
+            .iter_mut()
+            .find(|channel| channel.role == stack.role)
+        {
+            Some(channel) => {
+                channel.stacks.push((*stack).clone());
+                channel.parts.push(part);
+            }
+            None => channels.push(Channel {
+                role: stack.role,
+                stacks: vec![(*stack).clone()],
+                parts: vec![part],
+                paired: stacks
+                    .iter()
+                    .any(|other| (other.stars || other.comet) && other.role == stack.role),
+            }),
+        }
+    }
+    channels
+}
+
+/// Lays out the canvas for `channels` and keeps it in `folder`. `None` when
+/// no stack could be plate solved.
 ///
-/// `earlier` gives, for a picture that is prepared again, the file whose
-/// pixels each channel's stack was on ([`picture_grid_files`]): a fused
-/// stack stays on those pixels, so the picture's crop and masks stay in
-/// place. Otherwise the fused stack is on the pixels of the stack with the
-/// finest pixels, and the channels split from the same one-shot-color
-/// stacks are all on the pixels of the same one.
+/// `earlier` gives, for a picture prepared before it had a canvas, the file
+/// whose pixels each channel's stack was on: one telescope's frame is then
+/// that of the first channel, which is the frame the picture has.
+fn lay_out(
+    channels: &mut [Channel],
+    earlier: &BTreeMap<StackColorRole, PathBuf>,
+    cover: Cover,
+    folder: &Path,
+    catalogs: Option<&Path>,
+    stop: &Stop,
+    progress: &mut (dyn FnMut(String) + Send),
+) -> anyhow::Result<Option<SharedCanvas>> {
+    for part in channels.iter_mut().flat_map(|channel| &mut channel.parts) {
+        if stop.requested() {
+            anyhow::bail!("Stopped");
+        }
+        // A stack that cannot be solved is reported when it is placed.
+        let _ = solve_part(part, catalogs, progress);
+    }
+    let mut solved: Vec<&StackPart> = Vec::new();
+    let mut on = None;
+    for channel in channels.iter() {
+        let before = earlier.get(&channel.role);
+        for (stack, part) in channel.stacks.iter().zip(&channel.parts) {
+            if part.solution.is_none() {
+                continue;
+            }
+            if on.is_none() && before == Some(&FusedPart::of(stack).file) {
+                on = Some(solved.len());
+            }
+            solved.push(part);
+        }
+    }
+    if solved.is_empty() {
+        return Ok(None);
+    }
+    let several = channels
+        .iter()
+        .map(|channel| channel.parts.len())
+        .max()
+        .unwrap_or(1);
+    let canvas = SharedCanvas::lay_out(&solved, cover, on, largest_canvas(several, 1))
+        .map_err(|why| anyhow::anyhow!(why))?;
+    std::fs::create_dir_all(folder)?;
+    psf_studio_core::tools::write_json_atomic(&folder.join(CANVAS_FILE), &canvas)
+        .map_err(|why| anyhow::anyhow!(why))?;
+    Ok(Some(canvas))
+}
+
+/// Replaces the stacks of each channel that has more than one in `stacks`
+/// with the channel's fused stack, at the place of the first, and places
+/// the other channels' stacks on the same canvas. Stars and stacks made on a
+/// comet are left as they are, and so is the one stack of a channel that has
+/// either, whose pixels they share. A list with one stack for each channel is
+/// left as it is, unless the picture has a canvas or the stacks may be
+/// from several telescopes and `cover` is given.
+///
+/// `cover` is the part of the sky the picture covers. `None` keeps the
+/// picture's own, and is for a picture stacked from light frames, whose
+/// stacks were placed when they were built. The canvas is laid out once: a
+/// picture that is prepared again keeps it, unless `cover` differs from it.
+/// `earlier` is for a picture prepared before it had one
+/// ([`picture_grid_files`]).
 ///
 /// [`picture_grid_files`]: psf_studio_core::prepare::picture_grid_files
 pub(super) fn fuse_channels(
     stacks: &mut Vec<StackFile>,
     earlier: &BTreeMap<StackColorRole, PathBuf>,
+    cover: Option<Cover>,
     folder: &Path,
     catalogs: Option<&Path>,
     run: &Arc<Mutex<super::tools::Run>>,
 ) -> anyhow::Result<()> {
-    let plain = |stack: &StackFile| !stack.stars && !stack.comet;
-    let mut roles: Vec<StackColorRole> = Vec::new();
-    for stack in stacks.iter().filter(|stack| plain(stack)) {
-        if !roles.contains(&stack.role) {
-            roles.push(stack.role);
-        }
+    let mut channels = channels_of(stacks);
+    let kept = picture_canvas(folder);
+    if kept.is_none()
+        && channels.iter().all(|channel| channel.stacks.len() < 2)
+        && (cover.is_none()
+            || !several_telescopes(
+                &channels
+                    .iter()
+                    .flat_map(|channel| &channel.stacks)
+                    .map(|stack| Optics::of(&stack.path))
+                    .collect::<Vec<_>>(),
+            ))
+    {
+        return Ok(());
     }
-    // The grid chosen for a set of files, for the channels that follow.
-    let mut chosen: BTreeMap<Vec<PathBuf>, usize> = BTreeMap::new();
-    for role in roles {
-        let of_role: Vec<StackFile> = stacks
-            .iter()
-            .filter(|stack| plain(stack) && stack.role == role)
-            .cloned()
-            .collect();
-        if of_role.len() < 2 {
+    let stop = Stop::new();
+    let mut progress = |doing: String| {
+        if super::tools::is_stopped(run) {
+            stop.request();
+        }
+        super::tools::set_line(run, &format!("Placing the stacks on one canvas: {doing}"));
+    };
+    let canvas = match kept.filter(|kept| cover.is_none_or(|cover| cover == kept.cover)) {
+        Some(kept) => Some(kept),
+        None => lay_out(
+            &mut channels,
+            earlier,
+            cover.unwrap_or_default(),
+            folder,
+            catalogs,
+            &stop,
+            &mut progress,
+        )?,
+    };
+    for mut channel in channels {
+        let single = channel.stacks.len() == 1;
+        if single && channel.paired {
             continue;
         }
-        let parts: Vec<FusedPart> = of_role.iter().map(FusedPart::of).collect();
-        let files: Vec<PathBuf> = parts.iter().map(|part| part.file.clone()).collect();
-        let kept = earlier
-            .get(&role)
-            .and_then(|file| files.iter().position(|part| part == file))
-            .or_else(|| chosen.get(&files).copied());
-        // A stack fused before on the pixels this one is to have is kept.
-        let before = kept
-            .map(|grid| fused_stack_file(&of_role, grid, &made_with(), folder))
-            .transpose()?
-            .filter(|stack| stack.path.is_file())
-            .and_then(|stack| summary_of(&stack.path).map(|fused| (stack, fused)));
-        let (fused_stack, fused) = match before {
-            Some(before) => before,
-            None => {
-                std::fs::create_dir_all(folder)?;
-                let labels = labels(&parts);
-                let stack_parts: Vec<StackPart> = of_role
-                    .iter()
-                    .zip(&labels)
-                    .map(|(stack, label)| StackPart {
-                        path: stack.path.clone(),
-                        label: label.clone(),
-                        hint: PointingHint::default(),
-                        solution: None,
-                    })
-                    .collect();
-                let stop = Stop::new();
-                let channel = role.label();
-                let mut progress = |doing: String| {
-                    if super::tools::is_stopped(run) {
-                        stop.request();
-                    }
-                    super::tools::set_line(run, &format!("Fusing the {channel} stacks: {doing}"));
-                };
-                progress(format!("{} stacks", of_role.len()));
-                let options = FuseOptions {
-                    catalogs,
-                    grid: kept,
-                };
-                // The stack's name follows from its grid, which the fusion
-                // chooses when the picture had none.
-                let written = folder.join(format!("fusing-{}.fits", role.input_name()));
-                let fused = fuse_stacks(&stack_parts, &written, &options, &stop, &mut progress)
-                    .map_err(|why| {
-                        anyhow::anyhow!(
-                            "The {channel} stacks could not be fused. {why}. To open the picture \
-                             without fusing, leave one {channel} stack on the list"
-                        )
-                    })?
-                    .ok_or_else(|| anyhow::anyhow!("Stopped"))?;
-                let stack = fused_stack_file(&of_role, fused.grid, &made_with(), folder)?;
-                std::fs::rename(&written, &stack.path)?;
-                psf_studio_core::tools::write_json_atomic(&summary_path(&stack.path), &fused)
-                    .map_err(|why| anyhow::anyhow!(why))?;
-                (stack, fused)
-            }
+        let Some(stack) = place(
+            &mut channel,
+            canvas.as_ref(),
+            folder,
+            catalogs,
+            &stop,
+            &mut progress,
+        )?
+        else {
+            continue;
         };
-        chosen.insert(files, fused.grid);
+        let of_channel =
+            |stack: &StackFile| !stack.stars && !stack.comet && stack.role == channel.role;
         let at = stacks
             .iter()
-            .position(|stack| plain(stack) && stack.role == role)
+            .position(of_channel)
             .expect("the channel has stacks");
-        stacks.retain(|stack| !(plain(stack) && stack.role == role));
-        stacks.insert(at.min(stacks.len()), fused_stack);
+        stacks.retain(|stack| !of_channel(stack));
+        stacks.insert(at.min(stacks.len()), stack);
     }
     Ok(())
+}
+
+/// The channel's one stack on `canvas`: its stacks fused, or its one stack
+/// placed there. What was made from the same files before is kept. `None`
+/// when the channel's one stack stays as it is, because it has the canvas's
+/// pixel scale or cannot be placed; it is registered on stars then.
+fn place(
+    channel: &mut Channel,
+    canvas: Option<&SharedCanvas>,
+    folder: &Path,
+    catalogs: Option<&Path>,
+    stop: &Stop,
+    progress: &mut (dyn FnMut(String) + Send),
+) -> anyhow::Result<Option<StackFile>> {
+    let single = channel.stacks.len() == 1;
+    let made = match canvas {
+        Some(canvas) => format!("{}|{}", made_with(), canvas.id()),
+        None => made_with(),
+    };
+    let before = fused_stack_file(&channel.stacks, 0, &made, folder)?;
+    if before.path.is_file()
+        && let Some(fused) = summary_of(&before.path)
+    {
+        return Ok(Some(fused_stack_file(
+            &channel.stacks,
+            fused.grid,
+            &made,
+            folder,
+        )?));
+    }
+    if single {
+        let part = &mut channel.parts[0];
+        let solved = solve_part(part, catalogs, progress);
+        if stop.requested() {
+            anyhow::bail!("Stopped");
+        }
+        let stays = match (&part.solution, canvas) {
+            (Some(solved), Some(canvas)) => canvas.leaves(solved.wcs.scale_arcsec_per_px()),
+            _ => true,
+        };
+        if stays {
+            if let Err(why) = solved {
+                progress(format!("{why}. It stays on its own pixels"));
+            }
+            return Ok(None);
+        }
+    }
+    std::fs::create_dir_all(folder)?;
+    let options = FuseOptions { catalogs, canvas };
+    let written = folder.join(format!("fusing-{}.fits", channel.role.input_name()));
+    let fused = match fuse_stacks(&channel.parts, &written, &options, stop, progress) {
+        Ok(fused) => fused.ok_or_else(|| anyhow::anyhow!("Stopped"))?,
+        Err(why) if single => {
+            progress(format!("{why}. It stays on its own pixels"));
+            return Ok(None);
+        }
+        Err(why) => {
+            let channel = channel.role.label();
+            anyhow::bail!(
+                "The {channel} stacks could not be fused. {why}. To open the picture without \
+                 fusing, leave one {channel} stack on the list"
+            )
+        }
+    };
+    let stack = fused_stack_file(&channel.stacks, fused.grid, &made, folder)?;
+    std::fs::rename(&written, &stack.path)?;
+    psf_studio_core::tools::write_json_atomic(&summary_path(&stack.path), &fused)
+        .map_err(|why| anyhow::anyhow!(why))?;
+    Ok(Some(stack))
 }
 
 #[cfg(test)]
@@ -185,12 +407,13 @@ mod tests {
         let share = |label: &str, share| Share {
             label: label.to_string(),
             share,
-            star_width_arcsec: 2.0,
+            star_width_arcsec: Some(2.0),
             scale_arcsec: 1.0,
             missing: 0.0,
         };
-        let summary = |grid| Fused {
+        let summary = |grid, canvas: &SharedCanvas| Fused {
             grid,
+            canvas: Some(canvas.clone()),
             stars: 120,
             parts: vec![share("wide_Ha.fits", 0.25), share("narrow_Ha.fits", 0.75)],
             notes: Vec::new(),
@@ -200,18 +423,51 @@ mod tests {
         let parts = [wide.clone(), narrow.clone()];
 
         // The picture's H-alpha stack was fused on the second file's
-        // pixels.
-        let fresh = fused_stack_file(&parts, 1, &made_with(), &sources).unwrap();
-        std::fs::write(&fresh.path, b"fused").unwrap();
-        std::fs::write(
-            summary_path(&fresh.path),
-            serde_json::to_string(&summary(1)).unwrap(),
-        )
-        .unwrap();
-        let on_narrow = BTreeMap::from([(StackColorRole::Ha, narrow.path.clone())]);
+        // pixels, and OIII from the first telescope was placed there.
+        let solved = StackPart {
+            path: narrow.path.clone(),
+            label: "narrow_Ha.fits".to_string(),
+            hint: PointingHint::default(),
+            solution: Some(psf_studio_core::calibration::StackSolution {
+                wcs: seiza::Wcs::from_center_scale_rotation(
+                    (10.0, 20.0),
+                    (50.0, 40.0),
+                    1.0,
+                    12.0,
+                    false,
+                ),
+                width: 101,
+                height: 81,
+            }),
+        };
+        let canvas = SharedCanvas::lay_out(&[&solved], Cover::OneFrame, None, None).unwrap();
+        let keep = |canvas: &SharedCanvas| {
+            std::fs::write(
+                sources.join(CANVAS_FILE),
+                serde_json::to_string(canvas).unwrap(),
+            )
+            .unwrap()
+        };
+        keep(&canvas);
+        assert_eq!(picture_cover(&sources), Some(Cover::OneFrame));
+        let made = |parts: &[StackFile], canvas: &SharedCanvas| {
+            let made = format!("{}|{}", made_with(), canvas.id());
+            let stack = fused_stack_file(parts, 1, &made, &sources).unwrap();
+            std::fs::write(&stack.path, b"fused").unwrap();
+            std::fs::write(
+                summary_path(&stack.path),
+                serde_json::to_string(&summary(1, canvas)).unwrap(),
+            )
+            .unwrap();
+            stack
+        };
+        let fresh = made(&parts, &canvas);
+        let none = BTreeMap::new();
         let mut stacks = listed();
-        fuse_channels(&mut stacks, &on_narrow, &sources, None, &run).unwrap();
+        fuse_channels(&mut stacks, &none, None, &sources, None, &run).unwrap();
         assert_eq!(stacks.len(), 3);
+        // The OIII channel has its stars in a file of their own, which
+        // share its pixels, so its stack stays as it is.
         assert_eq!(stacks[0].path, oiii.path);
         assert_eq!(stacks[1].path, fresh.path);
         assert_eq!(stacks[1].label, "Fused: wide_Ha.fits, narrow_Ha.fits");
@@ -232,29 +488,73 @@ mod tests {
              narrow_Ha.fits 75%. It is on the pixels of narrow_Ha.fits."
         );
 
-        // A picture whose H-alpha stack was the first file stays on that
-        // file's pixels: another fused stack, kept apart from the first.
-        let earlier = BTreeMap::from([(StackColorRole::Ha, wide.path.clone())]);
-        let kept = fused_stack_file(&parts, 0, &made_with(), &sources).unwrap();
-        assert_ne!(kept.path, fresh.path);
-        std::fs::write(&kept.path, b"fused").unwrap();
-        std::fs::write(
-            summary_path(&kept.path),
-            serde_json::to_string(&summary(0)).unwrap(),
+        // Without that file, the OIII stack is placed on the canvas too, in
+        // a file of its own with the stack's name.
+        let placed = made(std::slice::from_ref(&oiii), &canvas);
+        let mut stacks = vec![oiii.clone(), wide.clone(), narrow.clone()];
+        fuse_channels(&mut stacks, &none, None, &sources, None, &run).unwrap();
+        assert_eq!(stacks[0].path, placed.path);
+        assert_eq!(stacks[0].label, oiii.label);
+        assert_eq!(stacks[1].path, fresh.path);
+
+        // On another canvas the fused stack is another file, kept apart
+        // from the first.
+        let mut other = canvas.clone();
+        other.cover = Cover::AllSky;
+        other.canvas.width += 40;
+        keep(&other);
+        let all_sky = made(&parts, &other);
+        assert_ne!(all_sky.path, fresh.path);
+        let mut stacks = listed();
+        fuse_channels(
+            &mut stacks,
+            &none,
+            Some(Cover::AllSky),
+            &sources,
+            None,
+            &run,
         )
         .unwrap();
-        let mut stacks = listed();
-        fuse_channels(&mut stacks, &earlier, &sources, None, &run).unwrap();
-        assert_eq!(stacks[1].path, kept.path);
-        assert_eq!(stacks[1].fused.as_ref().unwrap().grid, 0);
+        assert_eq!(stacks[1].path, all_sky.path);
+        std::fs::remove_file(sources.join(CANVAS_FILE)).unwrap();
 
         // One stack per channel is left alone.
         let mut stacks = vec![oiii.clone(), wide.clone(), stars.clone()];
-        fuse_channels(&mut stacks, &earlier, &sources, None, &run).unwrap();
+        fuse_channels(&mut stacks, &none, None, &sources, None, &run).unwrap();
         assert_eq!(
             stacks.iter().map(|stack| &stack.path).collect::<Vec<_>>(),
             [&oiii.path, &wide.path, &stars.path]
         );
+    }
+
+    #[test]
+    fn stacks_are_told_apart_by_scale_then_camera_then_size() {
+        let optics = |scale: Option<f64>, camera: Option<&str>, size| Optics {
+            scale,
+            camera: camera.map(str::to_string),
+            size: Some(size),
+        };
+        let (large, small) = ((9576, 6388), (6248, 4176));
+        let one = optics(Some(1.03), Some("Mono 26"), small);
+        assert!(!several_telescopes(&[]));
+        assert!(!several_telescopes(&[one.clone(), one.clone()]));
+        // The scales settle it, whatever the camera and the size.
+        let near = optics(Some(1.04), Some("Mono 61"), large);
+        assert!(!several_telescopes(&[one.clone(), near]));
+        let far = optics(Some(1.19), Some("Mono 26"), small);
+        assert!(several_telescopes(&[one.clone(), one.clone(), far]));
+        // Without a scale the cameras do, and without a camera the size.
+        let unscaled = optics(None, Some("Mono 61"), small);
+        assert!(several_telescopes(&[one.clone(), unscaled]));
+        assert!(!several_telescopes(&[
+            one.clone(),
+            optics(None, Some("Mono 26"), large)
+        ]));
+        assert!(several_telescopes(&[
+            one.clone(),
+            optics(None, None, large)
+        ]));
+        assert!(!several_telescopes(&[one, Optics::default()]));
     }
 
     #[test]
