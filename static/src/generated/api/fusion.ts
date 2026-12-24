@@ -53,6 +53,11 @@ export type FusedTargetMember = {
  */
 export type FusedTarget = {
   id: FusedTargetId;
+  /**
+   * Its row in the catalog of fused projects, whose stacks and pictures
+   * are kept as a rig's catalog keeps its own. Never used again.
+   */
+  number: number;
   name: string;
   /**
    * The panel, in a mosaic.
@@ -66,6 +71,10 @@ export type FusedTarget = {
  */
 export type FusedProject = {
   id: FusedProjectId;
+  /**
+   * Its row in the catalog of fused projects. Never used again.
+   */
+  number: number;
   name: string;
   /**
    * How much of the sky its stacks cover.

@@ -1,4 +1,5 @@
 import type { JobControl, JobLink, JobRow, PausableJob, PreviewKind } from '../../api/types';
+import { FUSION_DB, fusedNumberHref } from '../fusion/fusionKeys';
 import type { TransferJob } from '../../api/types';
 
 /** The route a row's Stop and move buttons call. */
@@ -96,6 +97,7 @@ export interface ActivityItem {
 /** The URL of a job's view: `/{view}?db=…&project=…&target=…`, then its
  *  other parameters in order. A view of several databases has no `db`. */
 export function linkPath(link: JobLink): string {
+  if (link.db === FUSION_DB && link.project != null) return fusedNumberHref(link.project);
   const search = new URLSearchParams(link.db ? { db: link.db } : {});
   if (link.project != null) search.set('project', String(link.project));
   if (link.target != null) search.set('target', String(link.target));

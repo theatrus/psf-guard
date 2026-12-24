@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import type { FusedMemberView, FusedProjectView } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { httpStatus } from '../../utils/httpStatus';
 import Dialog from '../shared/Dialog';
+import StackColorPreviewPanel from '../stacks/StackColorPreviewPanel';
+import StudioDocuments from '../stacks/StudioDocuments';
 import FusedProjectDialog from './FusedProjectDialog';
 import FusedStackCard from './FusedStackCard';
-import { fusedProjectKey, refreshFusion } from './fusionKeys';
+import { fusedProjectHref, fusedProjectKey, fusedProjectsKey, FUSION_DB, refreshFusion } from './fusionKeys';
 import { jobText } from './fusionText';
 import './fusion.css';
 
@@ -47,11 +49,66 @@ function Stacks({ view }: { view: FusedProjectView }) {
   });
 }
 
+/** No rig's newer stack makes a color picture out of date here: a changed
+ *  fused stack does, which the server knows. */
+const NONE_OUTDATED: ReadonlySet<string> = new Set();
+
+/** The project's color previews and PSF Studio pictures, made of its fused
+ *  stacks as a rig's project's are made of its own. */
+function Pictures({ view }: { view: FusedProjectView }) {
+  const { canCompute, canWrite } = useAccess();
+  const { project } = view;
+  const stacks = view.channels.flatMap((channel) => channel.stack?.id ?? []);
+  return (
+    <div className="fused-pictures">
+      <StudioDocuments
+        dbId={FUSION_DB}
+        projectId={project.number}
+        canWrite={canWrite}
+        targets={project.targets.map((target) => ({ id: target.number, name: target.name }))}
+      />
+      <StackColorPreviewPanel
+        dbId={FUSION_DB}
+        projectId={project.number}
+        sourceRevision={stacks.join(',')}
+        channelBuildRunning={!!view.job}
+        outdatedSourceKeys={NONE_OUTDATED}
+        canCompute={canCompute}
+      />
+    </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <div className="fused-page">
+      <h1>Fused project not found</h1>
+      <p className="fusion-hint">It may have been deleted. <Link to="/">Open the Library</Link> to see the fused projects.</p>
+    </div>
+  );
+}
+
+/** Opens the page of the fused project a link identifies by its number. */
+function ByNumber({ number }: { number: number }) {
+  const projects = useQuery({ queryKey: fusedProjectsKey, queryFn: () => apiClient.getFusedProjects() });
+  if (projects.error) {
+    return <div className="fused-page"><p className="fusion-error" role="alert">{projects.error.message}</p></div>;
+  }
+  if (!projects.data) return <div className="loading">Loading the fused project...</div>;
+  const found = projects.data.find(({ project }) => project.number === number);
+  return found ? <Navigate replace to={fusedProjectHref(found.project.id)} /> : <NotFound />;
+}
+
 /** Projects of several databases as one: the fused stack of each filter,
- *  and the rigs' stacks it comes from. */
+ *  the rigs' stacks it comes from, and the pictures made of them. */
 export default function FusedProjectPage() {
   const [params] = useSearchParams();
   const id = params.get('id');
+  const number = Number(params.get('project'));
+  return !id && number > 0 ? <ByNumber number={number} /> : <ProjectPage key={id} id={id} />;
+}
+
+function ProjectPage({ id }: { id: string | null }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { canWrite } = useAccess();
@@ -76,14 +133,7 @@ export default function FusedProjectPage() {
     },
   });
 
-  if (!id || httpStatus(query.error) === 404) {
-    return (
-      <div className="fused-page">
-        <h1>Fused project not found</h1>
-        <p className="fusion-hint">It may have been deleted. <Link to="/">Open the Library</Link> to see the fused projects.</p>
-      </div>
-    );
-  }
+  if (!id || httpStatus(query.error) === 404) return <NotFound />;
   const view = query.data;
   if (!view) {
     return query.error
@@ -96,6 +146,7 @@ export default function FusedProjectPage() {
   const failure = run.error?.message ?? view.error;
 
   return (
+    <>
     <div className="fused-page">
       <header className="fused-header">
         <div>
@@ -148,5 +199,7 @@ export default function FusedProjectPage() {
         {remove.error && <p className="fusion-error" role="alert">{remove.error.message}</p>}
       </Dialog>
     </div>
+    <Pictures view={view} />
+    </>
   );
 }

@@ -44,7 +44,9 @@ interface StackColorPreviewPanelProps {
   channelBuildRunning: boolean;
   outdatedSourceKeys: ReadonlySet<string>;
   canCompute: boolean;
-  onOpenImage: (imageId: number) => void;
+  /** Opens a light of the stacks. Without it, the full-resolution view does
+   *  not look for the lights a mark in the picture comes from. */
+  onOpenImage?: (imageId: number) => void;
   /** The target chosen in the header; null shows every target's compositions. */
   targetId?: number | null;
 }
@@ -1265,7 +1267,7 @@ export default function StackColorPreviewPanel({
           analysisFitsUrl={apiClient.getStackColorFitsUrl(
             dbId, inspector.job_id, inspector.artifact_revision
           )}
-          artifactSource={{
+          artifactSource={onOpenImage && {
             kind: 'color',
             dbId,
             jobId: inspector.job_id,
