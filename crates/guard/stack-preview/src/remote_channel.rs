@@ -900,6 +900,7 @@ pub mod testing {
         }
         Channel(PreparedGroup {
             comet: None,
+            fusion: None,
             index: 0,
             mosaic: false,
             mosaic_anchor: None,
@@ -955,6 +956,7 @@ pub mod testing {
     pub fn synthetic_mosaic(directory: &FsPath) -> Channel {
         Channel(PreparedGroup {
             comet: None,
+            fusion: None,
             index: 0,
             mosaic: true,
             mosaic_anchor: None,

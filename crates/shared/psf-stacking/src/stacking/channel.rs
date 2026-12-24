@@ -265,6 +265,7 @@ mod tests {
                 read_fingerprint: None,
             }],
             comet: None,
+            fusion: None,
         }
     }
 

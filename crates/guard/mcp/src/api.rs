@@ -317,6 +317,10 @@ pub const READABLE_ROUTES: &[(&str, &str)] = &[
         "Which stacking passes run on the GPU",
     ),
     (
+        "/settings/stacking/telescopes",
+        "Whether lights from several telescopes are fused or stacked together",
+    ),
+    (
         "/settings/storage",
         "Where generated files live, and volume limits",
     ),

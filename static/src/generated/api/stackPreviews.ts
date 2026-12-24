@@ -1715,6 +1715,11 @@ export type StackGroupStatus = {
    * the stars.
    */
   comet?: StackGroupComet;
+  /**
+   * The telescopes' stacks this one is fused from. Absent for a stack of
+   * all the frames.
+   */
+  fusion?: StackFusion;
 };
 
 /**
@@ -1803,6 +1808,74 @@ export type StackGroupComet = {
    * record it (`CMTNUCX` and the rest).
    */
   stacked?: StackedComet;
+};
+
+/**
+ * The stacks a channel's card was fused from, one for each telescope.
+ */
+export type StackFusion = {
+  telescopes: Array<FusedTelescope>;
+  /**
+   * The telescope whose lights are being stacked, by its place in
+   * `telescopes`, while the build runs.
+   */
+  stacking?: number;
+  /**
+   * One sentence: what each stack counts for, and which pixels the fused
+   * stack is on. Empty until the stacks are fused.
+   */
+  summary: string;
+  /**
+   * Sentences a person should read about the result.
+   */
+  notes: Array<string>;
+};
+
+/**
+ * One telescope's stack in a [`StackFusion`].
+ */
+export type FusedTelescope = {
+  /**
+   * The telescope or camera, and for a mosaic whose panels this
+   * telescope shows in places that do not touch, which of the panels.
+   */
+  label: string;
+  /**
+   * The lights its stack is made from.
+   */
+  image_ids: Array<number>;
+  accepted_frames: number;
+  rejected_frames: number;
+  total_exposure_seconds: number;
+  /**
+   * How much of the fused stack is this telescope's, 0 to 1.
+   */
+  share?: number;
+  /**
+   * How wide its stars are, in arcseconds.
+   */
+  star_width_arcsec?: number;
+  /**
+   * Its stack's pixel scale, in arcseconds per pixel.
+   */
+  scale_arcsec?: number;
+  /**
+   * The part of the fused stack it does not cover, 0 to 1.
+   */
+  missing?: number;
+  /**
+   * The frame its lights were registered on. Absent for a mosaic.
+   */
+  reference_image_id?: number;
+  /**
+   * Where the fused stack has that frame's pixels.
+   */
+  sky_orientation?: StackSkyOrientation;
+  calibration?: AppliedCalibration;
+  /**
+   * Its own stack, before the fusion.
+   */
+  fits_url?: string;
 };
 
 export type AppliedCalibration = {

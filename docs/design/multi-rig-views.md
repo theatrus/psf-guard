@@ -229,9 +229,9 @@ of them.
 | PSF Studio, from light frames | Stacks each telescope's lights on their own, then fuses the stacks of a filter. |
 | PSF Studio, from stack files | Fuses two or more stacks of one channel. |
 | PSF Studio, from a server target | Opens the stacks of one target in one catalog. It cannot add another rig's stacks. |
-| PSF Guard | Never fuses. Each stack is made from one catalog's frames, and lights of every camera in that catalog go into the same stack. |
+| PSF Guard | Stacks each telescope's lights in one catalog on their own, then fuses the stacks of a filter. It does not fuse across catalogs. |
 | Mosaics in PSF Studio | Stacks each telescope's panels that touch, then fuses the stacks. |
-| Mosaics in PSF Guard | All lights in the catalog are stacked together, whatever telescope they are from. |
+| Mosaics in PSF Guard | As in PSF Studio, inside one catalog. |
 
 Seiza has what is needed. `FusionInput::prepare` resamples a solved stack
 onto any grid, and `fuse` weights each stack by how sharp and how clean it
@@ -308,10 +308,13 @@ without the next. Mosaics are part of every step from step 2 on.
 2. **Mosaics from several telescopes in PSF Studio.** Done. **Lights from
    several telescopes** also applies to a mosaic, and covers the three cases
    above.
-3. **Fuse in PSF Guard, inside one catalog.** The code that sorts lights by
-   telescope and camera moves from Studio's stacking workspace to a module
+3. **Fuse in PSF Guard, inside one catalog.** Done. The code that sorts
+   lights by telescope and camera is in `psf_stacking::telescopes`, which
    both apps use. A target or mosaic with lights from two cameras gets one
-   stack for each camera, and a fused stack made from those.
+   stack for each camera, and one card with the stack fused from those. The
+   telescopes' own stacks are kept beside it for download and have no cards.
+   A target's canvas is kept in `stack-canvases` below the stack folder, so
+   its filters share one grid.
 4. **Fuse across catalogs.** A **fused project** joins projects of several
    catalogs, and is kept in a database of its own (see "The fusion database").
    It has a fused stack for each filter. This covers a mosaic whose panels

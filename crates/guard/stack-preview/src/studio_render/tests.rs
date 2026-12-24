@@ -95,6 +95,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
         osc: None,
         group: StackGroupStatus {
             comet: None,
+            fusion: None,
             index: 0,
             target_id: StackTarget(7),
             target_name: "M 27".into(),

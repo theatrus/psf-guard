@@ -135,6 +135,36 @@
   font-size: 0.68rem;
 }
 
+/* The telescopes whose stacks a channel's stack is fused from. */
+.stack-fused-telescopes {
+  padding: 0.3rem 0.65rem;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.stack-fused-telescopes summary {
+  cursor: pointer;
+}
+
+.stack-fused-telescopes ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stack-fused-telescopes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.stack-fused-telescopes small {
+  display: block;
+}
+
 /* Whether the target in scope is also stacked on a comet. */
 .target-comet {
   display: flex;

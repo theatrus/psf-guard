@@ -1,7 +1,7 @@
 // Server settings and processing setups.
 
 import type { AlertDelivery, AlertDestination, AlertSettings, AlertSettingsResponse } from '../types';
-import type {CalibrationSettings, FilterSets, RigOverscan, RuleValue, StackAutomationSettings, ExternalMasterPolicy, DarkChoice, ApiResponse, ExportLayout, ExportSettings, WbppOptions, PixInsightSettings, AstroBinSettings, StackMethod, StackScoringSettings, StackMethodSettings, ScoringDefaultsSettings, RigStarDetection, StarDetectionSettings, ImportProfileResult, HocusFocusVersion, StackGpu, StackGpuSettings, WorkerSettings, StorageSettings, StorageFoldersUpdate, StorageLimitsUpdate, SeizaNoiseModel, SkyMapsView, ProcessingSetup, ProcessingSetupKind, ProcessingSetupsDocument, ProcessingSetupsFile, ProcessingSetupsImportResult} from '../types';
+import type {CalibrationSettings, FilterSets, RigOverscan, RuleValue, StackAutomationSettings, ExternalMasterPolicy, DarkChoice, ApiResponse, ExportLayout, ExportSettings, WbppOptions, PixInsightSettings, AstroBinSettings, StackMethod, StackScoringSettings, StackMethodSettings, ScoringDefaultsSettings, RigStarDetection, StarDetectionSettings, ImportProfileResult, HocusFocusVersion, StackGpu, StackGpuSettings, StackTelescopeSettings, TelescopeStacking, WorkerSettings, StorageSettings, StorageFoldersUpdate, StorageLimitsUpdate, SeizaNoiseModel, SkyMapsView, ProcessingSetup, ProcessingSetupKind, ProcessingSetupsDocument, ProcessingSetupsFile, ProcessingSetupsImportResult} from '../types';
 import { getApi } from '../http';
 
 export const settingsApi = {
@@ -301,6 +301,20 @@ export const settingsApi = {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<StackGpuSettings>>('/settings/stacking/gpu', gpu);
     if (!data.data) throw new Error(data.error || 'Failed to save the GPU settings');
+    return data.data;
+  },
+
+  getStackTelescopes: async (): Promise<StackTelescopeSettings> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StackTelescopeSettings>>('/settings/stacking/telescopes');
+    if (!data.data) throw new Error(data.error || 'Failed to load the settings for several telescopes');
+    return data.data;
+  },
+
+  updateStackTelescopes: async (stacking: TelescopeStacking): Promise<StackTelescopeSettings> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<StackTelescopeSettings>>('/settings/stacking/telescopes', stacking);
+    if (!data.data) throw new Error(data.error || 'Failed to save the settings for several telescopes');
     return data.data;
   },
 

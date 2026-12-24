@@ -254,6 +254,7 @@ mod tests {
             overscan: None,
             filters: None,
             frames,
+            fusion: None,
         }
     }
 

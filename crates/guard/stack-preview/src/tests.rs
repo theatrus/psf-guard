@@ -164,6 +164,7 @@ fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGroupSt
     let image_id = ImageId(image_id);
     StackGroupStatus {
         comet: None,
+        fusion: None,
         index: 0,
         target_id: StackTarget(target_id),
         target_name: format!("Target {target_id}"),
@@ -424,14 +425,14 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         &ctx.stack_catalog(),
         ProjectId(1),
         &request(vec![1, 2, 3, 4]),
-        None,
+        Catalogs::default(),
     )
     .unwrap();
     let subset = prepare_job(
         &ctx.stack_catalog(),
         ProjectId(1),
         &request(vec![2, 4]),
-        None,
+        Catalogs::default(),
     )
     .unwrap();
     assert_eq!(full.public.groups.len(), 2);
@@ -459,7 +460,7 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         &ctx.stack_catalog(),
         ProjectId(1),
         &request(vec![2, 4]),
-        None,
+        Catalogs::default(),
     )
     .unwrap();
     assert_eq!(unsplit.public.groups.len(), 1);
@@ -555,7 +556,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     };
 
     // Off unless a person turns it on: every light stacks.
-    let kept = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("auto"), None).unwrap();
+    let kept = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request("auto"),
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(kept.public.groups[0].eligible_frames, 3);
     assert_eq!(kept.public.groups[0].calibration_excluded, 0);
 
@@ -567,7 +574,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     }
     let _restore = Restore;
     psf_stacking::calibration::configure_exclude_uncalibrated(true);
-    let auto = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("auto"), None).unwrap();
+    let auto = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request("auto"),
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
     assert_eq!(group.eligible_frames, 2);
@@ -584,7 +597,13 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     );
 
     // With calibration off nothing is missing, and the job differs.
-    let off = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request("off"), None).unwrap();
+    let off = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request("off"),
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(off.public.groups[0].eligible_frames, 3);
     assert_eq!(off.public.groups[0].calibration_excluded, 0);
     assert_ne!(off.public.job_id, auto.public.job_id);
@@ -611,7 +630,13 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let request: StackPreviewRequest =
         serde_json::from_value(serde_json::json!({"image_ids":[1, 2, 3, 4],"calibration":"off"}))
             .unwrap();
-    let whole = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
+    let whole = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        Catalogs::default(),
+    )
+    .unwrap();
     // With no exposure recorded, the project's exposure split still
     // names the group.
     let oiii = StackChannelKey {
@@ -624,8 +649,20 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     };
     let mut alone = request.clone();
     alone.channel = Some(oiii.clone());
-    let first = prepare_job(&ctx.stack_catalog(), ProjectId(1), &alone, None).unwrap();
-    let again = prepare_job(&ctx.stack_catalog(), ProjectId(1), &alone, None).unwrap();
+    let first = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &alone,
+        Catalogs::default(),
+    )
+    .unwrap();
+    let again = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &alone,
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(first.public.groups.len(), 1);
     assert_eq!(first.public.groups[0].filter_name, "OIII");
     assert_eq!(first.public.groups[0].index, 0);
@@ -638,7 +675,14 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // No frame has a file, so the split has nothing to queue: both
     // channels come back together as one build that settles at once,
     // the same build the single route makes for their images.
-    let split = prepare_channels(&ctx.stack_catalog(), ProjectId(1), &request, None, None).unwrap();
+    let split = prepare_channels(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        None,
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].1.public.groups.len(), 2);
     assert!(split[0]
@@ -655,7 +699,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
         ProjectId(1),
         &request,
         Some(std::slice::from_ref(&oiii)),
-        None,
+        Catalogs::default(),
     )
     .unwrap();
     assert_eq!(named.len(), 1);
@@ -1577,7 +1621,7 @@ fn the_whole_method_enters_the_job_id() {
             &ctx.stack_catalog(),
             ProjectId(1),
             &serde_json::from_value(body).unwrap(),
-            None,
+            Catalogs::default(),
         )
         .unwrap()
     };
@@ -3735,7 +3779,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
         ProjectId(1),
         &build_request(vec![ImageId(1), ImageId(2), ImageId(3), ImageId(4)]),
         None,
-        None,
+        Catalogs::default(),
     )
     .unwrap()
     .into_iter()
@@ -3775,10 +3819,15 @@ async fn a_single_build_is_prepared_into_the_build_it_names() {
     .unwrap();
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
-    let expected = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        Catalogs::default(),
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_eq!(done.replaced_by, vec![expected.clone()]);
     assert!(state.jobs.stack_previews.get(&expected).is_some());
     // Stopping the stand-in now stops nothing; the build is the one to stop.
@@ -3812,10 +3861,15 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
             [],
         )
         .unwrap();
-    let expected = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None)
-        .unwrap()
-        .public
-        .job_id;
+    let expected = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        Catalogs::default(),
+    )
+    .unwrap()
+    .public
+    .job_id;
     assert_ne!(expected, previewed, "the rejection changes the build");
     drop(busy);
     let mut done = state.jobs.stack_previews.get(&previewed).unwrap();
@@ -3989,7 +4043,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         &after_ctx.stack_catalog(),
         ProjectId(1),
         &queued_request,
-        None,
+        Catalogs::default(),
     )
     .unwrap()
     .public;
@@ -4046,7 +4100,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         ProjectId(1),
         &channels_request,
         None,
-        None,
+        Catalogs::default(),
     )
     .unwrap()
     .into_iter()
@@ -4057,7 +4111,7 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
         &after_ctx.stack_catalog(),
         ProjectId(1),
         &single_request,
-        None,
+        Catalogs::default(),
     )
     .unwrap()
     .public
@@ -5460,10 +5514,22 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     ctx.use_storage_for_test(directory.path());
     let ctx = Arc::new(ctx);
     let mut request = build_request((2..10).map(ImageId).collect());
-    let mut panels = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
+    let mut panels = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(panels.public.groups.len(), 4);
     request.mosaic = true;
-    let mut mosaic = prepare_job(&ctx.stack_catalog(), ProjectId(1), &request, None).unwrap();
+    let mut mosaic = prepare_job(
+        &ctx.stack_catalog(),
+        ProjectId(1),
+        &request,
+        Catalogs::default(),
+    )
+    .unwrap();
     assert_eq!(mosaic.public.groups.len(), 1);
     assert_eq!(mosaic.public.groups[0].target_id, StackTarget(-1));
     assert_eq!(mosaic.public.groups[0].total_candidates, 8);
@@ -5542,6 +5608,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
             exposure_group_key: None,
         },
         listed_before: None,
+        earlier: None,
     };
     let restored = |frames: Vec<StackFrameDecision>, reused: usize| integrate::RestoredFrames {
         accepted: frames.len(),
@@ -5581,6 +5648,7 @@ fn a_channel_s_card_keeps_the_frames_it_listed_before_the_stack_began() {
             exposure_group_key: None,
         },
         listed_before: Some(vec![decision("excluded")]),
+        earlier: None,
     };
     here.frames_restored(restored(vec![decision("reference")], 0));
     assert_eq!(listed(&state), ["excluded", "reference"]);

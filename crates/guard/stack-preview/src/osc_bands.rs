@@ -1147,6 +1147,7 @@ mod tests {
             osc: None,
             group: StackGroupStatus {
                 comet: None,
+                fusion: None,
                 index: 0,
                 target_id: StackTarget(7),
                 target_name: "NGC 2238".into(),

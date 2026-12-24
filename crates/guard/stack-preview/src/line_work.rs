@@ -293,13 +293,17 @@ pub(super) fn prepare_at_turn<S: StackHost>(
     state.stack_previews().update(&spec.job_id, |job| {
         job.state = StackJobState::Running;
     });
-    let comet_catalog = state.astrometry().minor_body_catalog().ok();
+    let comets = state.astrometry().minor_body_catalog().ok();
+    let catalogs = Catalogs {
+        comets: comets.as_deref(),
+        stars: fused_channel::stars_installed(state.astrometry()),
+    };
     let prepared = match build_set::prepare_like_preview(
         &ctx,
         spec.project_id,
         &spec.request,
         &spec.preview,
-        comet_catalog.as_deref(),
+        catalogs,
     ) {
         Ok(prepared) => prepared,
         Err(error) => {

@@ -92,6 +92,10 @@ where
             get(stack::get_stack_gpu::<H>).put(stack::update_stack_gpu::<H>),
         )
         .route(
+            "/settings/stacking/telescopes",
+            get(stack::get_stack_telescopes::<H>).put(stack::update_stack_telescopes::<H>),
+        )
+        .route(
             "/processing-setups",
             get(processing_setups::list_setups::<H>).post(processing_setups::save_setup::<H>),
         )

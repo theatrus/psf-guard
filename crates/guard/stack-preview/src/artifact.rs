@@ -228,16 +228,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
         .filter(|group| group.index == group_index && group.state == StackGroupState::Ready)
         .ok_or(AppError::NotFound)?
         .clone();
-    let output_transform = group
-        .sky_orientation
-        .as_ref()
-        .filter(|orientation| orientation.is_current())
-        .map(|orientation| orientation.source_to_output)
-        .ok_or_else(|| {
-            AppError::BadRequest(
-                "Rebuild this stack before searching; its output mapping is missing".into(),
-            )
-        })?;
+    let stacks = searched_stacks(&group, "this", None, None)?;
     let ctx_arc = Arc::clone(&ctx.stack_catalog());
     let prepared = tokio::task::spawn_blocking(move || {
         prepare_search(
@@ -246,7 +237,7 @@ pub async fn start_mono_artifact_search<S: StackHost>(
             "mono",
             Some(group_index),
             &request,
-            vec![(group, Some(output_transform), None)],
+            stacks,
         )
     })
     .await
@@ -441,7 +432,7 @@ fn load_color_stack_sources<S: StackHost>(
     ctx: &RouteCatalog,
     color_job: &StackColorJob,
 ) -> Result<Vec<StackSearchGroup>, AppError> {
-    color_job
+    let stacks = color_job
         .sources
         .iter()
         .map(|source| {
@@ -466,22 +457,48 @@ fn load_color_stack_sources<S: StackHost>(
                 })
                 .ok_or(AppError::NotFound)?
                 .clone();
-            let stack_transform = group
+            searched_stacks(
+                &group,
+                &format!("the {}", source.role.label()),
+                Some(source.role.label()),
+                Some(transform.as_affine()),
+            )
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(stacks.into_iter().flatten().collect())
+}
+
+/// The stacks whose frames are searched for what a channel's stack shows:
+/// one, or each telescope's of a fused stack. `then` carries the channel's
+/// pixels to the picture's. `which` names the stack in an error, and
+/// `label` the channel in the results when the picture has several.
+fn searched_stacks(
+    group: &StackGroupStatus,
+    which: &str,
+    label: Option<&str>,
+    then: Option<AffineTransform>,
+) -> Result<Vec<StackSearchGroup>, AppError> {
+    group
+        .integrated_stacks()
+        .into_iter()
+        .map(|(telescope, stack)| {
+            let to_stack = stack
                 .sky_orientation
                 .as_ref()
                 .filter(|orientation| orientation.is_current())
                 .map(|orientation| orientation.source_to_output)
                 .ok_or_else(|| {
                     AppError::BadRequest(format!(
-                        "Rebuild the {} stack before searching; its output mapping is missing",
-                        source.role.label()
+                        "Rebuild {which} stack before searching; its output mapping is missing"
                     ))
                 })?;
-            Ok((
-                group,
-                Some(stack_transform.then(transform.as_affine())),
-                Some(source.role.label().to_string()),
-            ))
+            let to_picture = then.map_or(to_stack, |then| to_stack.then(then));
+            let label = match (label, telescope) {
+                (label, None) => label.map(str::to_string),
+                (Some(label), Some(telescope)) => Some(format!("{label}, {telescope}")),
+                (None, Some(telescope)) => Some(telescope),
+            };
+            Ok((stack, Some(to_picture), label))
         })
         .collect()
 }
@@ -1648,6 +1665,7 @@ mod tests {
         std::fs::create_dir_all(preview_path.parent().unwrap()).unwrap();
         image::GrayImage::new(16, 16).save(preview_path).unwrap();
         let group = StackGroupStatus {
+            fusion: None,
             comet: None,
             exposure_group: None,
             index: 0,

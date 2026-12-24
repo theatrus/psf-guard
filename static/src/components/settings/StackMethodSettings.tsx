@@ -5,15 +5,14 @@ import type { ChoiceControl, ChoiceGroup, ChoiceList, ChoiceSection, StackMethod
 import {
   applies,
   applyPreset,
-  applySettings,
   getPath,
-  holds,
   isPreset,
   opensByItself,
   sectionSummary,
   setPath,
 } from '../../utils/choices';
 import { STACK_METHOD_QUERY_KEY, methodName } from '../../utils/stackMethod';
+import ChoiceOptions from './ChoiceOptions';
 
 type NumberControl = Extract<ChoiceControl, { kind: 'number' }>;
 
@@ -53,45 +52,6 @@ function useSections() {
       stored[section.key] ?? opensByItself(list, section, method),
     toggle: (key: string, open: boolean) => update({ ...stored, [key]: open }),
   };
-}
-
-/** A group of choices, one of which the method has. */
-function OptionsGroup({
-  group,
-  method,
-  onChange,
-}: {
-  group: ChoiceGroup;
-  method: StackMethod;
-  onChange: (next: StackMethod) => void;
-}) {
-  if (group.control.kind !== 'options') return null;
-  return (
-    <fieldset
-      className="calibration-settings-group stack-method-group"
-      disabled={!applies(group, method)}
-    >
-      <legend>{group.legend}</legend>
-      {group.help && <p className="muted stack-method-help">{group.help}</p>}
-      {group.control.options.map((option) => (
-        <label key={option.label} className="review-preference">
-          <input
-            type="radio"
-            name={`stack-method-${group.key}`}
-            checked={holds(method, option.sets)}
-            onChange={() => onChange(applySettings(method, option.sets))}
-          />
-          <span>
-            <span className="stack-method-label">
-              {option.label}
-              {option.recommended && <em className="stack-method-default"> recommended</em>}
-            </span>
-            <small>{option.help}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
 }
 
 /**
@@ -183,7 +143,7 @@ export default function StackMethodSettings() {
     choice.control.kind === 'number' ? (
       <NumberGroup key={choice.key} group={choice} method={method} onChange={choose} />
     ) : (
-      <OptionsGroup key={choice.key} group={choice} method={method} onChange={choose} />
+      <ChoiceOptions key={choice.key} name="stack-method" group={choice} value={method} onChange={choose} />
     );
   // Each section stands where its first group would, and holds its groups.
   const shown = list.groups.flatMap((choice) => {

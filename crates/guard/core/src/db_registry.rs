@@ -1005,6 +1005,14 @@ pub struct StackAutomationSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub gpu: Option<psf_stacking::stacking::StackGpu>,
+    /// What a build does with a channel's lights from several telescopes;
+    /// absent fuses a stack of each telescope's.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub telescopes: Option<psf_stacking::telescopes::TelescopeStacking>,
     /// Automatic refreshes also stack channels with no stack yet; absent
     /// means only the channels already stacked.
     #[serde(default, skip_serializing_if = "Option::is_none")]

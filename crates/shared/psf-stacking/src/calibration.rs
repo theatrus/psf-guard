@@ -416,6 +416,53 @@ pub struct CalibrationSessionDetail {
     pub lights: usize,
 }
 
+impl AppliedCalibration {
+    /// What was applied to the frames of a stack fused from several, each
+    /// with the calibration it was built with and its number of frames. The
+    /// sessions are those of all of them in turn; the master of each kind
+    /// is the first stack's.
+    pub fn of_fused(stacks: &[(&Self, usize)]) -> Self {
+        let Some((first, _)) = stacks.first() else {
+            return Self::default();
+        };
+        let sum = |count: fn(&Self) -> usize| stacks.iter().map(|(each, _)| count(each)).sum();
+        let mut warnings: Vec<&str> = Vec::new();
+        let mut sessions = Vec::new();
+        for (each, frames) in stacks {
+            if let Some(warning) = each.warning.as_deref()
+                && !warnings.contains(&warning)
+            {
+                warnings.push(warning);
+            }
+            if each.session_details.is_empty() {
+                sessions.push(CalibrationSessionDetail {
+                    fingerprint: each.fingerprint.clone(),
+                    masters_signature: each.masters_signature.clone(),
+                    estimated_pedestal_adu: each.estimated_pedestal_adu,
+                    lights: *frames,
+                });
+            } else {
+                sessions.extend(each.session_details.iter().cloned());
+            }
+        }
+        Self {
+            state: if stacks.iter().all(|(each, _)| each.state == first.state) {
+                first.state.clone()
+            } else {
+                "incomplete".into()
+            },
+            bias_frames: sum(|each| each.bias_frames),
+            dark_frames: sum(|each| each.dark_frames),
+            dark_flat_frames: sum(|each| each.dark_flat_frames),
+            flat_frames: sum(|each| each.flat_frames),
+            warning: (!warnings.is_empty()).then(|| warnings.join(". ")),
+            sessions: sessions.len(),
+            session_details: sessions,
+            ..(*first).clone()
+        }
+    }
+}
+
 impl Default for AppliedCalibration {
     fn default() -> Self {
         Self {

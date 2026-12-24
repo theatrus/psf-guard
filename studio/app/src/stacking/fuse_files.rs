@@ -192,7 +192,11 @@ fn lay_out(
             anyhow::bail!("Stopped");
         }
         // A stack that cannot be solved is reported when it is placed.
-        let _ = solve_part(part, catalogs, progress);
+        let options = FuseOptions {
+            catalogs,
+            ..FuseOptions::default()
+        };
+        let _ = solve_part(part, &options, progress);
     }
     let mut solved: Vec<&StackPart> = Vec::new();
     let mut on = None;
@@ -340,7 +344,11 @@ fn place(
     }
     if single {
         let part = &mut channel.parts[0];
-        let solved = solve_part(part, catalogs, progress);
+        let options = FuseOptions {
+            catalogs,
+            ..FuseOptions::default()
+        };
+        let solved = solve_part(part, &options, progress);
         if stop.requested() {
             anyhow::bail!("Stopped");
         }
@@ -356,7 +364,11 @@ fn place(
         }
     }
     std::fs::create_dir_all(folder)?;
-    let options = FuseOptions { catalogs, canvas };
+    let options = FuseOptions {
+        catalogs,
+        canvas,
+        ..FuseOptions::default()
+    };
     let written = folder.join(format!("fusing-{}.fits", channel.role.input_name()));
     let fused = match fuse_stacks(&channel.parts, &written, &options, stop, progress) {
         Ok(fused) => fused.ok_or_else(|| anyhow::anyhow!("Stopped"))?,

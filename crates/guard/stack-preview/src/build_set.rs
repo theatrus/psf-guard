@@ -615,12 +615,15 @@ fn prepare_and_queue<S: StackHost>(
             return Ok(Some(vec![job.job_id]));
         }
     };
-    let catalog = state.astrometry().minor_body_catalog().ok();
-    let comets = catalog.as_deref();
+    let comets = state.astrometry().minor_body_catalog().ok();
+    let catalogs = Catalogs {
+        comets: comets.as_deref(),
+        stars: fused_channel::stars_installed(state.astrometry()),
+    };
     let parts = if split {
-        prepare_channels(ctx, project_id, request, None, comets)
+        prepare_channels(ctx, project_id, request, None, catalogs)
     } else {
-        prepare_job(ctx, project_id, request, comets)
+        prepare_job(ctx, project_id, request, catalogs)
             .map(|prepared| vec![((**request).clone(), prepared)])
     }
     .map_err(|error| error.message())?;
@@ -775,7 +778,7 @@ pub(super) fn prepare_like_preview(
     project_id: ProjectId,
     request: &StackPreviewRequest,
     preview: &PreviewChannels,
-    comets: Comets<'_>,
+    catalogs: Catalogs<'_>,
 ) -> Result<PreparedJob, AppError> {
     let (Some(channel), Some(only)) = (
         &request.channel,
@@ -785,15 +788,15 @@ pub(super) fn prepare_like_preview(
             PreviewChannels::These(channels) => Some(Some(channels.as_slice())),
         },
     ) else {
-        return prepare_job(ctx, project_id, request, comets);
+        return prepare_job(ctx, project_id, request, catalogs);
     };
     let mut whole = request.clone();
     whole.channel = None;
-    prepare_channels(ctx, project_id, &whole, only, comets)?
+    prepare_channels(ctx, project_id, &whole, only, catalogs)?
         .into_iter()
         .find(|(part, _)| part.channel.as_ref() == Some(channel))
         .map(|(_, prepared)| prepared)
-        .map_or_else(|| prepare_job(ctx, project_id, request, comets), Ok)
+        .map_or_else(|| prepare_job(ctx, project_id, request, catalogs), Ok)
 }
 
 /// Queue a prepared build, or hand back the same build already queued,
@@ -955,17 +958,17 @@ pub(super) fn prepare_job(
     ctx: &Arc<dyn StackCatalog>,
     project_id: ProjectId,
     request: &StackPreviewRequest,
-    comets: Comets<'_>,
+    catalogs: Catalogs<'_>,
 ) -> Result<PreparedJob, AppError> {
     let Some(channel) = &request.channel else {
-        return prepare_whole(ctx, project_id, request, None, comets).map(|(job, _)| job);
+        return prepare_whole(ctx, project_id, request, None, catalogs).map(|(job, _)| job);
     };
     prepare_channels(
         ctx,
         project_id,
         request,
         Some(std::slice::from_ref(channel)),
-        comets,
+        catalogs,
     )?
     .pop()
     .map(|(_, job)| job)
@@ -992,11 +995,11 @@ pub(super) fn prepare_channels(
     project_id: ProjectId,
     request: &StackPreviewRequest,
     only: Option<&[StackChannelKey]>,
-    comets: Comets<'_>,
+    catalogs: Catalogs<'_>,
 ) -> Result<Vec<(StackPreviewRequest, PreparedJob)>, AppError> {
     let mut whole_request = request.clone();
     whole_request.channel = None;
-    let (whole, identities) = prepare_whole(ctx, project_id, &whole_request, only, comets)?;
+    let (whole, identities) = prepare_whole(ctx, project_id, &whole_request, only, catalogs)?;
     let buildable = whole
         .groups
         .iter()
@@ -1087,7 +1090,7 @@ pub(super) fn prepare_channels(
     if !skipped_images.is_empty() {
         let mut skipped_request = whole_request.clone();
         skipped_request.image_ids = skipped_images;
-        let skipped = prepare_whole(ctx, project_id, &skipped_request, None, comets)?.0;
+        let skipped = prepare_whole(ctx, project_id, &skipped_request, None, catalogs)?.0;
         channels.push((skipped_request, skipped));
     }
     Ok(channels)
@@ -1096,10 +1099,6 @@ pub(super) fn prepare_channels(
 /// What a stack made on a comet records. 1: the comet's motion and the
 /// moment the stack holds it, which a color picture needs.
 const COMET_STACK_VERSION: u32 = 1;
-
-/// The minor-body catalog a build reads to tell which targets are comets,
-/// when the server has one.
-pub(super) type Comets<'a> = Option<&'a seiza::minor_bodies::MinorBodyCatalog>;
 
 /// The comet a target's frames are also stacked on.
 struct TargetComet {
@@ -1113,7 +1112,7 @@ struct TargetComet {
 /// as a comet, or one named for a comet, unless someone marked it as not one.
 fn target_comets(
     conn: &rusqlite::Connection,
-    catalog: Comets<'_>,
+    catalog: Option<&seiza::minor_bodies::MinorBodyCatalog>,
     target_ids: impl IntoIterator<Item = TargetId>,
 ) -> Result<HashMap<TargetId, TargetComet>, AppError> {
     let Some(catalog) = catalog else {
@@ -1163,7 +1162,7 @@ pub(super) fn prepare_whole(
     project_id: ProjectId,
     request: &StackPreviewRequest,
     fingerprint_only: Option<&[StackChannelKey]>,
-    comets: Comets<'_>,
+    catalogs: Catalogs<'_>,
 ) -> Result<(PreparedJob, Vec<GroupIdentity>), AppError> {
     let flat_star_masking = psf_stacking::calibration::flat_star_masking_enabled();
     let scoring = scoring_from_overrides(&request.scoring);
@@ -1251,7 +1250,7 @@ pub(super) fn prepare_whole(
             } else {
                 target_comets(
                     conn,
-                    comets,
+                    catalogs.comets,
                     relevant
                         .iter()
                         .map(|(image, _, _)| image.target_id)
@@ -1521,6 +1520,7 @@ pub(super) fn prepare_whole(
         // reference is chosen, so it never mixes with frames that were. A channel only lending its
         // reference to a sibling's build skips both.
         let mut fingerprints: HashMap<i32, String> = HashMap::new();
+        let mut headers: HashMap<i32, psf_stacking::frame_headers::FrameMeta> = HashMap::new();
         let mut uncalibrated: Vec<(i32, String)> = Vec::new();
         if !frames.is_empty() && fingerprinted {
             let directory_tree = ctx.directory_tree().map_err(AppError::db)?;
@@ -1536,11 +1536,12 @@ pub(super) fn prepare_whole(
             let gaps = group_calibration != psf_stacking::calibration::CalibrationMode::Off
                 && exclude_uncalibrated;
             for frame in &frames {
-                let (fingerprint, gap) = matcher
+                let found = matcher
                     .light_calibration(&frame.path, Some(&directory_tree), flat_star_masking, gaps)
                     .map_err(AppError::db)?;
-                fingerprints.insert(frame.image_id, fingerprint);
-                if let Some(reason) = gap {
+                fingerprints.insert(frame.image_id, found.fingerprint);
+                headers.insert(frame.image_id, found.light);
+                if let Some(reason) = found.gap {
                     uncalibrated.push((frame.image_id, reason));
                 }
             }
@@ -1630,6 +1631,29 @@ pub(super) fn prepare_whole(
                     hash: hex_digest(comet_hasher),
                 }
             });
+        // The stack made on a comet is placed over the stack made on the
+        // stars, frame for frame, so a comet's lights are stacked together.
+        let telescopes = if comet.is_none() {
+            let panels = mosaic.as_ref().map(|mosaic| {
+                mosaic
+                    .panels
+                    .iter()
+                    .map(|panel| {
+                        let name = panel.panel_name.as_ref().unwrap_or(&panel.target_name);
+                        (panel.target_id.get(), name.clone())
+                    })
+                    .collect::<Vec<_>>()
+            });
+            fused_channel::by_telescope(ctx.as_ref(), &frames, &headers, panels.as_deref())
+        } else {
+            Vec::new()
+        };
+        let planned = fused_channel::plan_fusion(telescopes, request.mosaic, catalogs.stars);
+        if let Some(fusion) = &planned.fusion {
+            for digest in [&mut hasher, &mut group_hasher] {
+                fused_channel::hash_fusion(digest, fusion);
+            }
+        }
         identities.push(GroupIdentity {
             key: StackChannelKey {
                 target_id,
@@ -1664,7 +1688,7 @@ pub(super) fn prepare_whole(
             accepted_frames: 0,
             rejected_frames: 0,
             reused_frames: 0,
-            resume_note: None,
+            resume_note: planned.note,
             output_channels: 0,
             sky_orientation: None,
             reference_image_id,
@@ -1693,6 +1717,7 @@ pub(super) fn prepare_whole(
             input_images,
             frames: decisions,
             comet: None,
+            fusion: planned.fusion.as_ref().map(StackFusion::planned),
         });
         prepared_groups.push(PreparedGroup {
             flat_star_masking,
@@ -1710,6 +1735,7 @@ pub(super) fn prepare_whole(
             calibration: group_calibration,
             frames,
             comet: None,
+            fusion: planned.fusion,
         });
         if let (Some(comet), Some(identity), Some(exposure_group)) =
             (comet, comet_identity, comet_exposure_group)

@@ -134,6 +134,10 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
             get(psf_guard_stack_preview::download_stack_preview_fits),
         )
         .route(
+            "/stack-previews/{job_id}/{group_index}/telescopes/{telescope}/fits",
+            get(psf_guard_stack_preview::download_telescope_stack_fits),
+        )
+        .route(
             "/stack-previews/{job_id}/{group_index}/clipped",
             get(psf_guard_stack_preview::download_stack_preview_clipped),
         )

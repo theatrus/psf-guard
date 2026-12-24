@@ -5,7 +5,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { apiClient } from '../../api/client';
 import { openSettings } from '../../utils/settingsIntent';
 import { httpStatus } from '../../utils/httpStatus';
-import { masterBuildLabel, stackGroupPercent } from './stackProgress';
+import StackFusedTelescopes from './StackFusedTelescopes';
+import { masterBuildLabel, stackGroupPercent, stackPhaseLabel } from './stackProgress';
 import { STACK_METHOD_QUERY_KEY, methodName, sameMethod } from '../../utils/stackMethod';
 import type {
   CalibrationMode,
@@ -1240,19 +1241,9 @@ export default function StackPreviewPanel({
                       ? 'Rebuild queued'
                       : 'Waiting for stacker'
                     : progressState === 'running'
-                      ? progressGroup?.phase === 'calibration'
-                        ? progressGroup.calibration_progress
-                          ? `Building ${masterBuildLabel(progressGroup.calibration_progress)}`
-                          : 'Building calibration masters'
-                        : progressGroup?.phase?.startsWith('Rejecting transients:')
-                          ? progressGroup.phase
-                        : progressGroup?.phase === 'orienting'
-                          ? 'Solving and orienting sky view'
-                        : progressGroup?.phase === 'rendering'
-                          ? 'Rendering preview'
-                          : artifact
-                            ? 'Rebuilding stack'
-                            : 'Registering frames'
+                      ? progressGroup
+                        ? stackPhaseLabel(progressGroup, artifact ? 'Rebuilding stack' : 'Registering frames')
+                        : 'Registering frames'
                       : progressState === 'ready'
                         ? 'Stack ready'
                         : progressState === 'skipped'
@@ -1372,6 +1363,10 @@ export default function StackPreviewPanel({
                     )}
                     {(progressGroup?.comet ?? artifact?.group.comet) && (
                       <CometFollowNote comet={(progressGroup?.comet ?? artifact?.group.comet)!} />
+                    )}
+
+                    {(progressGroup?.fusion ?? artifact?.group.fusion) && (
+                      <StackFusedTelescopes fusion={(progressGroup?.fusion ?? artifact?.group.fusion)!} />
                     )}
 
                     {(artifact || livePreview) && (
@@ -1529,15 +1524,7 @@ export default function StackPreviewPanel({
                         <span className="stack-preview-spinner" aria-hidden="true" />
                         {activeGroup?.state === 'queued'
                           ? 'Waiting for stacker'
-                          : activeGroup?.phase === 'calibration'
-                            ? activeGroup.calibration_progress
-                              ? `Building ${masterBuildLabel(activeGroup.calibration_progress)}`
-                              : 'Matching and building calibration masters'
-                            : activeGroup?.phase?.startsWith('Rejecting transients:')
-                              ? activeGroup.phase
-                            : activeGroup?.phase === 'rendering'
-                              ? 'Rendering preview'
-                              : 'Registering frames'}
+                          : stackPhaseLabel(activeGroup!, 'Registering frames')}
                       </div>
                     )}
                     {!artifact && !groupBusy && (

@@ -16,6 +16,7 @@ pub mod color;
 pub mod color_calibration;
 mod color_memory;
 pub mod color_steps;
+mod fused_channel;
 pub mod host;
 mod janitor;
 pub mod journal;
@@ -111,6 +112,8 @@ use psf_stacking::db::Database;
 use psf_stacking::models::AcquiredImage;
 // A channel's integration, its checkpoint and the types they share live in
 // `psf-stacking`, which PSF Studio builds too.
+use fused_channel::Catalogs;
+pub use fused_channel::{FusedTelescope, StackFusion};
 use psf_stacking::stacking::maps::{
     read_stack_maps, stack_maps_path_beside, write_stack_maps, StackMaps,
 };
@@ -469,6 +472,11 @@ pub struct StackGroupStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub comet: Option<StackGroupComet>,
+    /// The telescopes' stacks this one is fused from. Absent for a stack of
+    /// all the frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fusion: Option<StackFusion>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
@@ -698,43 +706,72 @@ fn master_progress_label(progress: &psf_stacking::calibration::MasterBuildProgre
 }
 
 fn group_work(group: &StackGroupStatus, reintegrates: bool) -> (usize, usize) {
-    let live = group.eligible_frames;
-    let estimate = if reintegrates && live >= 3 {
-        2 * live
-    } else {
-        0
-    };
     // Matching and building calibration masters weighs as one pass over the
-    // frames. It is settled once the channel is past it, whether masters
+    // frames, and so does registering them. The final pass is estimated
+    // until it has started.
+    let expected = |lights: usize| {
+        let estimate = if reintegrates && lights >= 3 {
+            2 * lights
+        } else {
+            0
+        };
+        2 * lights + estimate
+    };
+    if group.state == StackGroupState::Skipped {
+        return (0, 0);
+    }
+    let Some(fusion) = &group.fusion else {
+        let lights = group.eligible_frames;
+        let total = group
+            .final_pass
+            .map_or_else(|| expected(lights), |pass| 2 * lights + pass.total());
+        let done = match group.state {
+            StackGroupState::Ready => total,
+            _ => lights_done(group, lights, group.processed_frames),
+        };
+        return (done, total);
+    };
+    // Each telescope's lights are stacked in turn.
+    let mut total = 0;
+    let mut done = 0;
+    for (at, telescope) in fusion.telescopes.iter().enumerate() {
+        let lights = telescope.image_ids.len();
+        let mut weight = expected(lights);
+        match fusion.stacking {
+            Some(stacking) if stacking == at => {
+                if let Some(pass) = group.final_pass {
+                    weight = 2 * lights + pass.total();
+                }
+                let before = fusion.lights_before(at);
+                done += lights_done(group, lights, group.processed_frames.saturating_sub(before));
+            }
+            Some(stacking) if stacking < at => {}
+            None if group.state != StackGroupState::Ready && group.processed_frames == 0 => {}
+            _ => done += weight,
+        }
+        total += weight;
+    }
+    (done, total)
+}
+
+/// The work done on the `lights` being stacked, `processed` of which are
+/// registered.
+fn lights_done(group: &StackGroupStatus, lights: usize, processed: usize) -> usize {
+    // Calibration is settled once the channel is past it, whether masters
     // were built, found in the cache, or not wanted.
-    let calibration = live;
     let calibrated = match group.state {
         StackGroupState::Queued => 0,
         StackGroupState::Running if group.phase == "calibration" => group
             .calibration_progress
             .as_ref()
-            .map_or(0, |master| (master.share() * calibration as f64) as usize),
-        _ => calibration,
+            .map_or(0, |master| (master.share() * lights as f64) as usize),
+        _ => lights,
     };
-    match (group.state, group.final_pass) {
-        (StackGroupState::Skipped, _) => (0, 0),
-        (StackGroupState::Ready, Some(pass)) => {
-            let total = calibration + live + pass.total();
-            (total, total)
+    calibrated
+        + match group.final_pass {
+            Some(pass) => lights + pass.done().min(pass.total()),
+            None => processed.min(lights),
         }
-        (StackGroupState::Ready, None) => {
-            let total = calibration + live + estimate;
-            (total, total)
-        }
-        (_, Some(pass)) => (
-            calibrated + live + pass.done().min(pass.total()),
-            calibration + live + pass.total(),
-        ),
-        (_, None) => (
-            calibrated + group.processed_frames.min(live),
-            calibration + live + estimate,
-        ),
-    }
 }
 
 /// One queued or running stack build, described well enough for a header
@@ -886,10 +923,19 @@ fn mono_activity(job: &StackPreviewJob) -> StackActivityEntry {
         Some(group) => match group.phase.as_str() {
             "calibration" => "Building calibration masters".to_string(),
             "rendering" => "Rendering preview".to_string(),
-            phase if phase.starts_with("Rejecting transients:") => phase.to_string(),
+            phase
+                if phase.starts_with("Rejecting transients:")
+                    || phase.starts_with(PHASE_FUSING) =>
+            {
+                phase.to_string()
+            }
             _ => "Registering frames".to_string(),
         },
         None => "Preparing stack".to_string(),
+    };
+    let detail = match pending.and_then(|group| group.fusion.as_ref()?.being_stacked()) {
+        Some(telescope) => format!("{}: {detail}", telescope.label),
+        None => detail,
     };
     let reintegrates = job
         .method
@@ -1806,6 +1852,10 @@ fn anchored_north_up(
     Some((west == west_is_north_up, orientation_source::PIER_SIDE))
 }
 
+/// How a channel's phase starts while its telescopes' stacks are solved,
+/// placed and fused; the rest is what is being done.
+const PHASE_FUSING: &str = "Fusing:";
+
 /// A finished channel waiting for its card preview to be rendered again. The
 /// channel stays Ready throughout: its stack is finished, so its processing,
 /// FITS and searches stay available.
@@ -2201,7 +2251,35 @@ pub async fn download_stack_preview_fits(
 ) -> Result<Response, AppError> {
     validate_job_id(&job_id)?;
     let path = fits_path(ctx.catalog().stack_root.as_path(), &job_id, group_index);
-    let file = tokio::fs::File::open(&path)
+    let filename = format!("psf-guard-stack-{}-{group_index}.fits", &job_id[..12]);
+    stack_fits_response(&path, &filename).await
+}
+
+/// GET …/stack-previews/{job}/{group}/telescopes/{telescope}/fits: the
+/// stack of one telescope's lights, before it was fused with the others.
+pub async fn download_telescope_stack_fits(
+    ctx: RouteCatalog,
+    Path((_db_id, job_id, group_index, telescope)): Path<(DatabaseId, String, usize, usize)>,
+) -> Result<Response, AppError> {
+    validate_job_id(&job_id)?;
+    let path = fused_channel::telescope_fits_path(
+        ctx.catalog().stack_root.as_path(),
+        &job_id,
+        group_index,
+        telescope,
+    );
+    let filename = format!(
+        "psf-guard-stack-{}-{group_index}-telescope-{}.fits",
+        &job_id[..12],
+        telescope + 1
+    );
+    stack_fits_response(&path, &filename).await
+}
+
+/// A stack's FITS file as a download that a browser may keep: a rebuilt
+/// stack has another address.
+async fn stack_fits_response(path: &FsPath, filename: &str) -> Result<Response, AppError> {
+    let file = tokio::fs::File::open(path)
         .await
         .map_err(|_| AppError::NotFound)?;
     let length = file
@@ -2209,7 +2287,6 @@ pub async fn download_stack_preview_fits(
         .await
         .map_err(|error| AppError::InternalError(format!("Failed to stat stack FITS: {error}")))?
         .len();
-    let filename = format!("psf-guard-stack-{}-{group_index}.fits", &job_id[..12]);
     Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, "application/fits")

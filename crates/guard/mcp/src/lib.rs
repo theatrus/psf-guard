@@ -1243,7 +1243,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "One stack channel frame by frame, in capture order: each frame's sensor temperature, disposition and reason, where it registered (shift and rotation in reference pixels), weight, noise and normalization. Also, per night, whether the frames were dithered or walked steadily one way, which turns anything fixed to the sensor into streaks (walking noise)."
+        description = "One stack channel frame by frame, in capture order: each frame's sensor temperature, disposition and reason, where it registered (shift and rotation in reference pixels), weight, noise and normalization. Also, per night, whether the frames were dithered or walked steadily one way, which turns anything fixed to the sensor into streaks (walking noise). A stack fused from several telescopes lists each frame's telescope, and shifts are in that telescope's reference pixels."
     )]
     async fn get_stack(
         &self,

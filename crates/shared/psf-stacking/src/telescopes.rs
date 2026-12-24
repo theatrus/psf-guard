@@ -7,7 +7,117 @@
 //! touch, as when they were divided between telescopes, make a stack for
 //! each group of panels that do.
 
+use crate::choices::{
+    json, with_recommended, ChoiceGroup, ChoiceOption, Condition, Control, Setting,
+};
 use crate::frame_headers::FrameMeta;
+use crate::fuse::Cover;
+use serde::{Deserialize, Serialize};
+use std::sync::{PoisonError, RwLock};
+
+/// What a build does with a filter's lights from more than one telescope or
+/// camera.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SeveralTelescopes"))]
+#[serde(rename_all = "snake_case")]
+pub enum Telescopes {
+    /// Each telescope's lights make a stack of their own, and the filter's
+    /// stack is fused from those stacks ([`crate::fuse`]).
+    #[default]
+    Fuse,
+    /// All of the filter's lights make one stack, registered to one
+    /// reference frame.
+    Together,
+}
+
+/// How PSF Guard stacks lights from more than one telescope: one
+/// server-wide choice, edited on the Stacking settings page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(default)]
+pub struct TelescopeStacking {
+    pub telescopes: Telescopes,
+    /// The part of the sky a fused stack covers.
+    pub cover: Cover,
+}
+
+static CURRENT: RwLock<Option<TelescopeStacking>> = RwLock::new(None);
+
+/// Use `choice` for every stack prepared from now on.
+pub fn configure(choice: TelescopeStacking) {
+    *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = Some(choice);
+}
+
+/// What stacks prepared now use: the configured choice, or the default.
+pub fn current() -> TelescopeStacking {
+    CURRENT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .unwrap_or_default()
+}
+
+/// The choices for lights from several telescopes, at the paths
+/// `telescopes` and `cover` of a settings value whose default is `default`,
+/// as JSON.
+/// `cover_help` explains what the sky covered means where the choices are
+/// shown.
+pub fn choices(default: &serde_json::Value, cover_help: &str) -> [ChoiceGroup; 2] {
+    let options = |options: Vec<ChoiceOption>| Control::Options {
+        options: with_recommended(default, options),
+    };
+    let option = |label: &str, help: &str, set: Setting| ChoiceOption {
+        label: label.to_string(),
+        help: help.to_string(),
+        sets: vec![set],
+        recommended: false,
+    };
+    let group = |key: &str, legend: &str, help: &str, control: Control| ChoiceGroup {
+        key: key.into(),
+        legend: legend.into(),
+        help: Some(help.into()),
+        applies_when: None,
+        needs_grades: false,
+        section: None,
+        short: None,
+        control,
+    };
+    let telescopes = group(
+        "telescopes",
+        "Lights from several telescopes",
+        "What to do with a filter's lights from more than one telescope or camera.",
+        options(vec![
+            option(
+                "Fuse",
+                "Stacks each telescope's lights on their own, then fuses the stacks: each counts by how sharp and how clean it is. In a mosaic, a stack also counts for more in the panels where it has more frames. Needs the star catalog.",
+                Setting::new("telescopes", Telescopes::Fuse),
+            ),
+            option(
+                "Stack together",
+                "Stacks all of the filter's lights as one stack. Lights whose frames are another size than the reference frame's are left out.",
+                Setting::new("telescopes", Telescopes::Together),
+            ),
+        ]),
+    );
+    let cover = ChoiceGroup {
+        applies_when: Some(Condition {
+            path: "telescopes".into(),
+            equals: Some(json(&Telescopes::Fuse)),
+        }),
+        ..group(
+            "cover",
+            "Sky in the picture",
+            cover_help,
+            options(
+                Cover::ALL
+                    .into_iter()
+                    .map(|cover| option(cover.label(), cover.help(), Setting::new("cover", cover)))
+                    .collect(),
+            ),
+        )
+    };
+    [telescopes, cover]
+}
 
 /// Whether two names are the same, whatever their letters' case.
 fn same_name(left: &str, right: &str) -> bool {
@@ -70,9 +180,26 @@ impl Instrument {
         self.size == other.size
             && self.binning == other.binning
             && self.one_shot_color == other.one_shot_color
-            && names(&self.telescope, &other.telescope)
+            && (names(&self.telescope, &other.telescope) || self.renamed(other))
             && names(&self.camera, &other.camera)
             && focal
+    }
+
+    /// Whether `other` is this telescope under another name: the same camera
+    /// with the same focal length, which stays as it was when a person
+    /// renames the telescope in the capture program. Two telescopes this
+    /// alike need no fusion either.
+    fn renamed(&self, other: &Self) -> bool {
+        const SAME_SETTING: f64 = 0.005;
+        let camera = matches!(
+            (&self.camera, &other.camera),
+            (Some(left), Some(right)) if same_name(left, right)
+        );
+        let focal = matches!(
+            (self.focal_length_mm, other.focal_length_mm),
+            (Some(left), Some(right)) if (left - right).abs() <= SAME_SETTING * left.max(right)
+        );
+        camera && focal
     }
 
     /// What `other`'s header records that this one's did not.
@@ -208,6 +335,107 @@ pub fn instruments<'a>(lights: &[&'a FrameMeta]) -> Vec<InstrumentLights<'a>> {
         .collect()
 }
 
+/// The unit vector toward a right ascension and a declination in degrees.
+pub(crate) fn direction(ra: f64, dec: f64) -> [f64; 3] {
+    let (ra, dec) = (ra.to_radians(), dec.to_radians());
+    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
+}
+
+/// Where the telescope pointed for `lights`: the mean of the right
+/// ascensions and declinations their headers record, in degrees. `None`
+/// when no light records both.
+pub fn mean_pointing<'a>(lights: impl IntoIterator<Item = &'a FrameMeta>) -> Option<(f64, f64)> {
+    let mut sum = [0.0_f64; 3];
+    let mut counted = 0;
+    for light in lights {
+        let (Some(ra), Some(dec)) = (light.ra_deg, light.dec_deg) else {
+            continue;
+        };
+        for (sum, part) in sum.iter_mut().zip(direction(ra, dec)) {
+            *sum += part;
+        }
+        counted += 1;
+    }
+    let length = sum.iter().map(|part| part * part).sum::<f64>().sqrt();
+    if counted == 0 || length < 1e-10 {
+        return None;
+    }
+    let dec = (sum[2] / length).clamp(-1.0, 1.0).asin().to_degrees();
+    let ra = sum[1].atan2(sum[0]).to_degrees().rem_euclid(360.0);
+    Some((ra, dec))
+}
+
+/// Where the stack of `lights` points and its pixel scale, from the lights'
+/// headers: a stack's own header keeps neither unless its reference frame
+/// was plate solved. The scale is the lights' as the stack's width changed
+/// it, which drizzle does.
+pub fn pointing_hint(
+    lights: &[&FrameMeta],
+    stack: &std::path::Path,
+) -> psf_studio_core::calibration::PointingHint {
+    let width_of = |light: &&FrameMeta| light.width.filter(|width| *width > 0);
+    let stack_width = seiza_image_io::read_header(stack).ok().and_then(|header| {
+        header
+            .cards
+            .iter()
+            .find(|(name, _)| name == "NAXIS1")
+            .and_then(|(_, value)| value.as_f64())
+            .filter(|width| *width > 0.0)
+    });
+    let scale = lights.iter().find_map(|light| {
+        let scale = light.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
+        Some(scale * width_of(light)? as f64 / stack_width?)
+    });
+    psf_studio_core::calibration::PointingHint {
+        center: mean_pointing(lights.iter().copied()),
+        scale_arcsec_per_pixel: scale,
+    }
+}
+
+/// Where a mosaic's stack of `lights` points and its pixel scale: the middle
+/// of its panels, and the frames' own scale, which a drizzled stack's header
+/// says how to divide. The canvas is wider than a frame, so its width tells
+/// nothing of the scale.
+pub fn mosaic_hint<K: Ord>(
+    lights: &[&FrameMeta],
+    stack: &std::path::Path,
+    panel_of: impl Fn(&FrameMeta) -> K,
+) -> psf_studio_core::calibration::PointingHint {
+    let drizzled = seiza_image_io::read_header(stack)
+        .ok()
+        .and_then(|header| {
+            header
+                .cards
+                .iter()
+                .find(|(name, _)| name == crate::stacking::integrate::DRIZZLE_SCALE_CARD)
+                .and_then(|(_, value)| value.as_f64())
+        })
+        .filter(|scale| *scale >= 1.0)
+        .unwrap_or(1.0);
+    let mut panels: std::collections::BTreeMap<K, Vec<&FrameMeta>> =
+        std::collections::BTreeMap::new();
+    for &light in lights {
+        panels.entry(panel_of(light)).or_default().push(light);
+    }
+    // Each panel counts once, however many frames it has.
+    let middles: Vec<FrameMeta> = panels
+        .values()
+        .filter_map(|lights| mean_pointing(lights.iter().copied()))
+        .map(|(ra, dec)| FrameMeta {
+            ra_deg: Some(ra),
+            dec_deg: Some(dec),
+            ..FrameMeta::default()
+        })
+        .collect();
+    psf_studio_core::calibration::PointingHint {
+        center: mean_pointing(&middles),
+        scale_arcsec_per_pixel: lights
+            .iter()
+            .find_map(|light| light.image_scale_arcsec.filter(|scale| *scale > 0.0))
+            .map(|scale| scale / drizzled),
+    }
+}
+
 /// One panel of a mosaic as one telescope's frame shows it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PanelField {
@@ -215,6 +443,24 @@ pub struct PanelField {
     pub center: Option<(f64, f64)>,
     /// The frame's width and height in degrees.
     pub size: Option<(f64, f64)>,
+}
+
+/// How much of a panel's frame another must cover for the two to be stacked
+/// on one canvas, a little over what Seiza registers a panel by.
+pub const JOINED_SHARE: f64 = 0.06;
+
+/// Where the frames `lights` of one panel are, and how large they are.
+pub fn panel_field(lights: &[&FrameMeta]) -> PanelField {
+    PanelField {
+        center: mean_pointing(lights.iter().copied()),
+        size: lights.iter().find_map(|light| {
+            let scale = light.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
+            let degrees = |pixels: Option<i64>| {
+                Some(pixels.filter(|pixels| *pixels > 0)? as f64 * scale / 3600.0)
+            };
+            Some((degrees(light.width)?, degrees(light.height)?))
+        }),
+    }
 }
 
 /// Whether two panels overlap, as far as their middles and sizes say.
@@ -295,6 +541,76 @@ pub fn joined_panels(
     groups
 }
 
+/// Lights of one telescope that one stack is made of: all of them, or for a
+/// mosaic, those of panels that hang together.
+#[derive(Debug, Clone)]
+pub struct Piece<'a> {
+    /// What a person calls the stack.
+    pub label: String,
+    /// The piece in the names of its stack's files.
+    pub file_part: String,
+    pub lights: Vec<&'a FrameMeta>,
+    /// The mosaic's panels the lights are of. Empty for one target.
+    pub panels: Vec<String>,
+}
+
+/// One telescope's lights of a mosaic as the pieces that are stacked on
+/// their own, each of panels that hang together. `panels` are the panels
+/// the telescope has lights of, by number and name, `panel_of` a light's
+/// panel, and `overlap` whether two of the panels overlap, the lower number
+/// first.
+pub fn mosaic_pieces<'a>(
+    telescope: InstrumentLights<'a>,
+    panels: &[(i32, String)],
+    panel_of: impl Fn(&FrameMeta) -> Option<i32>,
+    mut overlap: impl FnMut(i32, i32) -> bool,
+) -> Vec<Piece<'a>> {
+    let groups = joined_panels(panels.len(), |left, right| {
+        overlap(panels[left].0, panels[right].0)
+    });
+    let several = groups.len() > 1;
+    groups
+        .into_iter()
+        .map(|group| {
+            let names: Vec<String> = group.iter().map(|&at| panels[at].1.clone()).collect();
+            let lights = telescope
+                .lights
+                .iter()
+                .copied()
+                .filter(|light| {
+                    panel_of(light).is_some_and(|of| group.iter().any(|&at| panels[at].0 == of))
+                })
+                .collect();
+            Piece {
+                label: match several {
+                    true => format!("{}, {}", telescope.label, panels_label(&names)),
+                    false => telescope.label.clone(),
+                },
+                file_part: match several {
+                    true => format!(
+                        "{}.{}",
+                        telescope.file_part,
+                        crate::hosted::sanitize_component(names[0].trim())
+                    ),
+                    false => telescope.file_part.clone(),
+                },
+                lights,
+                panels: names,
+            }
+        })
+        .collect()
+}
+
+/// A few of a mosaic's panels in a stack's name.
+fn panels_label(panels: &[String]) -> String {
+    match panels {
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [first, more @ ..] => format!("{first} and {} more panels", more.len()),
+        [] => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +687,22 @@ mod tests {
         assert_eq!(paths(&found[0]), ["a", "c"]);
         // Lights of one telescope are one group.
         assert_eq!(instruments(&refs[..1]).len(), 1);
+        // A telescope renamed between nights is one telescope: its camera
+        // and focal length are the same.
+        let named = |path: &str, telescope: &str, focal: f64| FrameMeta {
+            focal_length_mm: Some(focal),
+            ..light(path, Some(telescope), Some("Mono 26"), 6000)
+        };
+        let renamed = [
+            named("a", "Refractor", 530.0),
+            named("b", "Refractor 100", 530.0),
+        ];
+        assert_eq!(instruments(&renamed.iter().collect::<Vec<_>>()).len(), 1);
+        let others = [
+            named("a", "Refractor", 530.0),
+            named("b", "Reflector", 545.0),
+        ];
+        assert_eq!(instruments(&others.iter().collect::<Vec<_>>()).len(), 2);
     }
 
     #[test]

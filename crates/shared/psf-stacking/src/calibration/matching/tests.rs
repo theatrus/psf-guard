@@ -1046,14 +1046,14 @@ fn a_light_matcher_matches_as_each_light_alone_and_reads_each_file_once() {
     let (conn, _cache, lights) = vignetted_flat_only_library(&temp, "ZWO ASI2600MM Pro", 30, 300.0);
     let mut matcher = LightMatcher::load(&conn, false).unwrap();
     for light in &lights {
-        let (fingerprint, gap) = matcher
+        let found = matcher
             .light_calibration(light, None, false, false)
             .unwrap();
         assert_eq!(
-            fingerprint,
+            found.fingerprint,
             selection_fingerprint_with_masking(&conn, light, None, false).unwrap()
         );
-        assert_eq!(gap, None);
+        assert_eq!(found.gap, None);
     }
     let light = crate::frame_headers::read_frame_meta(&lights[0]);
     let flats = select_for_light(&conn, &light).unwrap().flat.len();

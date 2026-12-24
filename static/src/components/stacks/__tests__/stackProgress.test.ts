@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { masterBuildLabel, stackGroupPercent } from '../stackProgress';
+import { masterBuildLabel, stackGroupPercent, stackPhaseLabel } from '../stackProgress';
 
 const group = { state: 'running' as const, eligible_frames: 10, processed_frames: 4 };
 
@@ -27,5 +27,37 @@ describe('stack progress', () => {
     expect(stackGroupPercent(next, undefined)).toBeGreaterThan(stackGroupPercent(building, undefined));
     // Once stacking starts the share is settled.
     expect(stackGroupPercent({ ...building, phase: 'stacking' }, undefined)).toBeCloseTo(20, 5);
+  });
+});
+
+describe('a channel stacked by telescope', () => {
+  const telescope = (label: string, lights: number) => ({
+    label,
+    image_ids: Array.from({ length: lights }, (_, at) => at + 1),
+    accepted_frames: 0,
+    rejected_frames: 0,
+    total_exposure_seconds: 0,
+  });
+  const fused = (stacking: number | undefined, processed: number) => ({
+    state: 'running' as const,
+    phase: 'registering',
+    eligible_frames: 20,
+    processed_frames: processed,
+    fusion: { telescopes: [telescope('Small', 10), telescope('Large', 10)], stacking, summary: '', notes: [] },
+  });
+
+  it('adds the telescopes up, and never moves back', () => {
+    const steps = [fused(0, 0), fused(0, 10), fused(1, 10), fused(1, 20), fused(undefined, 20)]
+      .map((group) => stackGroupPercent(group, null));
+    expect(steps).toEqual([...steps].sort((left, right) => left - right));
+    // Half of the lights are the first telescope's.
+    expect(steps[2]).toBeCloseTo(50 + 10);
+    expect(steps[4]).toBe(100);
+  });
+
+  it('shows the telescope being stacked, and what the fusion does', () => {
+    expect(stackPhaseLabel(fused(1, 12), 'Registering frames')).toBe('Large: Registering frames');
+    expect(stackPhaseLabel({ ...fused(undefined, 20), phase: 'Fusing: Solving Small' }, 'Registering frames'))
+      .toBe('Fusing: Solving Small');
   });
 });
