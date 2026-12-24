@@ -321,10 +321,8 @@ fn only_old_folders_of_deleted_projects_are_swept() {
     let place = |path: std::path::PathBuf, age: std::time::SystemTime| {
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join("canvas.json"), b"canvas").unwrap();
-        std::fs::File::open(&path)
-            .unwrap()
-            .set_modified(age)
-            .unwrap();
+        // Windows does not open a folder as a file.
+        std::fs::set_times(&path, std::fs::FileTimes::new().set_modified(age)).unwrap();
         path
     };
     let gone = place(state.fusion().folder(FusedProjectId::new()), old);
