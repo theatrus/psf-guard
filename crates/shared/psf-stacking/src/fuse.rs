@@ -279,6 +279,10 @@ pub fn fuse_stacks(
                      stacks disagree.",
                     warning.value
                 ),
+                FusionWarningKind::FewStars if warning.value == 0.0 => format!(
+                    "{label}: it shares too few stars with the other stacks to line them up on \
+                     stars, so its place comes from its plate solution alone."
+                ),
                 FusionWarningKind::FewStars => format!(
                     "{label}: its star width and position were measured on only {:.0} stars.",
                     warning.value
@@ -325,8 +329,8 @@ fn could_not_fuse(parts: &[StackPart], error: &FusionError) -> String {
     };
     match error {
         FusionError::PsfStars { input, stars } => format!(
-            "The stacks could not be fused: the stack of {} shares only {stars} unclipped \
-             stars with the others, too few to measure how sharp it is",
+            "The stacks could not be fused: the stack of {} has only {stars} unclipped \
+             stars, too few to measure how sharp it is",
             of(*input)
         ),
         FusionError::LevelMatch { input, .. } | FusionError::UncertainLevels { input, .. } => {
@@ -426,26 +430,28 @@ mod tests {
 
     /// A stack of a field of stars and a faint cloud as a telescope with
     /// `scale` arcseconds per pixel sees it: `size` pixels a side, stars
-    /// `star_width` arcseconds wide, and `sigma` of noise.
+    /// `star_width` arcseconds wide, and `sigma` of noise. It points `east`
+    /// arcseconds from the middle of the field.
     fn stack_of(
         path: &Path,
+        east: f64,
         size: usize,
         scale: f64,
         star_width: f64,
         sigma: f64,
         seed: u64,
     ) -> StackSolution {
+        // The field is laid out on a telescope with 1 arcsecond pixels.
+        let field =
+            seiza::Wcs::from_center_scale_rotation((83.0, 22.0), (159.5, 159.5), 1.0, 0.0, false);
         let middle = (size as f64 - 1.0) / 2.0;
         let wcs = seiza::Wcs::from_center_scale_rotation(
-            (83.0, 22.0),
+            field.pixel_to_world(159.5 + east, 159.5),
             (middle, middle),
             scale,
             0.0,
             false,
         );
-        // The field is laid out on a telescope with 1 arcsecond pixels.
-        let field =
-            seiza::Wcs::from_center_scale_rotation((83.0, 22.0), (159.5, 159.5), 1.0, 0.0, false);
         let mut data = vec![100.0_f32; size * size];
         let mut add = |x0: f64, y0: f64, spread: f64, flux: f64| {
             let reach = (6.0 * spread).ceil() as isize;
@@ -461,7 +467,8 @@ mod tests {
         };
         let star_spread = star_width / scale / 2.354_820_045;
         for row in 0..6 {
-            for column in 0..6 {
+            // More columns than one stack shows, for stacks pointed apart.
+            for column in 0..16 {
                 let star = row * 6 + column;
                 let (ra, dec) = field.pixel_to_world(
                     50.0 + 44.0 * column as f64 + 0.37 * (star % 3) as f64,
@@ -497,7 +504,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let part = |label: &str, size, scale, star_width, sigma, seed| {
             let path = folder.path().join(format!("{label}.fits"));
-            let solution = stack_of(&path, size, scale, star_width, sigma, seed);
+            let solution = stack_of(&path, 0.0, size, scale, star_width, sigma, seed);
             StackPart {
                 path,
                 label: label.to_string(),
@@ -590,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn stacks_with_no_common_field_are_fused_through_one_that_links_them() {
+        let folder = tempfile::tempdir().unwrap();
+        // Three fields 320 pixels wide in a row: the outer two do not meet.
+        let parts = [("Middle", 200.0), ("West", 0.0), ("East", 400.0)].map(|(label, east)| {
+            let path = folder.path().join(format!("{label}.fits"));
+            let seed = 20 + east as u64;
+            let solution = stack_of(&path, east, 320, 1.0, 3.0, 1.5, seed);
+            StackPart {
+                path,
+                label: label.to_string(),
+                hint: PointingHint::default(),
+                solution: Some(solution),
+            }
+        });
+        let fused = fuse_stacks(
+            &parts,
+            &folder.path().join("fused.fits"),
+            &FuseOptions::default(),
+            &Stop::new(),
+            &mut |_| {},
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(fused.grid, 0);
+        assert!(fused.parts.iter().all(|part| part.share > 0.1), "{fused:?}");
+        assert!(fused.parts[1].missing > 0.5, "{fused:?}");
+        assert!(fused.parts[2].missing > 0.5, "{fused:?}");
+    }
+
+    #[test]
     fn a_failed_fusion_says_which_telescope_s_stack_it_concerns() {
         let part = |label: &str| StackPart {
             path: PathBuf::from(format!("{label}.fits")),
@@ -599,10 +636,7 @@ mod tests {
         };
         let parts = [part("Refractor"), part("Reflector")];
         let said = could_not_fuse(&parts, &FusionError::PsfStars { input: 1, stars: 3 });
-        assert!(
-            said.contains("the stack of Reflector shares only 3"),
-            "{said}"
-        );
+        assert!(said.contains("the stack of Reflector has only 3"), "{said}");
         assert!(fuse_stacks(
             &parts[..1],
             Path::new("fused.fits"),
