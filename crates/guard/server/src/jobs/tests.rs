@@ -214,7 +214,7 @@ fn each_row_links_to_the_view_of_its_work() {
         links[0],
         RowLink {
             view: LinkView::Sequence,
-            db: "db-a".into(),
+            db: Some("db-a".into()),
             project: Some(ProjectId(4)),
             target: Some(42),
             params: vec![("filterName".into(), "Ha".into())],

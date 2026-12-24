@@ -119,10 +119,6 @@ pub struct FusedProject {
     /// Whether its targets are the panels of one mosaic, fused into one
     /// stack for each filter.
     pub mosaic: bool,
-    /// The Director plan it was made from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = "string")]
-    pub plan: Option<Uuid>,
     pub members: Vec<Member>,
     pub targets: Vec<FusedTarget>,
     /// Goes up with every change, so that a page cannot save over a change
@@ -139,9 +135,6 @@ pub struct FusedProjectDraft {
     pub cover: Cover,
     #[serde(default)]
     pub mosaic: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = "string")]
-    pub plan: Option<Uuid>,
     pub members: Vec<Member>,
     pub targets: Vec<FusedTargetDraft>,
 }

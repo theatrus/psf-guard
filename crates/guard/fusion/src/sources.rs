@@ -7,6 +7,7 @@ use psf_guard_stack_preview::finished::{finished_stacks, FinishedStack};
 use psf_guard_stack_preview::host::StackCatalogs;
 use psf_stacking::fuse::Cover;
 use psf_stacking::ids::{ProjectId, TargetId};
+use psf_stacking::ts_schema::has_column;
 use psf_studio_core::color::{classify_filter, StackColorRole};
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
@@ -19,6 +20,8 @@ pub(crate) struct Rig {
     pub member: Member,
     pub catalog: Arc<dyn StackCatalog>,
     pub project: ProjectId,
+    /// Whether the project is marked as a mosaic.
+    pub mosaic: bool,
     /// The project's targets that have a GUID.
     pub targets: Vec<RigTarget>,
 }
@@ -67,21 +70,34 @@ pub(crate) fn find<S: StackCatalogs>(state: &S, member: &Member) -> Result<Rig, 
     let found = catalog
         .catalog()
         .read_blocking(|conn| {
+            let mosaic = if has_column(conn, "project", "isMosaic") {
+                "IFNULL(isMosaic, 0)"
+            } else {
+                "0"
+            };
             let project = conn
                 .query_row(
-                    "SELECT Id, name FROM project WHERE guid = ?1 COLLATE NOCASE",
+                    &format!(
+                        "SELECT Id, name, {mosaic} FROM project WHERE guid = ?1 COLLATE NOCASE"
+                    ),
                     [&member.project],
-                    |row| Ok((row.get::<_, ProjectId>(0)?, row.get::<_, String>(1)?)),
+                    |row| {
+                        Ok((
+                            row.get::<_, ProjectId>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)? != 0,
+                        ))
+                    },
                 )
                 .optional()
                 .map_err(AppError::db)?;
-            let Some((project, name)) = project else {
+            let Some((project, name, mosaic)) = project else {
                 return Ok(None);
             };
-            Ok::<_, AppError>(Some((project, name, targets(conn, project)?)))
+            Ok::<_, AppError>(Some((project, name, mosaic, targets(conn, project)?)))
         })
         .map_err(|error| Missing::Unreadable(error.message()))?;
-    let (project, project_name, targets) = found.ok_or(Missing::Project)?;
+    let (project, project_name, mosaic, targets) = found.ok_or(Missing::Project)?;
     Ok(Rig {
         member: Member {
             catalog_name: catalog.catalog().name.clone(),
@@ -90,7 +106,28 @@ pub(crate) fn find<S: StackCatalogs>(state: &S, member: &Member) -> Result<Rig, 
         },
         catalog,
         project,
+        mosaic,
         targets,
+    })
+}
+
+/// A project's GUID. `None` when it has none, or when the catalog no longer
+/// has the project.
+pub(crate) fn project_guid(
+    catalog: &dyn StackCatalog,
+    project: ProjectId,
+) -> Result<Option<String>, AppError> {
+    catalog.catalog().read_blocking(|conn| {
+        if !has_column(conn, "project", "guid") {
+            return Ok(None);
+        }
+        let guid: Option<Option<String>> = conn
+            .query_row("SELECT guid FROM project WHERE Id = ?1", [project], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(AppError::db)?;
+        Ok(guid.flatten().filter(|guid| !guid.trim().is_empty()))
     })
 }
 

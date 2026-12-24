@@ -37,7 +37,6 @@ fn draft() -> FusedProjectDraft {
         name: " Field ".into(),
         cover: Cover::OneFrame,
         mosaic: false,
-        plan: None,
         members: vec![member("long"), member("short")],
         targets: vec![target("One", &["long", "short"]), target("Two", &["short"])],
     }
@@ -49,7 +48,6 @@ fn edited(project: &FusedProject) -> FusedProjectDraft {
         name: project.name.clone(),
         cover: project.cover,
         mosaic: project.mosaic,
-        plan: project.plan,
         members: project.members.clone(),
         targets: project
             .targets

@@ -32,7 +32,6 @@ CREATE TABLE fused_project(
     name TEXT NOT NULL,
     cover TEXT NOT NULL,
     mosaic INTEGER NOT NULL,
-    plan TEXT,
     revision INTEGER NOT NULL CHECK(revision > 0));
 CREATE TABLE fused_member(
     project TEXT NOT NULL REFERENCES fused_project(id) ON DELETE CASCADE,
@@ -234,14 +233,13 @@ impl FusionStore {
         let id = FusedProjectId::new();
         self.write(|tx| {
             tx.execute(
-                "INSERT INTO fused_project(id, name, cover, mosaic, plan, revision)
-                 VALUES(?1, ?2, ?3, ?4, ?5, 1)",
+                "INSERT INTO fused_project(id, name, cover, mosaic, revision)
+                 VALUES(?1, ?2, ?3, ?4, 1)",
                 params![
                     id,
                     draft.name.trim(),
                     cover_text(draft.cover)?,
                     draft.mosaic,
-                    draft.plan.map(|plan| plan.to_string()),
                 ],
             )?;
             save_members(tx, id, draft, &HashSet::new())?;
@@ -264,14 +262,13 @@ impl FusionStore {
                 return Err(FusionError::Changed);
             }
             tx.execute(
-                "UPDATE fused_project SET name = ?2, cover = ?3, mosaic = ?4, plan = ?5,
+                "UPDATE fused_project SET name = ?2, cover = ?3, mosaic = ?4,
                         revision = revision + 1 WHERE id = ?1",
                 params![
                     id,
                     draft.name.trim(),
                     cover_text(draft.cover)?,
                     draft.mosaic,
-                    draft.plan.map(|plan| plan.to_string()),
                 ],
             )?;
             if before.mosaic != draft.mosaic {
@@ -534,7 +531,7 @@ fn save_members(
 fn project(conn: &Connection, id: FusedProjectId) -> Result<FusedProject> {
     let mut found = conn
         .query_row(
-            "SELECT name, cover, mosaic, plan, revision FROM fused_project WHERE id = ?1",
+            "SELECT name, cover, mosaic, revision FROM fused_project WHERE id = ?1",
             [id],
             |row| {
                 Ok(FusedProject {
@@ -542,12 +539,9 @@ fn project(conn: &Connection, id: FusedProjectId) -> Result<FusedProject> {
                     name: row.get(0)?,
                     cover: json(row, 1)?,
                     mosaic: row.get(2)?,
-                    plan: row
-                        .get::<_, Option<String>>(3)?
-                        .and_then(|plan| plan.parse().ok()),
                     members: Vec::new(),
                     targets: Vec::new(),
-                    revision: row.get::<_, i64>(4)? as u64,
+                    revision: row.get::<_, i64>(3)? as u64,
                 })
             },
         )

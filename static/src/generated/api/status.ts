@@ -4,6 +4,8 @@
 
 import type { TransferJob } from './collaboration';
 
+import type { FusedProjectId } from './fusion';
+
 /**
  * Plain-text site notice configured by the server administrator.
  *
@@ -52,7 +54,7 @@ export type RowStatus = "attention" | "running" | "queued" | "waiting" | "paused
 /**
  * What kind of work a row lists.
  */
-export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "target_positions" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files";
+export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "target_positions" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files" | "fusion";
 
 /**
  * The two lines a person can reorder. Each runs one job at a time.
@@ -78,7 +80,8 @@ export type JobControl =
   | { "kind": "noise-model-download" }
   | { "kind": "sky-map-install" }
   | { "kind": "license-check", key: string, }
-  | { "kind": "studio-home", db_id: string, };
+  | { "kind": "studio-home", db_id: string, }
+  | { "kind": "fusion", project_id: FusedProjectId, };
 
 /**
  * The job a row's Pause or Resume button calls
@@ -96,7 +99,7 @@ export type JobPause = {
 /**
  * A view in the app.
  */
-export type LinkView = "grid" | "sequence" | "stacks" | "calibration";
+export type LinkView = "grid" | "sequence" | "stacks" | "calibration" | "fused";
 
 /**
  * The view that shows what a job works on. The client builds the URL:
@@ -104,7 +107,10 @@ export type LinkView = "grid" | "sequence" | "stacks" | "calibration";
  */
 export type JobLink = {
   view: LinkView;
-  db: string;
+  /**
+   * Absent for a view of several databases.
+   */
+  db?: string;
   project?: number;
   target?: number;
   /**

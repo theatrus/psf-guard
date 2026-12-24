@@ -33,7 +33,7 @@ const SIZE: (usize, usize) = (600, 440);
 
 /// Two rigs with one target of the same field, whose fused projects are
 /// kept in `folder`.
-fn server(folder: &Path) -> Arc<TestHost> {
+pub(crate) fn server(folder: &Path) -> Arc<TestHost> {
     let state = TestHost::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
     state.databases.write().unwrap().clear();
     std::fs::write(folder.join("config.json"), "{}").unwrap();
@@ -72,7 +72,7 @@ fn server(folder: &Path) -> Arc<TestHost> {
 
 /// Gives a rig finished stacks of these filters, placed on the sky as plate
 /// solving would.
-fn stacked(state: &TestHost, rig: &str, build: &str, filters: &[&str]) {
+pub(crate) fn stacked(state: &TestHost, rig: &str, build: &str, filters: &[&str]) {
     let catalog = state.get_database(&DatabaseId::from(rig)).unwrap();
     let apart = if rig == "long" {
         (0.0, 0.0)
@@ -144,13 +144,12 @@ fn write_stack(path: &Path, shift: (f64, f64), seed: u64) {
     );
 }
 
-fn draft() -> FusedProjectDraft {
+pub(crate) fn draft() -> FusedProjectDraft {
     let rigs = ["long", "short"];
     FusedProjectDraft {
         name: "Field".into(),
         cover: Cover::OneFrame,
         mosaic: false,
-        plan: None,
         members: rigs
             .iter()
             .map(|rig| Member {
@@ -176,7 +175,7 @@ fn draft() -> FusedProjectDraft {
 }
 
 /// Runs the job on this thread, as its runner would.
-fn fuse(state: &Arc<TestHost>, project: FusedProjectId, asked: bool) -> Status {
+pub(crate) fn fuse(state: &Arc<TestHost>, project: FusedProjectId, asked: bool) -> Status {
     let job = state.fusion().jobs.job(RUNNER);
     FuseWork::run(
         state,

@@ -5077,6 +5077,7 @@ dependencies = [
  "psf-guard-director-interop",
  "psf-guard-director-meta",
  "psf-guard-frames",
+ "psf-guard-fusion",
  "psf-guard-import",
  "psf-guard-installs",
  "psf-guard-mcp",

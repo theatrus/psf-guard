@@ -5,6 +5,7 @@ use crate::model::{FusedProjectId, FusedStackId};
 use crate::store::{FusionError, FusionStore};
 use psf_guard_core::job_line::catalog::CatalogJobs;
 use psf_guard_stack_preview::host::StackHost;
+use psf_stacking::ids::DatabaseId;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -26,9 +27,9 @@ pub struct Fusion<H: FusionHost> {
 
 impl<H: FusionHost> Fusion<H> {
     /// Fused projects whose files are in `cache_root`.
-    pub fn new(cache_root: &Path) -> Self {
+    pub fn new(cache_root: impl AsRef<Path>) -> Self {
         Self {
-            files: psf_guard_core::server_files::fusion_files(cache_root),
+            files: psf_guard_core::server_files::fusion_files(cache_root.as_ref()),
             store: Mutex::default(),
             jobs: CatalogJobs::new(),
             known: Known::default(),
@@ -121,5 +122,23 @@ impl StackFiles {
                 tracing::warn!("Could not remove {}: {error}", path.display());
             }
         }
+    }
+}
+
+/// Follows a database whose registry id or name changed.
+pub fn catalog_renamed<H: FusionHost>(
+    state: &H,
+    before: &DatabaseId,
+    after: &DatabaseId,
+    name: &str,
+) {
+    let followed = existing(state).and_then(|store| match store {
+        Some(store) => store.catalog_renamed(before, after, name),
+        None => Ok(()),
+    });
+    if let Err(error) = followed {
+        tracing::error!(
+            "Fused projects still list the database {before}, which is {after} now: {error}"
+        );
     }
 }

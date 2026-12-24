@@ -10,6 +10,9 @@
 
 pub mod host;
 pub mod job;
+pub mod matching;
 pub mod model;
+pub mod routes;
 mod sources;
 pub mod store;
+pub mod view;

@@ -249,15 +249,7 @@ pub fn stacks_changed<H: FusionHost>(state: &Arc<H>, catalog: &DatabaseId, proje
         let Some(ctx) = state.catalog(catalog) else {
             return Ok(());
         };
-        let guid: Option<String> = ctx
-            .catalog()
-            .read_blocking(|conn| {
-                conn.query_row("SELECT guid FROM project WHERE Id = ?1", [project], |row| {
-                    row.get(0)
-                })
-                .map_err(psf_guard_api::error::AppError::db)
-            })
-            .map_err(|error| error.message())?;
+        let guid = crate::sources::project_guid(&*ctx, project).map_err(|error| error.message())?;
         let Some(guid) = guid else {
             return Ok(());
         };
@@ -399,18 +391,9 @@ impl<H: FusionHost> Work<'_, H> {
         kept: &[FusedStack],
         canvas: Option<&SharedCanvas>,
     ) -> bool {
-        let inputs = channel.inputs(self.project.cover);
-        !kept.iter().any(|stack| {
-            is_of(stack, channel)
-                && stack.inputs == inputs
-                && canvas.is_none_or(|canvas| canvas.id() == stack.canvas)
-                && self
-                    .state
-                    .fusion()
-                    .stack_files(self.project.id, stack.id)
-                    .fits
-                    .is_file()
-        })
+        !kept
+            .iter()
+            .any(|stack| is_current(&**self.state, self.project, channel, stack, canvas))
     }
 
     /// Waits until no stack is being built, and for a refresh until no work
@@ -494,14 +477,7 @@ impl<H: FusionHost> Work<'_, H> {
         channels: Vec<Channel>,
         kept: &[FusedStack],
     ) -> Result<(), String> {
-        let canvas = KeptCanvas::at(
-            self.state.fusion().folder(self.project.id).join(format!(
-                "canvas-{}-{:?}.json",
-                target.map_or_else(|| "mosaic".to_string(), |target| target.to_string()),
-                self.project.cover
-            )),
-            self.project.cover,
-        );
+        let canvas = canvas_of(&**self.state, self.project, target);
         let now = canvas.kept();
         if channels
             .iter()
@@ -735,6 +711,41 @@ impl<H: FusionHost> Work<'_, H> {
     }
 }
 
+/// The canvas of a target's fused stacks, or of the mosaic's.
+pub(crate) fn canvas_of<H: FusionHost>(
+    state: &H,
+    project: &FusedProject,
+    target: Option<FusedTargetId>,
+) -> KeptCanvas {
+    KeptCanvas::at(
+        state.fusion().folder(project.id).join(format!(
+            "canvas-{}-{:?}.json",
+            target.map_or_else(|| "mosaic".to_string(), |target| target.to_string()),
+            project.cover
+        )),
+        project.cover,
+    )
+}
+
+/// Whether `stack` is made from the channel's present stacks, on `canvas`
+/// when that is given.
+pub(crate) fn is_current<H: FusionHost>(
+    state: &H,
+    project: &FusedProject,
+    channel: &Channel,
+    stack: &FusedStack,
+    canvas: Option<&SharedCanvas>,
+) -> bool {
+    is_of(stack, channel)
+        && stack.inputs == channel.inputs(project.cover)
+        && canvas.is_none_or(|canvas| canvas.id() == stack.canvas)
+        && state
+            .fusion()
+            .stack_files(project.id, stack.id)
+            .fits
+            .is_file()
+}
+
 /// Whether `stack` is of `channel`.
 pub(crate) fn is_of(stack: &FusedStack, channel: &Channel) -> bool {
     stack.target == channel.target && stack.filter.eq_ignore_ascii_case(&channel.filter)
@@ -793,6 +804,24 @@ fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() as i64)
+}
+
+/// Runs [`sweep`] soon after the server starts, then once a day.
+pub fn spawn_sweep<H: FusionHost>(state: &Arc<H>) {
+    psf_guard_core::schedule::every(
+        state,
+        "fused project cleanup",
+        psf_guard_core::schedule::Every::after(
+            Duration::from_secs(10 * 60),
+            Duration::from_secs(24 * 60 * 60),
+        ),
+        |state| async move {
+            let swept = tokio::task::spawn_blocking(move || sweep(&*state)).await;
+            if let Ok(Err(error)) = swept {
+                tracing::warn!("Could not clean up the files of fused projects: {error}");
+            }
+        },
+    );
 }
 
 /// Removes the files of projects and stacks that are no longer in the
@@ -856,4 +885,4 @@ pub fn sweep<H: FusionHost>(state: &H) -> Result<(), FusionError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

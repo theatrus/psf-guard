@@ -2184,7 +2184,13 @@ pub async fn get_stack_preview_image(
             }
         }
     };
-    let file = tokio::fs::File::open(&path)
+    stack_png_response(&path, query.live).await
+}
+
+/// Sends the picture of a stack. A finished stack's never changes, so a
+/// browser keeps it unless `live`.
+pub async fn stack_png_response(path: &FsPath, live: bool) -> Result<Response, AppError> {
+    let file = tokio::fs::File::open(path)
         .await
         .map_err(|_| AppError::NotFound)?;
     let length = file
@@ -2198,7 +2204,7 @@ pub async fn get_stack_preview_image(
         .header(CONTENT_LENGTH, length)
         .header(
             CACHE_CONTROL,
-            if query.live {
+            if live {
                 "private, no-store"
             } else {
                 "private, max-age=31536000, immutable"
@@ -2281,7 +2287,8 @@ pub async fn download_telescope_stack_fits(
 
 /// A stack's FITS file as a download that a browser may keep: a rebuilt
 /// stack has another address.
-async fn stack_fits_response(path: &FsPath, filename: &str) -> Result<Response, AppError> {
+/// Sends a stack's FITS file as a download called `filename`.
+pub async fn stack_fits_response(path: &FsPath, filename: &str) -> Result<Response, AppError> {
     let file = tokio::fs::File::open(path)
         .await
         .map_err(|_| AppError::NotFound)?;
