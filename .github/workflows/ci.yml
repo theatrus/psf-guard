@@ -7,10 +7,9 @@ on:
     branches: [ main, master, 'release/**' ]
   pull_request:
     branches: [ main, master, 'release/**' ]
-  # The macOS signing steps below are skipped for pull_request, so a PR cannot
-  # exercise them and the only other trigger is a push to main. That makes a
-  # release the first place a bad signing certificate shows up. A dispatch
-  # reaches them without publishing anything.
+  # A pull request does not build the macOS installers. A dispatch on its
+  # branch does, signed ad hoc. To test the Apple certificate and notarization
+  # without publishing, dispatch release.yml on a v* tag.
   workflow_dispatch:
 
 # Supersede a PR's earlier run when it is pushed again. Pushes to main and
@@ -285,10 +284,7 @@ jobs:
     # Jobs run on our self-hosted runners (Apple silicon VMs on m6mini,
     # Windows and Ubuntu 22.04 VMs on drpl), except for pull requests from
     # forks, which stay on GitHub's runners. The runner's VM outlives a job, so
-    # before and after each job it empties the workspace (but for target/)
-    # and drops imported certificates (macOS: every keychain but the login
-    # keychain): the certificate the signing steps import does not stay
-    # behind.
+    # before and after each job it empties the workspace (but for target/).
     runs-on: ${{ !github.event.pull_request.head.repo.fork && (matrix.os == 'macos-latest' && fromJSON('["self-hosted","macos","arm64","ghr-macos-arm64"]') || matrix.os == 'windows-latest' && fromJSON('["self-hosted","windows","x64","ghr-windows-local"]') || matrix.os == 'ubuntu-22.04' && fromJSON('["self-hosted","linux","x64","ghr-linux-local"]')) || matrix.os }}
     strategy:
       fail-fast: false
@@ -327,36 +323,6 @@ jobs:
           libpng-dev \
           patchelf
 
-    - name: Import Apple Developer Certificate (macOS)
-      if: matrix.os == 'macos-latest' && github.event_name != 'pull_request'
-      env:
-        APPLE_CERTIFICATE: ${{ secrets.APPLE_BUILD_CERTIFICATE }}
-        APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_BUILD_CERTIFICATE_PASSWORD }}
-        KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        APPLE_API_KEY_PRIVATE: ${{ secrets.APPLE_API_KEY_PRIVATE }}
-      run: |
-        echo $APPLE_CERTIFICATE | base64 --decode > certificate.p12
-        security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-        security default-keychain -s build.keychain
-        security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
-        # A locked keychain makes codesign wait for a password prompt that
-        # never comes on CI. Keep it unlocked for the job's six-hour limit;
-        # the macOS build step also unlocks it again before signing.
-        security set-keychain-settings -t 21600 -u build.keychain
-        security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-        security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
-        security find-identity -v -p codesigning build.keychain
-
-        echo $APPLE_API_KEY_PRIVATE | base64 --decode > AuthKey_$APPLE_API_KEY.p8
-    - name: Verify Certificate (macOS)
-      if: matrix.os == 'macos-latest' && github.event_name != 'pull_request'
-      run: |
-        CERT_INFO=$(security find-identity -v -p codesigning build.keychain | grep "Developer ID")
-        CERT_ID=$(echo "$CERT_INFO" | awk -F'"' '{print $2}')
-        echo "CERT_ID=$CERT_ID" >> $GITHUB_ENV
-        echo "Certificate imported."
     - name: Read Rust toolchain
       id: rust-toolchain
       run: echo "channel=$(grep 'channel' rust-toolchain.toml | sed 's/.*= *\"\(.*\)\"/\1/')" >> $GITHUB_OUTPUT
@@ -452,19 +418,16 @@ jobs:
       if: matrix.os == 'macos-latest' && github.event_name == 'pull_request'
       run: bash scripts/build-macos.sh tauri build --no-bundle
 
-    # The keychain is unlocked again here because the compile before signing
-    # can take over an hour on a slow runner. The timeout fails a signing
-    # hang in two hours instead of six; the slowest builds took 67 minutes.
-    - name: Build Tauri desktop app (macOS, signed and notarized)
+    # Signed ad hoc: this job has no Apple keys. Only release.yml signs for
+    # Apple and notarizes, in the `release` environment, which needs approval.
+    # The timeout ends a hang in two hours instead of six; the slowest builds
+    # took 67 minutes.
+    - name: Build Tauri desktop app (macOS, signed ad hoc)
       if: matrix.os == 'macos-latest' && github.event_name != 'pull_request'
       timeout-minutes: 120
       env:
-        APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        APPLE_API_KEY_PATH: AuthKey_${{ secrets.APPLE_API_KEY }}.p8
-        KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        APPLE_SIGNING_IDENTITY: '-'
       run: |
-        security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
         bash scripts/package-macos.sh
         # PSF Studio's own disk image, from the Studio just built.
         bash scripts/package-studio-macos.sh
