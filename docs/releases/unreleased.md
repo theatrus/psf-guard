@@ -45,7 +45,9 @@
   projects that show the same sky and matches their targets for you to check.
   The rigs' databases do not change. Each fused stack shows the share, frames,
   exposure and nights of every rig, with links to that rig's stacks and
-  lights, and each rig's project and frames link back. See
+  lights, and each rig's project and frames link back. PSF Guard composes color
+  previews from the fused stacks, and PSF Studio opens them from the server's
+  **Fused projects** and saves pictures to the server. See
   [Fuse projects of several rigs](../STACKING_PREVIEWS.md#fuse-projects-of-several-rigs).
 - The FITS header of a fused stack lists the name, telescope, camera, frames,
   exposure and share of each stack it was made from, as far as they are known.

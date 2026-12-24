@@ -110,7 +110,7 @@ PSF Studio comes first.
 | 41 | Mosaics from several telescopes in PSF Studio | Done (2026-12-23), with the weights by pixel of [theatrus/seiza#646](https://github.com/theatrus/seiza/pull/646) |
 | 42 | Fused stacks in PSF Guard, inside one catalog | Done (2026-12-24) |
 | 43 | Fused projects across catalogs, kept in a `fusion.sqlite` of their own, with a fused stack for each filter, a record of the rig, frames and share behind each, and links both ways; includes mosaics whose panels Director divides between rigs | Done (2026-12-24) |
-| 44 | Color pictures from fused stacks | Not started |
+| 44 | Color pictures from fused stacks: color previews on the fused project's page, and fused projects in PSF Studio's server panel | Done (2026-12-24). Catalogued nebulae are not protected during background extraction on a fused stack or a mosaic yet, because no frame has the picture's pixels |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
