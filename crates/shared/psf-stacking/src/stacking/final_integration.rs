@@ -707,6 +707,7 @@ mod tests {
                 index: 0,
                 calibration: crate::calibration::CalibrationMode::Off,
                 frames,
+                fusion: None,
             },
             ledger,
         )

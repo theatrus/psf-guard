@@ -35,6 +35,7 @@ import CalibrationRigSettings from './CalibrationRigSettings';
 import StackAutomationSettings from './StackAutomationSettings';
 import StackMethodSettings from './StackMethodSettings';
 import StackGpuSettings from './StackGpuSettings';
+import StackTelescopeSettings from './StackTelescopeSettings';
 import WorkerShareSettings from './WorkerShareSettings';
 import WorkerSettings from './WorkerSettings';
 import StorageSettings from './StorageSettings';
@@ -1715,6 +1716,7 @@ export default function TauriSettings({
           {currentTab === 'stacking' && (
             <div className="settings-setups">
               <StackMethodSettings />
+              <StackTelescopeSettings />
               <StackAutomationSettings />
             </div>
           )}

@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// Which part of the sky a picture from several telescopes covers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SkyCover"))]
 #[serde(rename_all = "snake_case")]
 pub enum Cover {
     /// The frame of one telescope, the one with the finest pixels. Sky
@@ -24,7 +26,7 @@ pub enum Cover {
 impl Cover {
     pub const ALL: [Self; 2] = [Self::OneFrame, Self::AllSky];
 
-    /// The choice's label, for PSF Studio.
+    /// The choice's label.
     pub fn label(self) -> &'static str {
         match self {
             Self::OneFrame => "One telescope's frame",
@@ -32,14 +34,14 @@ impl Cover {
         }
     }
 
-    /// What the choice does, for PSF Studio.
+    /// What the choice does.
     pub fn help(self) -> &'static str {
         match self {
             Self::OneFrame => {
                 "The picture covers the frame of the telescope with the finest pixels. Sky that only the others show is left out."
             }
             Self::AllSky => {
-                "The picture covers every telescope's frame. Its pixels are those of the finest telescope that shows at least a quarter of that sky, or coarser when memory is short. A color picture is still cropped to the sky that all of its filters cover. To show more, choose Whole for the final picture's crop."
+                "The picture covers every telescope's frame. Its pixels are those of the finest telescope that shows at least a quarter of that sky, or coarser when memory is short."
             }
         }
     }
@@ -112,6 +114,43 @@ impl Canvas {
 
     pub fn pixels(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
+    }
+
+    /// The affine closest to where the canvas puts the pixels of a stack
+    /// solved as `solution`. `None` when the stack is not near the canvas.
+    pub fn placing(&self, solution: &StackSolution) -> Option<seiza_stacking::AffineTransform> {
+        const STEPS: u32 = 8;
+        let wcs = self.wcs();
+        let middle = (
+            f64::from(solution.width - 1) / 2.0,
+            f64::from(solution.height - 1) / 2.0,
+        );
+        // From the middle of the stack, over a grid that is even about it,
+        // the terms of the least squares fit do not mix.
+        let (mut squares, mut sum) = ((0.0, 0.0), (0.0, 0.0));
+        let (mut along_x, mut along_y) = ((0.0, 0.0), (0.0, 0.0));
+        for row in 0..=STEPS {
+            for column in 0..=STEPS {
+                let x = (f64::from(column) / f64::from(STEPS) * 2.0 - 1.0) * middle.0;
+                let y = (f64::from(row) / f64::from(STEPS) * 2.0 - 1.0) * middle.1;
+                let (ra, dec) = solution.wcs.pixel_to_world(middle.0 + x, middle.1 + y);
+                let (to_x, to_y) = wcs.world_to_pixel(ra, dec)?;
+                squares = (squares.0 + x * x, squares.1 + y * y);
+                sum = (sum.0 + to_x, sum.1 + to_y);
+                along_x = (along_x.0 + x * to_x, along_x.1 + x * to_y);
+                along_y = (along_y.0 + y * to_x, along_y.1 + y * to_y);
+            }
+        }
+        let points = f64::from((STEPS + 1) * (STEPS + 1));
+        let matrix = [
+            [along_x.0 / squares.0, along_y.0 / squares.1],
+            [along_x.1 / squares.0, along_y.1 / squares.1],
+        ];
+        Some(seiza_stacking::AffineTransform {
+            matrix,
+            translation_x: sum.0 / points - matrix[0][0] * middle.0 - matrix[0][1] * middle.1,
+            translation_y: sum.1 / points - matrix[1][0] * middle.0 - matrix[1][1] * middle.1,
+        })
     }
 
     /// How much of the frame of `solution` lies on the canvas, 0 to 1.
@@ -560,6 +599,26 @@ mod tests {
             let (left, right) = (along(300.0), along(500.0));
             assert!((right.0 - left.0 - 200.0).abs() < 1.0, "{left:?} {right:?}");
             assert!((right.1 - left.1).abs() < 1.0, "{left:?} {right:?}");
+        }
+    }
+
+    /// The affine that places a stack puts its pixels where the sky says,
+    /// for a stack that is turned, mirrored, coarser and off to one side.
+    #[test]
+    fn a_stack_is_placed_by_an_affine() {
+        let canvas = Canvas::of(&solution((341.0, 58.0), (2000, 1500), 1.0, 10.0, false));
+        for flipped in [false, true] {
+            let stack = solution((341.3, 58.1), (600, 400), 2.5, 75.0, flipped);
+            let placing = canvas.placing(&stack).unwrap();
+            for (x, y) in [(0.0, 0.0), (599.0, 0.0), (300.0, 200.0), (20.0, 399.0)] {
+                let (ra, dec) = stack.wcs.pixel_to_world(x, y);
+                let (to_x, to_y) = canvas.wcs().world_to_pixel(ra, dec).unwrap();
+                let (on_x, on_y) = placing.apply(x, y);
+                assert!(
+                    (on_x - to_x).abs() < 0.1 && (on_y - to_y).abs() < 0.1,
+                    "({x}, {y}): {on_x}, {on_y} for {to_x}, {to_y}"
+                );
+            }
         }
     }
 

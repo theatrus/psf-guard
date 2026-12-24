@@ -310,7 +310,7 @@ pub(super) fn telescopes_note(
     request: &Request,
     catalog: impl FnOnce() -> bool,
 ) -> Option<String> {
-    use psf_stacking::workspace::Telescopes;
+    use psf_stacking::telescopes::Telescopes;
     let several: Vec<&ChannelSummary> = target
         .channels
         .iter()
@@ -2455,7 +2455,8 @@ mod tests {
 
     #[test]
     fn the_start_page_says_what_becomes_of_lights_from_several_telescopes() {
-        use psf_stacking::workspace::{StackingChoices, Telescopes};
+        use psf_stacking::telescopes::Telescopes;
+        use psf_stacking::workspace::StackingChoices;
         let channel = |filter: &str, telescopes: &[&str]| ChannelSummary {
             filter: Some(filter.to_string()),
             frames: 10,

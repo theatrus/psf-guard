@@ -46,6 +46,7 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
         cache_version: crate::STACK_PREVIEW_CACHE_VERSION,
         group: StackGroupStatus {
             comet: None,
+            fusion: None,
             snr: None,
             snr_url: None,
             final_pass: None,

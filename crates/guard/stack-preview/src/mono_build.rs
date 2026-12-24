@@ -5,8 +5,10 @@
 use super::*;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
+use psf_stacking::fuse::StackPart;
 use psf_stacking::ids::DatabaseId;
 use psf_stacking::ids::ImageId;
+use psf_stacking::stacking::PreparedFusion;
 
 /// Whether every channel reached a state the job cannot improve on. A channel
 /// that stopped short is not settled: it is work the stop took away.
@@ -120,9 +122,11 @@ pub(super) fn choose_references<S: StackHost>(
     } = *job;
     let rotation_margin_degrees = job.method.reference_rotation_margin_degrees;
     let ctx = state.catalog(database_id);
+    // A fused group's telescopes each have a reference, chosen when their
+    // lights are stacked.
     for group in groups
         .iter_mut()
-        .filter(|group| group.frames.len() >= 2 && !group.mosaic)
+        .filter(|group| group.frames.len() >= 2 && !group.mosaic && group.fusion.is_none())
     {
         if cancel.requested() {
             return;
@@ -275,7 +279,7 @@ pub(super) fn execute_build<S: StackHost>(
                 job.groups[group.index].phase = "calibration".into();
             });
             let anchor = anchors.get(&group.index).copied().flatten();
-            let result = run_group(state, &group_job, group.clone(), anchor);
+            let result = run_group(state, &group_job, group.clone(), anchor, &orientation_peers);
             state.stack_previews().update(&job_id, |job| {
                 // However the channel ended, it is no longer building masters.
                 job.groups[group.index].calibration_progress = None;
@@ -373,6 +377,7 @@ pub(super) fn publish_build<S: StackHost>(state: &Arc<S>, output: BuildOutput) {
 
 /// Whether a channel produced an artifact or stopped on request. A failure is
 /// the error arm instead: a cancel is not a fault to report.
+#[derive(Debug, PartialEq)]
 pub(super) enum GroupOutcome {
     Built,
     Cancelled,
@@ -381,27 +386,499 @@ pub(super) enum GroupOutcome {
 /// Everything a group build needs from the job that owns it: where it writes,
 /// how the caller asked for it, and how it is told to stop.
 pub(super) struct GroupJob<'a> {
-    database_id: &'a DatabaseId,
-    job_id: &'a str,
-    stack_root: &'a FsPath,
-    calibration_root: &'a FsPath,
-    north_up: bool,
-    accepted_only: bool,
-    scoring: StackScoringSettings,
-    method: StackMethod,
+    pub(super) database_id: &'a DatabaseId,
+    pub(super) job_id: &'a str,
+    pub(super) stack_root: &'a FsPath,
+    pub(super) calibration_root: &'a FsPath,
+    pub(super) north_up: bool,
+    pub(super) accepted_only: bool,
+    pub(super) scoring: StackScoringSettings,
+    pub(super) method: StackMethod,
     /// Which passes run on the GPU, for every channel of the build.
-    gpu: super::StackGpu,
-    order: snr::StackFrameOrder,
-    worker_policy: &'a psf_stacking::concurrency::WorkerPolicy,
-    cancel: &'a Stop,
+    pub(super) gpu: super::StackGpu,
+    pub(super) order: snr::StackFrameOrder,
+    pub(super) worker_policy: &'a psf_stacking::concurrency::WorkerPolicy,
+    pub(super) cancel: &'a Stop,
 }
 
+/// Build a channel's stack: of all its frames, or fused from a stack of
+/// each telescope's. `peers` are the sibling channels' reference frames,
+/// which the orientation of an unsolved reference is worked out from.
 pub(super) fn run_group<S: StackHost>(
     state: &Arc<S>,
     job: &GroupJob<'_>,
     mut group: PreparedGroup,
-    anchor: Option<(bool, &'static str)>,
+    mut anchor: Option<(bool, &'static str)>,
+    peers: &[PreparedFrame],
 ) -> Result<GroupOutcome, String> {
+    log_excluded_frames(state, job.job_id, group.index);
+    if let Some(fusion) = group.fusion.take() {
+        let before = state
+            .stack_previews()
+            .get(job.job_id)
+            .map(|job| job.groups[group.index].clone())
+            .ok_or_else(|| "Stack job disappeared while running".to_string())?;
+        match run_fused_group(state, job, &group, &fusion, peers) {
+            Ok(outcome) => return Ok(outcome),
+            Err(error) if job.cancel.requested() => return Err(error),
+            Err(error) => {
+                tracing::warn!(
+                    job_id = job.job_id,
+                    group_index = group.index,
+                    "Could not fuse the telescopes' stacks: {error}"
+                );
+                remove_telescope_stacks(job, &group, fusion.telescopes.len());
+                state.stack_previews().update(job.job_id, |job| {
+                    let status = &mut job.groups[group.index];
+                    *status = StackGroupStatus {
+                        state: status.state,
+                        fusion: None,
+                        ..before
+                    };
+                    add_note(
+                        &mut status.resume_note,
+                        &format!(
+                            "The lights of {} telescopes were stacked together, because their \
+                             stacks could not be fused: {error}",
+                            fusion.telescopes.len()
+                        ),
+                    );
+                });
+                (group, anchor) = with_reference(state, job, group, peers);
+            }
+        }
+    }
+    let ctx = state
+        .catalog(job.database_id)
+        .ok_or_else(|| format!("Database {} is no longer configured", job.database_id))?;
+    let whole = LightsToStack::whole(state.as_ref(), job, group, anchor)?;
+    let Some(stacked) = stack_lights(state, job, &ctx, whole)? else {
+        return Ok(GroupOutcome::Cancelled);
+    };
+    publish_group(state, job, &ctx, stacked)?;
+    Ok(GroupOutcome::Built)
+}
+
+/// `group` with its reference frame first, chosen as the build's method
+/// says, and which way that frame faces.
+fn with_reference<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    group: PreparedGroup,
+    peers: &[PreparedFrame],
+) -> (PreparedGroup, Option<(bool, &'static str)>) {
+    let index = group.index;
+    let mut group = [group];
+    if job.method.reference == StackReference::Auto {
+        choose_references(state, job, &mut group);
+    }
+    let anchor = reference_anchors(state, job.database_id, &group, peers)
+        .get(&index)
+        .copied()
+        .flatten();
+    let [group] = group;
+    (group, anchor)
+}
+
+/// The stacks of a fused group's telescopes, which are of no use once the
+/// group is stacked as one.
+fn remove_telescope_stacks(job: &GroupJob<'_>, group: &PreparedGroup, telescopes: usize) {
+    for at in 0..telescopes {
+        let fits = fused_channel::telescope_fits_path(job.stack_root, job.job_id, group.index, at);
+        for file in [
+            stack_maps_path_beside(&fits),
+            clipped_path_beside(&fits),
+            fits,
+        ] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// Stack each telescope's lights, then fuse those stacks into the group's.
+fn run_fused_group<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    group: &PreparedGroup,
+    fusion: &PreparedFusion,
+    peers: &[PreparedFrame],
+) -> Result<GroupOutcome, String> {
+    let ctx = state
+        .catalog(job.database_id)
+        .ok_or_else(|| format!("Database {} is no longer configured", job.database_id))?;
+    let Some(parts) = stack_telescopes(state, job, &ctx, group, fusion, peers)? else {
+        return Ok(GroupOutcome::Cancelled);
+    };
+    fuse_telescopes(state, job, &ctx, group, fusion, parts)
+}
+
+/// Stack the lights of each of the group's telescopes, one after another,
+/// recording each stack on the card. `None` when the build was stopped.
+pub(super) fn stack_telescopes<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    ctx: &Arc<dyn StackCatalog>,
+    group: &PreparedGroup,
+    fusion: &PreparedFusion,
+    peers: &[PreparedFrame],
+) -> Result<Option<Vec<StackPart>>, String> {
+    let &GroupJob { job_id, cancel, .. } = job;
+    let update = |change: &mut dyn FnMut(&mut StackGroupStatus)| {
+        state
+            .stack_previews()
+            .update(job_id, |job| change(&mut job.groups[group.index]));
+    };
+    let status = || {
+        state
+            .stack_previews()
+            .get(job_id)
+            .and_then(|job| job.groups.get(group.index).cloned())
+            .ok_or_else(|| "Stack job disappeared while running".to_string())
+    };
+    let mut parts = Vec::with_capacity(fusion.telescopes.len());
+    for (at, telescope) in fusion.telescopes.iter().enumerate() {
+        if cancel.requested() {
+            return Ok(None);
+        }
+        update(&mut |status| {
+            if let Some(fusion) = &mut status.fusion {
+                fusion.stacking = Some(at);
+            }
+            status.phase = "calibration".into();
+            status.live_preview = None;
+            status.final_pass = None;
+            status.snr = None;
+        });
+        let (part, anchor) = with_reference(state, job, group.of_telescope(telescope), peers);
+        let reference = (!part.mosaic).then(|| ImageId(part.frames[0].image_id));
+        let before = status()?;
+        let lights = LightsToStack::of_telescope(job, part, anchor, at, telescope, &before);
+        let path = lights.outputs.fits.clone();
+        let Some(stacked) = stack_lights(state, job, ctx, lights)
+            .map_err(|error| format!("{}: {error}", telescope.label))?
+        else {
+            return Ok(None);
+        };
+        // The stack is read again to be fused: its pixels and the workers
+        // are free until then.
+        drop(stacked);
+        update(&mut |status| {
+            let orientation = status.sky_orientation.take();
+            let calibration = status.calibration.clone();
+            let (accepted, rejected, exposure) = (
+                status.accepted_frames - before.accepted_frames,
+                status.rejected_frames - before.rejected_frames,
+                status.total_exposure_seconds - before.total_exposure_seconds,
+            );
+            if let Some(fusion) = &mut status.fusion {
+                let telescope = &mut fusion.telescopes[at];
+                telescope.accepted_frames = accepted;
+                telescope.rejected_frames = rejected;
+                telescope.total_exposure_seconds = exposure;
+                telescope.reference_image_id = reference;
+                telescope.sky_orientation = orientation;
+                telescope.calibration = Some(calibration);
+            }
+        });
+        let lights: Vec<_> = telescope.lights.iter().collect();
+        let hint = if telescope.panels.len() > 1 {
+            let panels: HashMap<&FsPath, i32> = group
+                .frames
+                .iter()
+                .map(|frame| (frame.path.as_path(), frame.target_id))
+                .collect();
+            psf_stacking::telescopes::mosaic_hint(&lights, &path, |light| {
+                panels.get(light.path.as_path()).copied()
+            })
+        } else {
+            psf_stacking::telescopes::pointing_hint(&lights, &path)
+        };
+        parts.push(StackPart {
+            label: telescope.label.clone(),
+            path,
+            hint,
+            solution: None,
+        });
+    }
+    update(&mut |status| {
+        if let Some(fusion) = &mut status.fusion {
+            fusion.stacking = None;
+        }
+        status.phase = format!("{PHASE_FUSING} {} stacks", fusion.telescopes.len());
+        status.live_preview = None;
+        status.final_pass = None;
+        status.snr = None;
+    });
+
+    Ok(Some(parts))
+}
+
+/// Fuse the telescopes' stacks, `parts`, into the group's stack, on the
+/// canvas of its target, and record on the card where each came from.
+pub(super) fn fuse_telescopes<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    ctx: &Arc<dyn StackCatalog>,
+    group: &PreparedGroup,
+    fusion: &PreparedFusion,
+    mut parts: Vec<StackPart>,
+) -> Result<GroupOutcome, String> {
+    let &GroupJob {
+        database_id,
+        job_id,
+        stack_root,
+        north_up,
+        cancel,
+        ..
+    } = job;
+    let update = |change: &mut dyn FnMut(&mut StackGroupStatus)| {
+        state
+            .stack_previews()
+            .update(job_id, |job| change(&mut job.groups[group.index]));
+    };
+    let priority = job_priority(state.stack_previews().is_automatic(job_id));
+    let budget = psf_stacking::concurrency::plan_workers(
+        None,
+        job.worker_policy,
+        priority,
+        psf_stacking::concurrency::probe_frame_pixels(&parts[0].path),
+    );
+    let lease = state.lease_workers(priority, budget.workers);
+    let catalogs = fused_channel::star_folder(state.astrometry());
+    let mut options = psf_stacking::fuse::FuseOptions {
+        catalogs: catalogs.as_deref(),
+        canvas: None,
+        workers: Some(lease.workers),
+    };
+    let mut progress = |doing: String| {
+        update(&mut |status| status.phase = format!("{PHASE_FUSING} {doing}"));
+    };
+    for part in &mut parts {
+        if cancel.requested() {
+            return Ok(GroupOutcome::Cancelled);
+        }
+        psf_stacking::fuse::solve_part(part, &options, &mut progress)?;
+    }
+    let target = state
+        .stack_previews()
+        .get(job_id)
+        .map(|job| job.groups[group.index].target_id)
+        .ok_or_else(|| "Stack job disappeared while running".to_string())?;
+    let kept = fused_channel::TargetCanvas::of(stack_root, target, fusion.cover, north_up);
+    let canvas = kept.for_stacks(&parts)?;
+    options.canvas = Some(&canvas);
+    let output = fits_path(stack_root, job_id, group.index);
+    let Some(fused) =
+        psf_stacking::fuse::fuse_stacks(&parts, &output, &options, cancel, &mut progress)?
+    else {
+        return Ok(GroupOutcome::Cancelled);
+    };
+    if let Err(error) = kept.keep(&canvas) {
+        tracing::warn!(job_id, "Could not keep the target's canvas: {error}");
+    }
+    // A stack of all the lights had a clipping map, which is not this one's.
+    let _ = std::fs::remove_file(clipped_path(stack_root, job_id, group.index));
+    let revision = state
+        .stack_previews()
+        .get(job_id)
+        .map(|job| job.artifact_revision)
+        .unwrap_or_default();
+    update(&mut |status| {
+        let Some(fusion) = &mut status.fusion else {
+            return;
+        };
+        fusion.fused(&fused);
+        for (at, (telescope, part)) in fusion.telescopes.iter_mut().zip(&parts).enumerate() {
+            let placing = part
+                .solution
+                .as_ref()
+                .and_then(|solution| canvas.canvas.placing(solution));
+            telescope.sky_orientation = telescope
+                .sky_orientation
+                .take()
+                .zip(placing)
+                .map(|(own, placing)| fused_channel::placed(own, placing, &canvas.canvas));
+            telescope.fits_url = Some(format!(
+                "/api/db/{database_id}/stack-previews/{job_id}/{}/telescopes/{at}/fits?v={revision}",
+                group.index
+            ));
+        }
+        status.calibration = psf_stacking::calibration::AppliedCalibration::of_fused(
+            &fusion
+                .telescopes
+                .iter()
+                .filter_map(|telescope| {
+                    Some((telescope.calibration.as_ref()?, telescope.accepted_frames))
+                })
+                .collect::<Vec<_>>(),
+        );
+        let grid = &fusion.telescopes[fused.grid];
+        if group.mosaic {
+            status.reference_image_id = None;
+            status.sky_orientation = Some(StackSkyOrientation::source_frame(
+                canvas.canvas.width as usize,
+                canvas.canvas.height as usize,
+                psf_studio_core::calibration::MOSAIC_CANVAS,
+            ));
+        } else {
+            status.reference_image_id = grid.reference_image_id;
+            status.sky_orientation = grid.sky_orientation.clone();
+        }
+        status.phase = "rendering".into();
+    });
+    let image = psf_stacking::image_io::open_linear_frame(&output)
+        .map_err(|error| format!("Reading the fused stack: {error}"))?
+        .image;
+    let pool = psf_stacking::concurrency::ComputePool::take("stack-preview", lease.workers)
+        .map_err(|error| error.to_string())?;
+    pool.install(|| {
+        render_group_previews(
+            state.as_ref(),
+            ctx,
+            stack_root,
+            job_id,
+            group.index,
+            &image,
+            None,
+        )
+    })?;
+    Ok(GroupOutcome::Built)
+}
+
+/// Lights that make one stack, and where it goes: a channel's, or those of
+/// one of its telescopes.
+struct LightsToStack {
+    group: PreparedGroup,
+    anchor: Option<(bool, &'static str)>,
+    identity: integrate::CheckpointIdentity,
+    outputs: StackFiles,
+    /// What the card shows of the channel's other telescopes, which this
+    /// stack's frames are added to. `None` for a channel's one stack.
+    earlier: Option<EarlierFrames>,
+}
+
+/// The files of one stack.
+#[derive(Clone)]
+struct StackFiles {
+    fits: PathBuf,
+    clipped: PathBuf,
+    maps: PathBuf,
+}
+
+impl StackFiles {
+    fn at(fits: PathBuf) -> Self {
+        Self {
+            clipped: clipped_path_beside(&fits),
+            maps: stack_maps_path_beside(&fits),
+            fits,
+        }
+    }
+}
+
+/// A card's frames and counts before one of its telescopes was stacked.
+#[derive(Clone)]
+pub(super) struct EarlierFrames {
+    frames: Vec<StackFrameDecision>,
+    processed: usize,
+    accepted: usize,
+    rejected: usize,
+    reused: usize,
+    exposure_seconds: f64,
+}
+
+impl EarlierFrames {
+    fn of(status: &StackGroupStatus) -> Self {
+        Self {
+            frames: status.frames.clone(),
+            processed: status.processed_frames,
+            accepted: status.accepted_frames,
+            rejected: status.rejected_frames,
+            reused: status.reused_frames,
+            exposure_seconds: status.total_exposure_seconds,
+        }
+    }
+}
+
+impl LightsToStack {
+    fn whole<S: StackHost>(
+        state: &S,
+        job: &GroupJob<'_>,
+        group: PreparedGroup,
+        anchor: Option<(bool, &'static str)>,
+    ) -> Result<Self, String> {
+        let status = state
+            .stack_previews()
+            .get(job.job_id)
+            .and_then(|job| job.groups.get(group.index).cloned())
+            .ok_or_else(|| "Stack job disappeared while running".to_string())?;
+        Ok(Self {
+            identity: checkpoint_identity(&status, None),
+            outputs: StackFiles::at(fits_path(job.stack_root, job.job_id, group.index)),
+            group,
+            anchor,
+            earlier: None,
+        })
+    }
+
+    /// The lights of the telescope at `at` of a channel whose card is
+    /// `status`.
+    fn of_telescope(
+        job: &GroupJob<'_>,
+        group: PreparedGroup,
+        anchor: Option<(bool, &'static str)>,
+        at: usize,
+        telescope: &psf_stacking::stacking::PreparedTelescope,
+        status: &StackGroupStatus,
+    ) -> Self {
+        Self {
+            identity: checkpoint_identity(status, Some(&telescope.file_part)),
+            outputs: StackFiles::at(fused_channel::telescope_fits_path(
+                job.stack_root,
+                job.job_id,
+                group.index,
+                at,
+            )),
+            group,
+            anchor,
+            earlier: Some(EarlierFrames::of(status)),
+        }
+    }
+}
+
+/// Which checkpoint a channel's stack is kept as, or that of one of its
+/// telescopes.
+fn checkpoint_identity(
+    status: &StackGroupStatus,
+    telescope: Option<&str>,
+) -> integrate::CheckpointIdentity {
+    let key = exposure_group_key(status);
+    integrate::CheckpointIdentity {
+        target_id: status.target_id.get(),
+        filter_name: status.filter_name.clone(),
+        exposure_group_key: match telescope {
+            Some(telescope) => Some(format!("{}~{telescope}", key.unwrap_or_default())),
+            None => key.map(str::to_owned),
+        },
+    }
+}
+
+/// A stack as it was integrated, with the workers that made it.
+struct StackedLights {
+    group: PreparedGroup,
+    outputs: StackFiles,
+    built: Box<integrate::BuiltChannel>,
+    pool: psf_stacking::concurrency::ComputePool,
+    _lease: psf_stacking::concurrency::WorkerLease,
+}
+
+/// Calibrate, register and integrate one stack's lights, reporting on the
+/// channel's card. `None` when the build was stopped.
+fn stack_lights<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    ctx: &Arc<dyn StackCatalog>,
+    lights: LightsToStack,
+) -> Result<Option<StackedLights>, String> {
     let &GroupJob {
         database_id,
         job_id,
@@ -416,6 +893,13 @@ pub(super) fn run_group<S: StackHost>(
         worker_policy,
         cancel,
     } = job;
+    let LightsToStack {
+        mut group,
+        anchor,
+        identity,
+        outputs: files,
+        earlier,
+    } = lights;
     // Read for each channel: a build adopted part way takes the person's
     // share from its next channel on.
     let priority = job_priority(state.stack_previews().is_automatic(job_id));
@@ -449,10 +933,6 @@ pub(super) fn run_group<S: StackHost>(
         shared = %lease.summary(),
         "Stack worker budget configured"
     );
-    log_excluded_frames(state, job_id, group.index);
-    let ctx = state
-        .catalog(database_id)
-        .ok_or_else(|| format!("Database {database_id} is no longer configured"))?;
     // The catalog's store: masters are matched on a reader and recorded on
     // the writer, one step at a time, with nothing held while they build.
     let calibration_catalog = ctx.catalog().clone();
@@ -510,7 +990,7 @@ pub(super) fn run_group<S: StackHost>(
         fingerprint: calibration_fingerprint,
     }) = calibrated?
     else {
-        return Ok(GroupOutcome::Cancelled);
+        return Ok(None);
     };
     state.stack_previews().update(job_id, |job| {
         let status = &mut job.groups[group.index];
@@ -518,23 +998,6 @@ pub(super) fn run_group<S: StackHost>(
         status.calibration_progress = None;
         status.phase = "stacking".into();
     });
-    let (group_target_id, group_filter_name, group_exposure_key) = state
-        .stack_previews()
-        .get(job_id)
-        .map(|job| {
-            let status = &job.groups[group.index];
-            (
-                status.target_id,
-                status.filter_name.clone(),
-                exposure_group_key(status).map(str::to_owned),
-            )
-        })
-        .ok_or_else(|| "Stack job disappeared while running".to_string())?;
-    let identity = integrate::CheckpointIdentity {
-        target_id: group_target_id.get(),
-        filter_name: group_filter_name.clone(),
-        exposure_group_key: group_exposure_key.clone(),
-    };
     let place = channel::CheckpointPlace {
         stack_root,
         database_id: database_id.as_str(),
@@ -553,8 +1016,8 @@ pub(super) fn run_group<S: StackHost>(
     );
     if let Some(reason) = resumed.restacked {
         tracing::info!(
-            target_id = %group_target_id,
-            filter = %group_filter_name,
+            target_id = identity.target_id,
+            filter = %identity.filter_name,
             "Full restack: {reason}"
         );
         state.stack_previews().update(job_id, |job| {
@@ -583,7 +1046,7 @@ pub(super) fn run_group<S: StackHost>(
             .map_err(|error| error.to_string())?;
         // On the build's leased pool, as everything this build computes.
         let (wcs, source) =
-            pool.install(|| resolve_stack_wcs(state.as_ref(), &ctx, &group.frames[0], &headers))?;
+            pool.install(|| resolve_stack_wcs(state.as_ref(), ctx, &group.frames[0], &headers))?;
         state.stack_previews().update(job_id, |job| {
             job.groups[group.index].phase = "stacking".into();
         });
@@ -598,7 +1061,7 @@ pub(super) fn run_group<S: StackHost>(
         state.stack_previews().update(job_id, |job| {
             job.groups[group.index].phase = "placing the comet".into();
         });
-        pool.install(|| place_comet(state.as_ref(), &ctx, &mut group))?;
+        pool.install(|| place_comet(state.as_ref(), ctx, &mut group))?;
         let placed = group.comet.as_ref().and_then(|comet| comet.placed.clone());
         state.stack_previews().update(job_id, |job| {
             let status = &mut job.groups[group.index];
@@ -611,9 +1074,9 @@ pub(super) fn run_group<S: StackHost>(
         });
     }
     let outputs = integrate::ChannelOutputs {
-        fits: fits_path(stack_root, job_id, group.index),
-        clipped: clipped_path(stack_root, job_id, group.index),
-        maps: stack_maps_path(stack_root, job_id, group.index),
+        fits: files.fits.clone(),
+        clipped: files.clipped.clone(),
+        maps: files.maps.clone(),
         checkpoint_context: place.context_path(),
         checkpoint_manifest: place.manifest_path(),
         scratch: psf_stacking::hosted::stack_scratch(stack_root),
@@ -647,6 +1110,7 @@ pub(super) fn run_group<S: StackHost>(
             database_id,
             identity: identity.clone(),
             listed_before: Some(listed_before.clone()),
+            earlier: earlier.clone(),
         };
         integrate::integrate_channel(
             integrate::ChannelWork {
@@ -695,6 +1159,7 @@ pub(super) fn run_group<S: StackHost>(
                 database_id,
                 identity: identity.clone(),
                 listed_before: Some(listed_before.clone()),
+                earlier: earlier.clone(),
             };
             let remote = remote_channel::run_on_worker(
                 state,
@@ -759,15 +1224,44 @@ pub(super) fn run_group<S: StackHost>(
                 pool,
             )
         };
-    let _held = lease;
     let built = match integrated {
         integrate::ChannelOutcome::Built(built) => built,
-        integrate::ChannelOutcome::Cancelled => return Ok(GroupOutcome::Cancelled),
+        integrate::ChannelOutcome::Cancelled => return Ok(None),
     };
+    Ok(Some(StackedLights {
+        group,
+        outputs: files,
+        built,
+        pool,
+        _lease: lease,
+    }))
+}
+
+/// Render the previews of a channel's stack, and record its curve and the
+/// comet it was made on.
+fn publish_group<S: StackHost>(
+    state: &Arc<S>,
+    job: &GroupJob<'_>,
+    ctx: &Arc<dyn StackCatalog>,
+    stacked: StackedLights,
+) -> Result<(), String> {
+    let &GroupJob {
+        database_id,
+        job_id,
+        stack_root,
+        ..
+    } = job;
+    let StackedLights {
+        group,
+        outputs,
+        built,
+        pool,
+        _lease,
+    } = stacked;
     pool.install(|| {
         render_group_previews(
             state.as_ref(),
-            &ctx,
+            ctx,
             stack_root,
             job_id,
             group.index,
@@ -811,7 +1305,7 @@ pub(super) fn run_group<S: StackHost>(
             comet.median_nucleus_offset = (!offsets.is_empty()).then(|| offsets[offsets.len() / 2]);
         }
     });
-    Ok(GroupOutcome::Built)
+    Ok(())
 }
 
 /// Add a sentence to a channel card's note.
@@ -835,6 +1329,9 @@ pub(super) struct CardEvents<'a, S: StackHost> {
     /// the build left out. A worker that takes the channel over after
     /// another starts from these again.
     pub(super) listed_before: Option<Vec<StackFrameDecision>>,
+    /// The frames of the channel's other telescopes, when this stack is one
+    /// telescope's: its own are added to them.
+    pub(super) earlier: Option<EarlierFrames>,
 }
 
 impl<S: StackHost> CardEvents<'_, S> {
@@ -884,6 +1381,22 @@ impl<S: StackHost> integrate::ChannelEvents for CardEvents<'_, S> {
             );
         }
         let listed_before = self.listed_before.clone().unwrap_or_default();
+        if let Some(earlier) = self.earlier.clone() {
+            self.update(|status| {
+                status.live_preview = None;
+                status.processed_frames = earlier.processed + restored.frames.len();
+                status.accepted_frames = earlier.accepted + restored.accepted;
+                status.rejected_frames = earlier.rejected + restored.rejected;
+                status.reused_frames = earlier.reused + restored.reused;
+                status.output_channels = restored.output_channels;
+                status.total_exposure_seconds =
+                    earlier.exposure_seconds + restored.total_exposure_seconds;
+                status.frames = earlier.frames;
+                status.frames.extend(restored.frames);
+                status.snr = restored.snr;
+            });
+            return;
+        }
         self.update(|status| {
             // A worker's running image from before a requeue or a fallback
             // no longer shows this stack.
@@ -936,9 +1449,13 @@ impl<S: StackHost> integrate::ChannelEvents for CardEvents<'_, S> {
     }
 
     fn integrated_fractions(&mut self, fractions: Vec<f32>) {
+        let earlier = self
+            .earlier
+            .as_ref()
+            .map_or(0, |earlier| earlier.frames.len());
         self.update(|status| {
             let mut fractions = fractions.into_iter();
-            for frame in &mut status.frames {
+            for frame in status.frames.iter_mut().skip(earlier) {
                 if matches!(frame.disposition.as_str(), "reference" | "accepted")
                     && let Some(fraction) = fractions.next()
                 {

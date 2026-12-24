@@ -213,6 +213,15 @@ pub const STACK_PROCESSING: &str = "stack-processing";
 /// root: one folder per pass, which Seiza removes when the pass ends.
 pub const STACK_SCRATCH: &str = "stack-scratch";
 
+/// The canvas each target's fused stacks are placed on, below the stack
+/// root.
+pub const STACK_CANVASES: &str = "stack-canvases";
+
+/// `<stack_root>/stack-canvases`.
+pub fn stack_canvases(stack_root: &Path) -> PathBuf {
+    stack_root.join(STACK_CANVASES)
+}
+
 /// `<stack_root>/stack-scratch`.
 pub fn stack_scratch(stack_root: &Path) -> PathBuf {
     stack_root.join(STACK_SCRATCH)

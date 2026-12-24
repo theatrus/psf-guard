@@ -1,6 +1,7 @@
 //! Process-wide stack preview settings, persisted in the registry and applied
 //! without a restart: the automatic refresh policy, the method every stack
-//! integrates its frames with, and which of its passes run on the GPU.
+//! integrates its frames with, which of its passes run on the GPU, and what
+//! happens to lights from several telescopes.
 
 use psf_guard_core::db_registry::{DbRegistry, StackAutomationSettings};
 use psf_guard_core::host::require_registry_path;
@@ -13,7 +14,9 @@ use psf_guard_stack_preview::host::StackHost;
 use axum::{extract::State, Json};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_stacking::choices::ChoiceGroup;
 use psf_stacking::stacking::{gpu, method, StackGpu, StackMethod};
+use psf_stacking::telescopes::{self, TelescopeStacking};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -147,43 +150,85 @@ fn requested_policy(
     Ok(policy)
 }
 
-/// The registry entry for a policy, a method and a GPU choice: nothing at
-/// all when all three are the defaults, so a registry that only ever held
-/// defaults stays clean.
-fn stored(
-    policy: AutomationPolicy,
+/// How stacks are built, apart from when: each part is edited on its own,
+/// and kept with the others in one registry entry.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Building {
     method: StackMethod,
     gpu: StackGpu,
-) -> Option<StackAutomationSettings> {
+    telescopes: TelescopeStacking,
+}
+
+impl Building {
+    fn stored(settings: Option<&StackAutomationSettings>) -> Self {
+        let Some(settings) = settings else {
+            return Self::default();
+        };
+        Self {
+            method: settings.method.unwrap_or_default(),
+            gpu: settings.gpu.map(StackGpu::clamped).unwrap_or_default(),
+            telescopes: settings.telescopes.unwrap_or_default(),
+        }
+    }
+}
+
+/// The registry entry for a policy and how stacks are built: nothing at all
+/// when everything is the default, so a registry that only ever held
+/// defaults stays clean.
+fn stored(policy: AutomationPolicy, building: Building) -> Option<StackAutomationSettings> {
     let defaults = AutomationPolicy::default();
-    (policy != defaults || method != StackMethod::default() || gpu != StackGpu::default())
-        .then_some(StackAutomationSettings {
-            automatic_previews: policy.enabled.then_some(true),
-            arrival_delay_minutes: (policy.arrival_delay_minutes != defaults.arrival_delay_minutes)
-                .then_some(policy.arrival_delay_minutes),
-            grade_delay_minutes: (policy.grade_delay_minutes != defaults.grade_delay_minutes)
-                .then_some(policy.grade_delay_minutes),
-            method: (method != StackMethod::default()).then_some(method),
-            gpu: (gpu != StackGpu::default()).then_some(gpu),
-            build_new_channels: policy.build_new_channels.then_some(true),
-            new_channel_window_days: (policy.new_channel_window_days
-                != defaults.new_channel_window_days)
-                .then_some(policy.new_channel_window_days),
-            reapply_processing: (!policy.reapply_processing).then_some(false),
-        })
+    let usual = Building::default();
+    (policy != defaults || building != usual).then_some(StackAutomationSettings {
+        automatic_previews: policy.enabled.then_some(true),
+        arrival_delay_minutes: (policy.arrival_delay_minutes != defaults.arrival_delay_minutes)
+            .then_some(policy.arrival_delay_minutes),
+        grade_delay_minutes: (policy.grade_delay_minutes != defaults.grade_delay_minutes)
+            .then_some(policy.grade_delay_minutes),
+        method: (building.method != usual.method).then_some(building.method),
+        gpu: (building.gpu != usual.gpu).then_some(building.gpu),
+        telescopes: (building.telescopes != usual.telescopes).then_some(building.telescopes),
+        build_new_channels: policy.build_new_channels.then_some(true),
+        new_channel_window_days: (policy.new_channel_window_days
+            != defaults.new_channel_window_days)
+            .then_some(policy.new_channel_window_days),
+        reapply_processing: (!policy.reapply_processing).then_some(false),
+    })
 }
 
-fn stored_method(settings: Option<&StackAutomationSettings>) -> StackMethod {
-    settings
-        .and_then(|settings| settings.method)
-        .unwrap_or_default()
+/// How stacks are built, from the registry, or what is in effect on a
+/// server without one.
+fn current_building<H: WorkerSettingsHost>(state: &Arc<H>) -> Result<Building, AppError> {
+    match require_registry_path(state) {
+        Ok(path) => Ok(Building::stored(
+            DbRegistry::load_or_init(&path)
+                .map_err(|error| AppError::InternalError(error.to_string()))?
+                .stacking
+                .as_ref(),
+        )),
+        Err(_) => Ok(Building {
+            method: method::current(),
+            gpu: gpu::current(),
+            telescopes: telescopes::current(),
+        }),
+    }
 }
 
-fn stored_gpu(settings: Option<&StackAutomationSettings>) -> StackGpu {
-    settings
-        .and_then(|settings| settings.gpu)
-        .map(StackGpu::clamped)
-        .unwrap_or_default()
+/// Changes how stacks are built in the registry, and keeps the rest.
+async fn save_building<H: WorkerSettingsHost>(
+    state: &Arc<H>,
+    change: impl FnOnce(&mut Building),
+) -> Result<(), AppError> {
+    update_registry(state, |registry| {
+        let current = registry.stacking.as_ref();
+        let policy = current
+            .map(AutomationPolicy::from_settings)
+            .unwrap_or_default();
+        let mut building = Building::stored(current);
+        change(&mut building);
+        registry.stacking = stored(policy, building);
+        Ok(())
+    })
+    .await
 }
 
 /// PUT /api/settings/stacking
@@ -193,8 +238,7 @@ pub async fn update_stack_settings<H: WorkerSettingsHost>(
 ) -> Result<Json<ApiResponse<StackSettingsResponse>>, AppError> {
     let policy = update_registry(&state, |registry| {
         let policy = requested_policy(&request, registry.stacking.as_ref())?;
-        let current = registry.stacking.as_ref();
-        registry.stacking = stored(policy, stored_method(current), stored_gpu(current));
+        registry.stacking = stored(policy, Building::stored(registry.stacking.as_ref()));
         Ok(policy)
     })
     .await?;
@@ -238,15 +282,7 @@ fn method_response(method: StackMethod) -> StackMethodResponse {
 pub async fn get_stack_method<H: WorkerSettingsHost>(
     State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StackMethodResponse>>, AppError> {
-    let method = match require_registry_path(&state) {
-        Ok(path) => stored_method(
-            DbRegistry::load_or_init(&path)
-                .map_err(|error| AppError::InternalError(error.to_string()))?
-                .stacking
-                .as_ref(),
-        ),
-        Err(_) => method::current(),
-    };
+    let method = current_building(&state)?.method;
     Ok(Json(ApiResponse::success(method_response(method))))
 }
 
@@ -260,16 +296,7 @@ pub async fn update_stack_method<H: WorkerSettingsHost>(
     Json(method): Json<StackMethod>,
 ) -> Result<Json<ApiResponse<StackMethodResponse>>, AppError> {
     method.validate().map_err(AppError::BadRequest)?;
-    update_registry(&state, |registry| {
-        let policy = registry
-            .stacking
-            .as_ref()
-            .map(AutomationPolicy::from_settings)
-            .unwrap_or_default();
-        registry.stacking = stored(policy, method, stored_gpu(registry.stacking.as_ref()));
-        Ok(())
-    })
-    .await?;
+    save_building(&state, |building| building.method = method).await?;
     method::configure(method);
     Ok(Json(ApiResponse::success(method_response(method))))
 }
@@ -297,15 +324,7 @@ fn gpu_response(gpu: StackGpu) -> StackGpuResponse {
 pub async fn get_stack_gpu<H: WorkerSettingsHost>(
     State(state): State<Arc<H>>,
 ) -> Result<Json<ApiResponse<StackGpuResponse>>, AppError> {
-    let gpu = match require_registry_path(&state) {
-        Ok(path) => stored_gpu(
-            DbRegistry::load_or_init(&path)
-                .map_err(|error| AppError::InternalError(error.to_string()))?
-                .stacking
-                .as_ref(),
-        ),
-        Err(_) => gpu::current(),
-    };
+    let gpu = current_building(&state)?.gpu;
     Ok(Json(ApiResponse::success(gpu_response(gpu))))
 }
 
@@ -319,20 +338,55 @@ pub async fn update_stack_gpu<H: WorkerSettingsHost>(
     Json(gpu): Json<StackGpu>,
 ) -> Result<Json<ApiResponse<StackGpuResponse>>, AppError> {
     gpu.validate().map_err(AppError::BadRequest)?;
-    update_registry(&state, |registry| {
-        let current = registry.stacking.as_ref();
-        let policy = current
-            .map(AutomationPolicy::from_settings)
-            .unwrap_or_default();
-        registry.stacking = stored(policy, stored_method(current), gpu);
-        Ok(())
-    })
-    .await?;
+    save_building(&state, |building| building.gpu = gpu).await?;
     gpu::configure(gpu);
     // The backend of Seiza's models follows the main switch, and with it
     // what this server offers.
     state.workers().forget_local_offers();
     Ok(Json(ApiResponse::success(gpu_response(gpu))))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(rename = "StackTelescopeSettings")]
+pub struct StackTelescopesResponse {
+    /// What builds prepared now do.
+    pub stacking: TelescopeStacking,
+    /// The choices, with their labels and help, as PSF Studio shows them
+    /// too.
+    pub groups: Vec<ChoiceGroup>,
+}
+
+fn telescopes_response(stacking: TelescopeStacking) -> StackTelescopesResponse {
+    let default = serde_json::to_value(TelescopeStacking::default()).unwrap_or_default();
+    StackTelescopesResponse {
+        stacking,
+        groups: telescopes::choices(
+            &default,
+            "How much of the sky a target's fused stacks cover. All of the target's filters \
+             share one canvas. A mosaic always covers all of its panels.",
+        )
+        .to_vec(),
+    }
+}
+
+/// GET /api/settings/stacking/telescopes
+pub async fn get_stack_telescopes<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
+) -> Result<Json<ApiResponse<StackTelescopesResponse>>, AppError> {
+    let stacking = current_building(&state)?.telescopes;
+    Ok(Json(ApiResponse::success(telescopes_response(stacking))))
+}
+
+/// PUT /api/settings/stacking/telescopes
+///
+/// Applies to stacks prepared from now on, including automatic refreshes.
+pub async fn update_stack_telescopes<H: WorkerSettingsHost>(
+    State(state): State<Arc<H>>,
+    Json(stacking): Json<TelescopeStacking>,
+) -> Result<Json<ApiResponse<StackTelescopesResponse>>, AppError> {
+    save_building(&state, |building| building.telescopes = stacking).await?;
+    telescopes::configure(stacking);
+    Ok(Json(ApiResponse::success(telescopes_response(stacking))))
 }
 
 /// How much of the processor background work may take.
@@ -455,11 +509,7 @@ mod tests {
     #[test]
     fn a_default_policy_is_not_written_and_a_chosen_one_round_trips() {
         assert_eq!(
-            stored(
-                AutomationPolicy::default(),
-                StackMethod::default(),
-                StackGpu::default()
-            ),
+            stored(AutomationPolicy::default(), Building::default()),
             None
         );
         let chosen = AutomationPolicy {
@@ -470,8 +520,7 @@ mod tests {
             new_channel_window_days: 7,
             reapply_processing: false,
         };
-        let entry = stored(chosen, StackMethod::default(), StackGpu::default())
-            .expect("a chosen policy is stored");
+        let entry = stored(chosen, Building::default()).expect("a chosen policy is stored");
         assert_eq!(entry.method, None, "the recommended method is not written");
         assert_eq!(entry.automatic_previews, Some(true));
         assert_eq!(
@@ -498,6 +547,7 @@ mod tests {
             grade_delay_minutes: None,
             method: None,
             gpu: None,
+            telescopes: None,
             build_new_channels: None,
             new_channel_window_days: None,
             reapply_processing: None,
@@ -549,8 +599,12 @@ mod tests {
             final_pass: psf_stacking::stacking::StackFinalPass::Draft,
             ..StackMethod::default()
         };
-        let entry = stored(AutomationPolicy::default(), draft, StackGpu::default())
-            .expect("a chosen method is stored");
+        let building = Building {
+            method: draft,
+            ..Building::default()
+        };
+        let entry =
+            stored(AutomationPolicy::default(), building).expect("a chosen method is stored");
         assert_eq!(entry.automatic_previews, None);
         assert_eq!(entry.method, Some(draft));
         // The automation route rebuilds the entry; the method rides along.
@@ -558,44 +612,42 @@ mod tests {
             enabled: true,
             ..AutomationPolicy::default()
         };
-        let rebuilt = stored(
-            policy,
-            stored_method(Some(&entry)),
-            stored_gpu(Some(&entry)),
-        )
-        .unwrap();
+        let rebuilt = stored(policy, Building::stored(Some(&entry))).unwrap();
         assert_eq!(rebuilt.method, Some(draft));
-        assert_eq!(stored_method(None), StackMethod::default());
+        assert_eq!(Building::stored(None), Building::default());
     }
 
     #[test]
-    fn a_gpu_choice_is_stored_alone_and_survives_method_and_policy_changes() {
+    fn each_part_of_a_build_is_stored_alone_and_survives_the_others() {
         let off = StackGpu {
             enabled: false,
             ..StackGpu::default()
         };
-        let entry = stored(AutomationPolicy::default(), StackMethod::default(), off)
-            .expect("a chosen GPU setting is stored");
+        let together = TelescopeStacking {
+            telescopes: telescopes::Telescopes::Together,
+            ..TelescopeStacking::default()
+        };
+        let mut building = Building {
+            gpu: off,
+            ..Building::default()
+        };
+        let entry = stored(AutomationPolicy::default(), building).expect("a GPU choice is stored");
         assert_eq!(entry.gpu, Some(off));
         assert_eq!(entry.method, None, "the recommended method is not written");
-        // The method and automation routes rebuild the entry; the GPU choice
-        // rides along.
-        let draft = StackMethod {
-            final_pass: psf_stacking::stacking::StackFinalPass::Draft,
-            ..StackMethod::default()
-        };
-        let rebuilt = stored(AutomationPolicy::default(), draft, stored_gpu(Some(&entry))).unwrap();
-        assert_eq!(rebuilt.gpu, Some(off));
-        assert_eq!(rebuilt.method, Some(draft));
+        assert_eq!(entry.telescopes, None, "fusing is not written");
+        // Another setting changes one part and keeps the others.
+        building = Building::stored(Some(&entry));
+        building.telescopes = together;
+        let entry = stored(AutomationPolicy::default(), building).unwrap();
+        assert_eq!(
+            (entry.gpu, entry.telescopes),
+            (Some(off), Some(together)),
+            "both choices are kept"
+        );
         // Back to the default, nothing is written for it.
-        let reset = stored(
-            AutomationPolicy::default(),
-            stored_method(Some(&rebuilt)),
-            StackGpu::default(),
-        )
-        .unwrap();
-        assert_eq!(reset.gpu, None);
-        assert_eq!(stored_gpu(None), StackGpu::default());
+        building.gpu = StackGpu::default();
+        let reset = stored(AutomationPolicy::default(), building).unwrap();
+        assert_eq!((reset.gpu, reset.telescopes), (None, Some(together)));
     }
 
     #[test]

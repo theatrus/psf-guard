@@ -477,6 +477,7 @@ pub fn import_master_files(
             input_images: Vec::new(),
             frames: Vec::new(),
             comet: None,
+            fusion: None,
         };
         let job = StackPreviewJob {
             schema_version: 2,

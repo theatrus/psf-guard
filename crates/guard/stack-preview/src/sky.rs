@@ -272,7 +272,7 @@ fn mono_grid(
     )
         -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
 ) -> (usize, usize, Option<SkyTanWcs>) {
-    let solution = grid_solution(&group.frames, group.reference_image_id, solution_for);
+    let solution = grid_solution(group, solution_for);
     preview_geometry(group.sky_orientation.as_ref(), solution.as_ref())
 }
 
@@ -306,8 +306,7 @@ fn colour_grid(
             let group = mono.iter().find(|group| {
                 group.target_id == job.target_id && group.filter_name == source.filter_name
             })?;
-            let (solution, frame_to_group) =
-                grid_solution(&group.frames, group.reference_image_id, &mut *solution_for)?;
+            let (solution, frame_to_group) = grid_solution(group, &mut *solution_for)?;
             let to_output = source
                 .sky_orientation
                 .as_ref()
@@ -349,10 +348,11 @@ fn colour_grid(
 
 /// A plate solution on a stack's reference grid: the reference frame's own
 /// when it is solved, else any integrated frame's carried through the
-/// registration that placed it on the grid.
+/// registration that placed it on the grid. A fused stack's frames are
+/// registered on their own telescope's reference, and are carried from
+/// there to the stack and back to the grid.
 fn grid_solution(
-    frames: &[psf_stacking::stacking::StackFrameDecision],
-    reference_image_id: Option<ImageId>,
+    group: &super::StackGroupStatus,
     solution_for: &mut impl FnMut(
         ImageId,
     )
@@ -361,16 +361,26 @@ fn grid_solution(
     psf_guard_quality::astrometry::AstrometrySolutionResponse,
     seiza_stacking::AffineTransform,
 )> {
-    if let Some(solution) = reference_image_id.and_then(&mut *solution_for) {
+    if let Some(solution) = group.reference_image_id.and_then(&mut *solution_for) {
         return Some((solution, seiza_stacking::AffineTransform::IDENTITY));
     }
-    frames
+    group
+        .frames
         .iter()
         .filter(|frame| matches!(frame.disposition.as_str(), "accepted" | "reference"))
         .find_map(|frame| {
+            let image_id = ImageId::from(frame.image_id);
             let mapping = frame.registered_mapping.as_ref()?;
-            let solution = solution_for(ImageId::from(frame.image_id))?;
-            Some((solution, similarity_affine(mapping.transform())))
+            let to_reference = similarity_affine(mapping.transform());
+            let to_grid = match &group.fusion {
+                None => to_reference,
+                Some(_) => {
+                    let to_stack = group.orientation_for(image_id)?.source_to_output;
+                    let back = inverse(group.sky_orientation.as_ref()?.source_to_output)?;
+                    compose(back, compose(to_stack, to_reference))
+                }
+            };
+            Some((solution_for(image_id)?, to_grid))
         })
 }
 
@@ -387,6 +397,22 @@ fn similarity_affine(
         translation_x: transform.translation_x,
         translation_y: transform.translation_y,
     }
+}
+
+/// The affine that undoes `affine`, when it can be undone.
+fn inverse(affine: seiza_stacking::AffineTransform) -> Option<seiza_stacking::AffineTransform> {
+    let [[a, b], [c, d]] = affine.matrix;
+    let det = a * d - b * c;
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let matrix = [[d / det, -b / det], [-c / det, a / det]];
+    let (x, y) = (affine.translation_x, affine.translation_y);
+    Some(seiza_stacking::AffineTransform {
+        matrix,
+        translation_x: -(matrix[0][0] * x + matrix[0][1] * y),
+        translation_y: -(matrix[1][0] * x + matrix[1][1] * y),
+    })
 }
 
 /// `after ∘ before`: apply `before`, then `after`.

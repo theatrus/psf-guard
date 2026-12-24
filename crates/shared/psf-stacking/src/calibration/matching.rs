@@ -333,6 +333,17 @@ pub fn selection_fingerprint_with_masking(
     Ok(selection_hash(&selected, flat_star_masking))
 }
 
+/// What [`LightMatcher::light_calibration`] finds for one light.
+#[derive(Debug, Clone)]
+pub struct LightCalibration {
+    /// The calibration frames selected for the light, as a hash.
+    pub fingerprint: String,
+    /// Why the light cannot be calibrated properly, when it cannot.
+    pub gap: Option<String>,
+    /// The light's headers.
+    pub light: FrameMeta,
+}
+
 /// Many lights matched against the library, as a stack build prepares
 /// them: the library read once, and each calibration file's header read
 /// and fingerprint taken once however many lights it serves. Only loading reads the catalog, so
@@ -363,16 +374,15 @@ impl LightMatcher {
         })
     }
 
-    /// A light's selection fingerprint, and, when `gaps` asks and the
-    /// matcher loaded them, why it cannot be calibrated properly when it
-    /// cannot, from one header read.
+    /// How the library calibrates a light, from one header read. The gap is
+    /// looked for when `gaps` asks and the matcher loaded them.
     pub fn light_calibration(
         &mut self,
         light_path: &Path,
         directory_tree: Option<&crate::directory_tree::DirectoryTree>,
         flat_star_masking: bool,
         gaps: bool,
-    ) -> Result<(String, Option<String>)> {
+    ) -> Result<LightCalibration> {
         let light = crate::frame_headers::read_frame_meta(light_path);
         let mut selected = self.snapshot.select(&light);
         let gap = if gaps {
@@ -388,7 +398,11 @@ impl LightMatcher {
                 .or_insert_with(|| current_file_fingerprint(path))
                 .clone()
         });
-        Ok((hash, gap))
+        Ok(LightCalibration {
+            fingerprint: hash,
+            gap,
+            light,
+        })
     }
 
     /// [`calibration_gap`] from what the matcher loaded: `None` when it

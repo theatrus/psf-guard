@@ -474,6 +474,36 @@ fn digest_hex(bytes: &[u8]) -> String {
     value
 }
 
+/// The masters of a channel's stack, or of each telescope's for a fused one.
+fn add_stack_calibration(
+    group: &StackGroupStatus,
+    channel: &str,
+    masters: &mut BTreeMap<(CalibrationKind, String), RecordedMaster>,
+    notes: &mut Vec<String>,
+) {
+    let Some(fusion) = &group.fusion else {
+        add_calibration(
+            &group.calibration,
+            channel,
+            group.accepted_frames,
+            masters,
+            notes,
+        );
+        return;
+    };
+    for telescope in &fusion.telescopes {
+        if let Some(calibration) = &telescope.calibration {
+            add_calibration(
+                calibration,
+                &format!("{channel}, {}", telescope.label),
+                telescope.accepted_frames,
+                masters,
+                notes,
+            );
+        }
+    }
+}
+
 fn add_calibration(
     calibration: &AppliedCalibration,
     channel: &str,
@@ -561,13 +591,7 @@ fn recorded_masters<S: StackHost>(
             } else {
                 &group.filter_name
             };
-            add_calibration(
-                &group.calibration,
-                channel,
-                group.accepted_frames,
-                &mut masters,
-                &mut notes,
-            );
+            add_stack_calibration(&group, channel, &mut masters, &mut notes);
         }
         SourceKind::Color => {
             let color = load_color_job(state, ctx, source)?;
@@ -579,10 +603,9 @@ fn recorded_masters<S: StackHost>(
                     artifact_revision: channel.artifact_revision,
                 };
                 match load_mono_group(state, ctx, &source) {
-                    Ok(group) => add_calibration(
-                        &group.calibration,
+                    Ok(group) => add_stack_calibration(
+                        &group,
                         channel.role.label(),
-                        group.accepted_frames,
                         &mut masters,
                         &mut notes,
                     ),

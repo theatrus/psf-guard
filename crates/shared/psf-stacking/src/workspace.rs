@@ -43,7 +43,8 @@ use crate::stacking::{
     StackSkyOrientation,
 };
 use crate::telescopes::{
-    instruments, joined_panels, InstrumentLights, Overlap, PanelField, SAME_FOCAL_LENGTH,
+    direction, instruments, mean_pointing, mosaic_hint, mosaic_pieces, panel_field, pointing_hint,
+    InstrumentLights, Overlap, PanelField, Piece, Telescopes, JOINED_SHARE, SAME_FOCAL_LENGTH,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -113,20 +114,6 @@ pub struct StackingChoices {
     /// than one telescope. A mosaic covers all of it, whatever this is
     /// ([`Request::cover`]).
     pub cover: Cover,
-}
-
-/// What a run does with a filter's lights from more than one telescope or
-/// camera.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Telescopes {
-    /// Each telescope's lights make a stack of their own, and the filter's
-    /// stack is fused from those stacks ([`crate::fuse`]).
-    #[default]
-    Fuse,
-    /// All of the filter's lights make one stack, registered to one
-    /// reference frame.
-    Together,
 }
 
 impl StackingChoices {
@@ -319,59 +306,10 @@ impl StackingChoices {
                 &sigmas,
             ),
         ]);
-        groups.push(ChoiceGroup {
-            key: "telescopes".into(),
-            legend: "Lights from several telescopes".into(),
-            help: Some(
-                "What to do with a filter's lights from more than one telescope or camera."
-                    .into(),
-            ),
-            applies_when: None,
-            needs_grades: false,
-            section: None,
-            short: None,
-            control: options(vec![
-                option(
-                    "Fuse",
-                    "Stacks each telescope's lights on their own, then fuses the stacks: each counts by how sharp and how clean it is. In a mosaic, a stack also counts for more in the panels where it has more frames. Needs the star catalog."
-                        .to_string(),
-                    vec![Setting::new("telescopes", Telescopes::Fuse)],
-                ),
-                option(
-                    "Stack together",
-                    "Stacks all of the filter's lights as one stack. Lights whose frames are another size than the reference frame's are left out."
-                        .to_string(),
-                    vec![Setting::new("telescopes", Telescopes::Together)],
-                ),
-            ]),
-        });
-        groups.push(ChoiceGroup {
-            key: "cover".into(),
-            legend: "Sky in the picture".into(),
-            help: Some(
-                "What a picture from several telescopes covers. Every filter is placed on the same pixels. A mosaic covers all of its panels, whichever you choose. The picture keeps its frame when you add lights later. Changing this for a picture you have edited moves its crop and masks off their places."
-                    .into(),
-            ),
-            applies_when: Some(Condition {
-                path: "telescopes".into(),
-                equals: Some(json(&Telescopes::Fuse)),
-            }),
-            needs_grades: false,
-            section: None,
-            short: None,
-            control: options(
-                Cover::ALL
-                    .into_iter()
-                    .map(|cover| {
-                        option(
-                            cover.label(),
-                            cover.help().to_string(),
-                            vec![Setting::new("cover", cover)],
-                        )
-                    })
-                    .collect(),
-            ),
-        });
+        groups.extend(crate::telescopes::choices(
+            &default,
+            "What a picture from several telescopes covers. Every filter is placed on the same pixels. A mosaic covers all of its panels, whichever you choose. A color picture is cropped to the sky that all of its filters cover; to show more, choose Whole for the final picture's crop. The picture keeps its frame when you add lights later. Changing this for a picture you have edited moves its crop and masks off their places.",
+        ));
         let mut sections = method.sections;
         sections.push(ChoiceSection {
             key: SELECTION_LIMITS.into(),
@@ -481,12 +419,6 @@ pub fn central_panel(pointings: &[Option<(f64, f64)>]) -> Option<usize> {
     distances
         .iter()
         .position(|distance| *distance <= nearest * 1.05)
-}
-
-/// The unit vector toward a right ascension and a declination in degrees.
-fn direction(ra: f64, dec: f64) -> [f64; 3] {
-    let (ra, dec) = (ra.to_radians(), dec.to_radians());
-    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
 }
 
 /// What lights without a FILTER header are called in
@@ -759,30 +691,6 @@ fn same_filter(left: &Option<String>, right: &Option<String>) -> bool {
         (None, None) => true,
         _ => false,
     }
-}
-
-/// Where the telescope pointed for `lights`: the mean of the right
-/// ascensions and declinations their headers record, in degrees. `None`
-/// when no light records both.
-fn mean_pointing<'a>(lights: impl IntoIterator<Item = &'a FrameMeta>) -> Option<(f64, f64)> {
-    let mut sum = [0.0_f64; 3];
-    let mut counted = 0;
-    for light in lights {
-        let (Some(ra), Some(dec)) = (light.ra_deg, light.dec_deg) else {
-            continue;
-        };
-        for (sum, part) in sum.iter_mut().zip(direction(ra, dec)) {
-            *sum += part;
-        }
-        counted += 1;
-    }
-    let length = sum.iter().map(|part| part * part).sum::<f64>().sqrt();
-    if counted == 0 || length < 1e-10 {
-        return None;
-    }
-    let dec = (sum[2] / length).clamp(-1.0, 1.0).asin().to_degrees();
-    let ra = sum[1].atan2(sum[0]).to_degrees().rem_euclid(360.0);
-    Some((ra, dec))
 }
 
 impl Scan {
@@ -1569,18 +1477,6 @@ struct SolvedLight {
     frame: Canvas,
 }
 
-/// The lights of a filter that make one stack: those of one telescope, and
-/// for a mosaic, of panels that hang together.
-struct Piece<'a> {
-    /// What a person calls the stack.
-    label: String,
-    /// The piece in the names of its stack's files.
-    file_part: String,
-    lights: Vec<&'a FrameMeta>,
-    /// The mosaic's panels the lights are of. Empty for one target.
-    panels: Vec<String>,
-}
-
 /// The telescopes a picture's lights are from.
 struct PictureTelescopes<'a> {
     lights: Vec<InstrumentLights<'a>>,
@@ -1619,42 +1515,16 @@ impl PictureTelescopes<'_> {
                 });
                 continue;
             }
-            let groups = joined_panels(panels.len(), |left, right| {
-                at.is_none_or(|at| self.joined[at].contains(&(panels[left], panels[right])))
-            });
-            let several = groups.len() > 1;
-            for group in groups {
-                let names: Vec<String> = group
-                    .iter()
-                    .map(|&member| request.panels[panels[member] as usize - 1].clone())
-                    .collect();
-                let lights = part
-                    .lights
-                    .iter()
-                    .copied()
-                    .filter(|light| {
-                        names
-                            .iter()
-                            .any(|name| same_name(name.trim(), &target_name(light)))
-                    })
-                    .collect();
-                pieces.push(Piece {
-                    label: match several {
-                        true => format!("{label}, {}", panels_label(&names)),
-                        false => label.clone(),
-                    },
-                    file_part: match several {
-                        true => format!(
-                            "{}.{}",
-                            part.file_part,
-                            crate::hosted::sanitize_component(names[0].trim())
-                        ),
-                        false => part.file_part.clone(),
-                    },
-                    lights,
-                    panels: names,
-                });
-            }
+            let named: Vec<(i32, String)> = panels
+                .iter()
+                .map(|&number| (number, request.panels[number as usize - 1].clone()))
+                .collect();
+            pieces.extend(mosaic_pieces(
+                InstrumentLights { label, ..part },
+                &named,
+                |light| request.panel_number(&target_name(light)),
+                |left, right| at.is_none_or(|at| self.joined[at].contains(&(left, right))),
+            ));
         }
         pieces
     }
@@ -1793,7 +1663,7 @@ impl Workspace {
             hint: Default::default(),
             solution: None,
         };
-        match crate::fuse::solve_part(&mut part, catalogs, progress) {
+        match crate::fuse::solve_part(&mut part, &fuse_with(catalogs), progress) {
             Ok(()) => {}
             Err(error) => {
                 tracing::warn!("The mosaic gets a new canvas: {error}");
@@ -2281,7 +2151,7 @@ impl Workspace {
                 // filter is placed.
                 let _ = crate::fuse::solve_part(
                     &mut part.part,
-                    options.catalogs.as_deref(),
+                    &fuse_with(options.catalogs.as_deref()),
                     &mut |doing| {
                         progress(Progress::Filter {
                             filter: filter.label.clone(),
@@ -2546,7 +2416,9 @@ impl ChannelBuild<'_> {
                     path: stack.path.clone(),
                     label,
                     hint: match piece.panels.len() > 1 {
-                        true => mosaic_hint(&piece.lights, &stack.path),
+                        true => mosaic_hint(&piece.lights, &stack.path, |light| {
+                            target_name(light).to_lowercase()
+                        }),
                         false => pointing_hint(&piece.lights, &stack.path),
                     },
                     solution: None,
@@ -2788,6 +2660,7 @@ impl ChannelBuild<'_> {
             filters: crate::calibration::rig_filters::for_path(&frames[0].path),
             frames,
             comet: None,
+            fusion: None,
         };
         progress("matching calibration frames".to_string());
         let watch = {
@@ -3052,6 +2925,7 @@ impl Stacked<'_> {
                 let options = crate::fuse::FuseOptions {
                     catalogs: build.options.catalogs.as_deref(),
                     canvas,
+                    ..crate::fuse::FuseOptions::default()
                 };
                 let fused =
                     crate::fuse::fuse_stacks(&inputs, &output, &options, build.stop, progress);
@@ -3124,13 +2998,11 @@ impl Stacked<'_> {
     }
 }
 
-/// A few of a mosaic's panels in a stack's name.
-fn panels_label(panels: &[String]) -> String {
-    match panels {
-        [one] => one.clone(),
-        [one, other] => format!("{one} and {other}"),
-        [first, more @ ..] => format!("{first} and {} more panels", more.len()),
-        [] => String::new(),
+/// Fusion with the star catalog in `catalogs`.
+fn fuse_with(catalogs: Option<&Path>) -> crate::fuse::FuseOptions<'_> {
+    crate::fuse::FuseOptions {
+        catalogs,
+        ..crate::fuse::FuseOptions::default()
     }
 }
 
@@ -3145,24 +3017,6 @@ fn absent_note(absent: &[&str]) -> Option<String> {
             absent.join(" and ")
         )
     })
-}
-
-/// How much of a panel's frame another must cover for the two to be stacked
-/// on one canvas, a little over what Seiza registers a panel by.
-const JOINED_SHARE: f64 = 0.06;
-
-/// Where the frames `lights` of one panel are, and how large they are.
-fn panel_field(lights: &[&FrameMeta]) -> PanelField {
-    PanelField {
-        center: mean_pointing(lights.iter().copied()),
-        size: lights.iter().find_map(|light| {
-            let scale = light.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
-            let degrees = |pixels: Option<i64>| {
-                Some(pixels.filter(|pixels| *pixels > 0)? as f64 * scale / 3600.0)
-            };
-            Some((degrees(light.width)?, degrees(light.height)?))
-        }),
-    }
 }
 
 /// The frame of one of a panel's `lights`: one that was solved before and
@@ -3187,7 +3041,7 @@ fn solved_light(
             hint: pointing_hint(&[*light], &light.path),
             solution: None,
         };
-        crate::fuse::solve_part(&mut part, catalogs, &mut |_| {})
+        crate::fuse::solve_part(&mut part, &fuse_with(catalogs), &mut |_| {})
             .inspect_err(|error| tracing::warn!("{error}"))
             .ok()?;
         Some(SolvedLight {
@@ -3196,75 +3050,6 @@ fn solved_light(
             frame: Canvas::of(&part.solution?),
         })
     })
-}
-
-/// Where the stack of `lights` points and its pixel scale, from the lights'
-/// headers: a stack's own header keeps neither unless its reference frame
-/// was plate solved. The scale is the lights' as the stack's width changed
-/// it, which drizzle does.
-fn pointing_hint(
-    lights: &[&FrameMeta],
-    stack: &Path,
-) -> psf_studio_core::calibration::PointingHint {
-    let width_of = |light: &&FrameMeta| light.width.filter(|width| *width > 0);
-    let stack_width = seiza_image_io::read_header(stack).ok().and_then(|header| {
-        header
-            .cards
-            .iter()
-            .find(|(name, _)| name == "NAXIS1")
-            .and_then(|(_, value)| value.as_f64())
-            .filter(|width| *width > 0.0)
-    });
-    let scale = lights.iter().find_map(|light| {
-        let scale = light.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
-        Some(scale * width_of(light)? as f64 / stack_width?)
-    });
-    psf_studio_core::calibration::PointingHint {
-        center: mean_pointing(lights.iter().copied()),
-        scale_arcsec_per_pixel: scale,
-    }
-}
-
-/// Where a mosaic's stack of `lights` points and its pixel scale: the middle
-/// of its panels, and the frames' own scale, which a drizzled stack's header
-/// says how to divide. The canvas is wider than a frame, so its width tells
-/// nothing of the scale.
-fn mosaic_hint(lights: &[&FrameMeta], stack: &Path) -> psf_studio_core::calibration::PointingHint {
-    let drizzled = seiza_image_io::read_header(stack)
-        .ok()
-        .and_then(|header| {
-            header
-                .cards
-                .iter()
-                .find(|(name, _)| name == integrate::DRIZZLE_SCALE_CARD)
-                .and_then(|(_, value)| value.as_f64())
-        })
-        .filter(|scale| *scale >= 1.0)
-        .unwrap_or(1.0);
-    let mut panels: BTreeMap<String, Vec<&FrameMeta>> = BTreeMap::new();
-    for &light in lights {
-        panels
-            .entry(target_name(light).to_lowercase())
-            .or_default()
-            .push(light);
-    }
-    // Each panel counts once, however many frames it has.
-    let middles: Vec<FrameMeta> = panels
-        .values()
-        .filter_map(|lights| mean_pointing(lights.iter().copied()))
-        .map(|(ra, dec)| FrameMeta {
-            ra_deg: Some(ra),
-            dec_deg: Some(dec),
-            ..FrameMeta::default()
-        })
-        .collect();
-    psf_studio_core::calibration::PointingHint {
-        center: mean_pointing(&middles),
-        scale_arcsec_per_pixel: lights
-            .iter()
-            .find_map(|light| light.image_scale_arcsec.filter(|scale| *scale > 0.0))
-            .map(|scale| scale / drizzled),
-    }
 }
 
 /// The rotator angle a frame's header records, as an orientation the
@@ -4632,7 +4417,7 @@ mod tests {
         let image = seiza_stacking::LinearImage::new(40, 10, 1, vec![1.0; 400]).unwrap();
         let hint = |cards: &[seiza_fits::WriteHeaderCard]| {
             seiza_stacking::write_linear_image_fits_f32(&stack, &image, &[], cards).unwrap();
-            mosaic_hint(&refs, &stack)
+            mosaic_hint(&refs, &stack, |light| target_name(light).to_lowercase())
         };
         let plain = hint(&[]);
         assert_eq!(plain.scale_arcsec_per_pixel, Some(3.6));

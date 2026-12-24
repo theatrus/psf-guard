@@ -72,6 +72,25 @@ pub struct FuseOptions<'a> {
     /// The picture's canvas. `None` is the frame of the part with the
     /// finest pixels, so no part loses detail to the canvas.
     pub canvas: Option<&'a SharedCanvas>,
+    /// The workers to compute with, when the caller leased them. `None`
+    /// takes what a person's own work on this computer gets.
+    pub workers: Option<usize>,
+}
+
+impl FuseOptions<'_> {
+    /// A pool to work on the stack at `path` with.
+    fn pool(&self, path: &Path) -> Result<ComputePool, String> {
+        let workers = self.workers.unwrap_or_else(|| {
+            concurrency::plan_workers(
+                None,
+                &WorkerPolicy::default(),
+                Priority::Interactive,
+                concurrency::probe_frame_pixels(path),
+            )
+            .workers
+        });
+        ComputePool::take("fuse-stacks", workers).map_err(|error| error.to_string())
+    }
 }
 
 /// What one part gave a fused stack.
@@ -154,26 +173,25 @@ pub fn largest_canvas(parts: usize, channels: usize) -> Option<u64> {
     Some(free / 5 * 3 / bytes_per_pixel(parts, channels))
 }
 
+/// Whether the star catalog that plate solving needs is installed, in the
+/// folder `catalogs` or, with `None`, in Seiza's standard places.
+pub fn star_catalog_installed(catalogs: Option<&Path>) -> bool {
+    seiza::data_paths::star_data(catalogs).is_ok()
+}
+
 /// Plate solves `part` when it has no solution yet.
 pub fn solve_part(
     part: &mut StackPart,
-    catalogs: Option<&Path>,
+    options: &FuseOptions,
     progress: &mut (dyn FnMut(String) + Send),
 ) -> Result<(), String> {
     if part.solution.is_some() {
         return Ok(());
     }
     progress(format!("plate solving the stack of {}", part.label));
-    let budget = concurrency::plan_workers(
-        None,
-        &WorkerPolicy::default(),
-        Priority::Interactive,
-        concurrency::probe_frame_pixels(&part.path),
-    );
-    let pool =
-        ComputePool::take("fuse-stacks", budget.workers).map_err(|error| error.to_string())?;
+    let pool = options.pool(&part.path)?;
     let solved = pool
-        .install(|| solve_stack_with_distortion(&part.path, part.hint, catalogs))
+        .install(|| solve_stack_with_distortion(&part.path, part.hint, options.catalogs))
         .map_err(|error| {
             format!(
                 "The stack of {} could not be plate solved, which placing it with the others needs: {error}",
@@ -208,7 +226,7 @@ pub fn fuse_stacks(
         if stop.requested() {
             return Ok(None);
         }
-        solve_part(part, options.catalogs, progress)?;
+        solve_part(part, options, progress)?;
     }
     let parts = parts.as_slice();
     let solutions: Vec<&StackSolution> = parts
@@ -255,14 +273,7 @@ pub fn fuse_stacks(
         ));
     }
 
-    let budget = concurrency::plan_workers(
-        None,
-        &WorkerPolicy::default(),
-        Priority::Interactive,
-        concurrency::probe_frame_pixels(&parts[0].path),
-    );
-    let pool =
-        ComputePool::take("fuse-stacks", budget.workers).map_err(|error| error.to_string())?;
+    let pool = options.pool(&parts[0].path)?;
     let mut inputs = Vec::with_capacity(parts.len());
     let mut placed = None;
     let mut headers = Vec::new();

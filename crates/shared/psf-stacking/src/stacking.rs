@@ -383,6 +383,59 @@ pub struct PreparedGroup {
     /// of the channel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comet: Option<PreparedComet>,
+    /// Set when the frames are from several telescopes, each one's get a
+    /// stack of their own, and those stacks are fused. A worker stacks one
+    /// telescope's frames at a time, so it never receives this.
+    #[serde(skip)]
+    pub fusion: Option<PreparedFusion>,
+}
+
+/// How a [`PreparedGroup`] is stacked by telescope and fused.
+#[derive(Debug, Clone)]
+pub struct PreparedFusion {
+    /// Two telescopes or more, the one with the most frames first.
+    pub telescopes: Vec<PreparedTelescope>,
+    /// The part of the sky the fused stack covers.
+    pub cover: crate::fuse::Cover,
+}
+
+/// One telescope's frames of a [`PreparedGroup`].
+#[derive(Debug, Clone)]
+pub struct PreparedTelescope {
+    /// What a person calls the telescope, different for each of a group's.
+    pub label: String,
+    /// The telescope in the name of its checkpoint, the same from one build
+    /// to the next.
+    pub file_part: String,
+    /// The catalog ids of its frames.
+    pub image_ids: Vec<i32>,
+    /// The headers of its frames.
+    pub lights: Vec<crate::frame_headers::FrameMeta>,
+    /// The mosaic's panels the frames are of. Empty for one target.
+    pub panels: Vec<i32>,
+}
+
+impl PreparedGroup {
+    /// The frames of one of the group's telescopes as a group of their own,
+    /// with that telescope's overscan and filters.
+    pub fn of_telescope(&self, telescope: &PreparedTelescope) -> Self {
+        let frames: Vec<PreparedFrame> = self
+            .frames
+            .iter()
+            .filter(|frame| telescope.image_ids.contains(&frame.image_id))
+            .cloned()
+            .collect();
+        let first = frames.first().map(|frame| frame.path.as_path());
+        Self {
+            overscan: first.and_then(crate::calibration::overscan::geometry_for_path),
+            filters: first.and_then(crate::calibration::rig_filters::for_path),
+            mosaic: telescope.panels.len() > 1,
+            mosaic_panels: telescope.panels.clone(),
+            frames,
+            fusion: None,
+            ..self.clone()
+        }
+    }
 }
 
 /// The comet a channel stacks on: its name, and once the reference is

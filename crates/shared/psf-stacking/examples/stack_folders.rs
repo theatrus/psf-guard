@@ -14,7 +14,8 @@
 //! checkpoints are kept in. Running it again adds new frames to the stacks.
 
 use psf_stacking::concurrency::Stop;
-use psf_stacking::workspace::{display_target, scan, Request, RunOptions, Telescopes, Workspace};
+use psf_stacking::telescopes::Telescopes;
+use psf_stacking::workspace::{display_target, scan, Request, RunOptions, Workspace};
 use std::path::PathBuf;
 
 fn main() -> Result<(), String> {

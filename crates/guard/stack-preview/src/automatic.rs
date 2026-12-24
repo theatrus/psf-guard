@@ -22,6 +22,7 @@
 //! a recent frame are stacked too. Color follows each target's last channel.
 
 use super::color::{self, StackColorJob, StackColorRequest};
+use super::fused_channel::Catalogs;
 use super::{
     current_latest_stacks, current_project_latest_stacks, enqueue_job, latest_path, manifest_path,
     prepare_channels, read_latest_indices, validate_request, CalibrationOverride,
@@ -188,6 +189,11 @@ pub fn configure_from_registry(
     super::method::configure(
         settings
             .and_then(|settings| settings.method)
+            .unwrap_or_default(),
+    );
+    psf_stacking::telescopes::configure(
+        settings
+            .and_then(|settings| settings.telescopes)
             .unwrap_or_default(),
     );
     super::gpu::configure(
@@ -778,7 +784,11 @@ async fn refresh_project<S: StackHost>(
     let planned = tokio::task::spawn_blocking(move || {
         let mut all_channels = Vec::new();
         let mut planned_channels = Vec::new();
-        let comet_catalog = state_for_plan.astrometry().minor_body_catalog().ok();
+        let comets = state_for_plan.astrometry().minor_body_catalog().ok();
+        let catalogs = Catalogs {
+            comets: comets.as_deref(),
+            stars: super::fused_channel::stars_installed(state_for_plan.astrometry()),
+        };
         for mosaic in [false, true] {
             let plan = if mosaic {
                 plan_refresh_mode(&ctx_for_plan, project_id, true)?
@@ -798,7 +808,7 @@ async fn refresh_project<S: StackHost>(
                 project_id,
                 &plan.request,
                 Some(&plan.channels),
-                comet_catalog.as_deref(),
+                catalogs,
             )?;
             all_channels.extend(channels);
             planned_channels.extend(plan.channels);
