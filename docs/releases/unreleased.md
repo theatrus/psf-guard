@@ -14,3 +14,6 @@
   - PSF Studio can fuse stacks that show different parts of one stack's
     field. Each must overlap the stack whose pixels the fused stack is on,
     but not the others.
+- When you apply processing to a stack just as PSF Guard starts to repeat the
+  old settings on it, PSF Guard now always stops its own run. Sometimes that
+  run stayed in the line and used the tools for a result nobody would see.

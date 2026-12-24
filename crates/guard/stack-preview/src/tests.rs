@@ -3323,8 +3323,61 @@ async fn start_reapply_again(
         request,
         false,
         &move || still_wanted,
+        &|_| (),
     )
     .await
+}
+
+/// A person's own settings that arrive as the server queues the re-apply
+/// wait until its run is in the line, so they stop the run rather than
+/// leave it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reapply_replaced_as_it_is_queued_leaves_no_run() {
+    let _policy = reapply_policy(true);
+    let cache = tempfile::tempdir().unwrap();
+    let (state, _, _person) = waiting_reapply(cache.path()).await;
+    let _busy = state.jobs.stack_previews.line.reserve_main().await;
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
+    let source = r_source(&state, &"2".repeat(64));
+    let (channel, _) = state
+        .jobs
+        .stack_previews
+        .reapply_for_source(&source.key, &source.revision)
+        .unwrap();
+    let replacing = std::sync::Mutex::new(None);
+    let started = stretch::start_reapply(
+        &state,
+        &ctx,
+        stretch::StackRevision {
+            job_id: &source.job_id,
+            group_index: 0,
+            revision: "rev-2",
+        },
+        mtf_request(0.3),
+        false,
+        &|| true,
+        &|run_id| {
+            let (theirs, source) = (Arc::clone(&state), r_source(&state, &source.job_id));
+            let replaced =
+                std::thread::spawn(move || reapply::replaced_by_person(&theirs, &source, None));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!replaced.is_finished(), "it waits until the run is queued");
+            state
+                .jobs
+                .stack_previews
+                .record_run(&channel, "rev-2", run_id);
+            *replacing.lock().unwrap() = Some(replaced);
+        },
+    )
+    .await;
+    assert!(matches!(started, Ok(stretch::ReapplyStart::Queued(_))));
+    let replaced = replacing.lock().unwrap().take().unwrap();
+    replaced.join().unwrap();
+    eventually("the run leaves the line", || {
+        the_automatic_run(&state).is_none()
+    })
+    .await;
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

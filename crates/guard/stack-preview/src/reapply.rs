@@ -21,7 +21,7 @@ use crate::host::StackHost;
 use psf_stacking::ids::{ProjectId, StackTarget};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::stretch::{self, CarryState, StackViewProcessingRequest, StretchSource};
@@ -58,6 +58,20 @@ pub(super) const TURN_HELD_FOR: Duration = Duration::from_secs(60);
 /// turn until a look starts it.
 #[derive(Default)]
 pub(super) struct Looks(tokio::sync::Mutex<()>);
+
+/// Held while a re-apply's run is recorded and queued, and while something
+/// else drops a re-apply. Whatever drops one then either finds a queued run
+/// to stop, or drops it before a run is queued. Without it, a re-apply
+/// dropped between the two steps would leave its run in the line.
+#[derive(Default)]
+pub(super) struct Starts(Mutex<()>);
+
+impl Starts {
+    pub(super) fn hold(&self) -> MutexGuard<'_, ()> {
+        // It guards no data, so a panic elsewhere leaves nothing to repair.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// A re-apply waiting for its turn, or queued as a run.
 #[derive(Debug, Clone)]
@@ -194,7 +208,11 @@ impl<S: StackHost> StackPreviewManager<S> {
             .map(|(channel, reapply)| (channel.clone(), reapply.clone()))
     }
 
-    fn reapply_for_source(&self, key: &str, revision: &str) -> Option<(String, Reapply)> {
+    pub(super) fn reapply_for_source(
+        &self,
+        key: &str,
+        revision: &str,
+    ) -> Option<(String, Reapply)> {
         self.reapplies
             .lock()
             .unwrap()
@@ -216,12 +234,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             .filter_map(|reapply| Some((reapply.run_id.clone()?, reapply.label.clone())))
             .collect::<Vec<_>>();
         runs.into_iter()
-            .find(|(run_id, _)| {
-                matches!(
-                    self.processing_state(run_id),
-                    Some(StackJobState::Queued | StackJobState::Running)
-                )
-            })
+            .find(|(run_id, _)| self.run_is_live(run_id))
             .map(|(_, label)| label)
     }
 
@@ -244,10 +257,15 @@ impl<S: StackHost> StackPreviewManager<S> {
             .unwrap()
             .iter()
             .filter(|(channel, reapply)| reapply.personal && channel.as_str() != except)
-            .map(|(channel, reapply)| reapply.run_id.clone().unwrap_or_else(|| kept_turn(channel)))
+            .map(|(channel, reapply)| (kept_turn(channel), reapply.run_id.clone()))
             .collect::<Vec<_>>();
+        // A run that has just been queued is at the back of the line until
+        // it gets the turn kept for it.
         ids.into_iter()
-            .filter_map(|id| Some((self.line.position(&id)?, id)))
+            .filter_map(|(turn, run_id)| {
+                let place = |id: String| Some((self.line.position(&id)?, id));
+                place(turn).or_else(|| place(run_id?))
+            })
             .max_by_key(|(position, _)| *position)
             .map(|(_, id)| id)
     }
@@ -269,6 +287,23 @@ impl<S: StackHost> StackPreviewManager<S> {
             self.line
                 .reserve_turn(&kept_turn(&channel), self.turn_held_for, after.as_deref());
         }
+    }
+
+    /// Record that `run_id` is the run of `channel`'s re-apply onto
+    /// `revision`.
+    pub(super) fn record_run(&self, channel: &str, revision: &str, run_id: &str) {
+        if let Some(entry) = self.reapplies.lock().unwrap().get_mut(channel)
+            && entry.revision == revision
+        {
+            entry.run_id = Some(run_id.into());
+        }
+    }
+
+    fn run_is_live(&self, run_id: &str) -> bool {
+        matches!(
+            self.processing_state(run_id),
+            Some(StackJobState::Queued | StackJobState::Running)
+        )
     }
 
     fn forget_reapply(&self, channel: &str) {
@@ -391,6 +426,7 @@ fn drop_stale<S: StackHost>(
     current_revision: &str,
 ) {
     let manager = state.stack_previews();
+    let starts = manager.reapply_starts.hold();
     let stale = manager
         .reapplies
         .lock()
@@ -402,6 +438,7 @@ fn drop_stale<S: StackHost>(
         return;
     };
     manager.forget_reapply(channel);
+    drop(starts);
     if let Some(run_id) = &stale.run_id {
         manager.request_cancel(run_id);
     }
@@ -557,6 +594,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
             reapply.request.clone(),
             reapply.personal,
             &still_wanted,
+            &|run_id| manager.record_run(&channel, &reapply.revision, run_id),
         )
         .await
         {
@@ -576,32 +614,14 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
                 }
             }
             Ok(stretch::ReapplyStart::Queued(run_id)) => {
-                // A run already under way for the same request may have
-                // ended while the tools were probed: then it is done.
-                let alive = matches!(
-                    manager.processing_state(&run_id),
-                    Some(StackJobState::Queued | StackJobState::Running)
-                );
-                if !alive {
-                    manager.forget_reapply(&channel);
-                    settle_ended_run(&ctx, &reapply);
-                    continue;
-                }
                 // A person's takes the turn kept for it.
-                if reapply.personal {
+                if reapply.personal && manager.run_is_live(&run_id) {
                     manager.line.fill_reservation(&kept_turn(&channel), &run_id);
                 }
-                if let Some(entry) = manager.reapplies.lock().unwrap().get_mut(&channel)
-                    && entry.revision == reapply.revision
-                {
-                    entry.run_id = Some(run_id.clone());
-                }
-                // The run may have ended before it was recorded, too late for
-                // its end to find this re-apply: settle it here.
-                let ended = !matches!(
-                    manager.processing_state(&run_id),
-                    Some(StackJobState::Queued | StackJobState::Running)
-                );
+                // A run already under way for the same request may have ended
+                // before it was recorded, too late for its end to find this
+                // re-apply: settle it here.
+                let ended = !manager.run_is_live(&run_id);
                 let unsettled = manager
                     .reapplies
                     .lock()
@@ -742,10 +762,12 @@ pub(super) fn replaced_by_person<S: StackHost>(
     their_run: Option<&str>,
 ) {
     let manager = state.stack_previews();
+    let starts = manager.reapply_starts.hold();
     let Some((channel, reapply)) = manager.reapply_for_source(&source.key, &source.revision) else {
         return;
     };
     manager.forget_reapply(&channel);
+    drop(starts);
     if let Some(run_id) = &reapply.run_id {
         if their_run == Some(run_id.as_str()) {
             manager.adopt(run_id);
@@ -811,6 +833,7 @@ pub(super) fn give_up<S: StackHost>(
 /// their cards stop showing the previous result. A running one finishes.
 pub fn turned_off<S: StackHost>(state: &Arc<S>) {
     let manager = state.stack_previews();
+    let _starts = manager.reapply_starts.hold();
     let all = manager
         .reapplies
         .lock()
