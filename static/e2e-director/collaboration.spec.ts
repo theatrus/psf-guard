@@ -55,7 +55,7 @@ test('rig setup reviews remote work and saved contributions before importing or 
     const collaboration = settings.getByRole('region', { name: 'Collaboration', exact: true });
     await expect(collaboration.getByRole('button', { name: "Pull tonight's work" })).toBeEnabled();
     await collaboration.getByRole('button', { name: "Pull tonight's work" }).click();
-    expect(operations.find(o => o.operation === 'tonight')).toEqual({ operation: 'tonight' });
+    await expect.poll(() => operations.find(o => o.operation === 'tonight')).toEqual({ operation: 'tonight' });
     await collaboration.getByRole('button', { name: 'Review import' }).click();
     await expect(collaboration.getByRole('region', { name: 'Review collaboration import' })).toContainText('12');
     expect(operations.some(o => o.operation === 'apply')).toBe(false);

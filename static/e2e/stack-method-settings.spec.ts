@@ -142,6 +142,8 @@ test('processing memory budget persists, keeps CPU shares, and can restore defau
     await group.screenshot({path:testInfo.outputPath('processing-memory-phone.png')});
     await page.getByRole('button',{name:'Use the default memory budget'}).click();
     await expect(memory).toHaveValue('50');
+    // The slider shows the default before the server has saved it.
+    await expect.poll(async()=> (await (await request.get(endpoint)).json()).data.memory_budget_fraction).toBe(0.5);
     const invalid=await request.put(endpoint,{data:{memory_budget_fraction:1.1}});expect(invalid.status()).toBe(400);
     expect((await (await request.get(endpoint)).json()).data.memory_budget_fraction).toBe(0.5);
   } finally {
