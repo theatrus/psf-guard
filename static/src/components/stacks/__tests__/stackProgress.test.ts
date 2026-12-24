@@ -43,8 +43,6 @@ describe('a channel stacked by telescope', () => {
     phase: 'registering',
     eligible_frames: 20,
     processed_frames: processed,
-    final_pass: null,
-    calibration_progress: null,
     fusion: { telescopes: [telescope('Small', 10), telescope('Large', 10)], stacking, summary: '', notes: [] },
   });
 

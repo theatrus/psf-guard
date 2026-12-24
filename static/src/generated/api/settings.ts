@@ -375,6 +375,29 @@ export type StackGpu = {
   trace: boolean;
 };
 
+/**
+ * How PSF Guard stacks lights from more than one telescope: one
+ * server-wide choice, edited on the Stacking settings page.
+ */
+export type TelescopeStacking = {
+  telescopes: SeveralTelescopes;
+  /**
+   * The part of the sky a fused stack covers.
+   */
+  cover: SkyCover;
+};
+
+/**
+ * What a build does with a filter's lights from more than one telescope or
+ * camera.
+ */
+export type SeveralTelescopes = "fuse" | "together";
+
+/**
+ * Which part of the sky a picture from several telescopes covers.
+ */
+export type SkyCover = "one_frame" | "all_sky";
+
 export type StackGpuSettings = {
   /**
    * What builds starting now use.
@@ -388,6 +411,18 @@ export type StackGpuSettings = {
    * The most frame calls the settings allow on the GPU at once.
    */
   max_concurrency: number;
+};
+
+export type StackTelescopeSettings = {
+  /**
+   * What builds prepared now do.
+   */
+  stacking: TelescopeStacking;
+  /**
+   * The choices, with their labels and help, as PSF Studio shows them
+   * too.
+   */
+  groups: Array<ChoiceGroup>;
 };
 
 export type ScoringDefaultsSettings = {

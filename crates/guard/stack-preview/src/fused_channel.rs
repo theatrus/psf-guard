@@ -145,7 +145,7 @@ impl StackFusion {
     }
 
     /// The telescope that took a light.
-    fn telescope_of(&self, image_id: ImageId) -> Option<&FusedTelescope> {
+    pub fn telescope_of(&self, image_id: ImageId) -> Option<&FusedTelescope> {
         self.telescopes
             .iter()
             .find(|telescope| telescope.image_ids.contains(&image_id))
@@ -378,6 +378,20 @@ pub(super) fn plan_fusion(
     }
 }
 
+/// The place of the frame with the best grade among `frames`, the earliest
+/// of several.
+pub(super) fn best_graded(frames: &[PreparedFrame]) -> Option<usize> {
+    (0..frames.len()).min_by(|left, right| {
+        let (left, right) = (&frames[*left], &frames[*right]);
+        right
+            .quality_score
+            .unwrap_or(0.0)
+            .total_cmp(&left.quality_score.unwrap_or(0.0))
+            .then_with(|| left.acquired_date.cmp(&right.acquired_date))
+            .then_with(|| left.image_id.cmp(&right.image_id))
+    })
+}
+
 /// Adds how a channel is fused to its identity, so that another set of
 /// telescopes, another choice of sky or another way to fuse makes another
 /// stack. A channel that is not fused adds nothing and keeps its identity.
@@ -391,6 +405,13 @@ pub(super) fn hash_fusion(digest: &mut Sha256, fusion: &PreparedFusion) {
         for image_id in &telescope.image_ids {
             digest.update(image_id.to_le_bytes());
         }
+        let overscan = telescope
+            .lights
+            .first()
+            .and_then(|light| psf_stacking::calibration::overscan::geometry_for_path(&light.path));
+        digest.update(psf_stacking::calibration::overscan::cache_key(
+            overscan.as_ref(),
+        ));
     }
 }
 

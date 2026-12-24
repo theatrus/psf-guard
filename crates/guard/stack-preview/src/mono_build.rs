@@ -460,13 +460,20 @@ pub(super) fn run_group<S: StackHost>(
 }
 
 /// `group` with its reference frame first, chosen as the build's method
-/// says, and which way that frame faces.
+/// says, and which way that frame faces. The best-graded frame is the
+/// reference until another is chosen, as in a group just prepared: a
+/// telescope's frames are in the whole group's order.
 fn with_reference<S: StackHost>(
     state: &Arc<S>,
     job: &GroupJob<'_>,
-    group: PreparedGroup,
+    mut group: PreparedGroup,
     peers: &[PreparedFrame],
 ) -> (PreparedGroup, Option<(bool, &'static str)>) {
+    if !group.mosaic
+        && let Some(best) = fused_channel::best_graded(&group.frames)
+    {
+        reference::reorder(&mut group.frames, best, job.order);
+    }
     let index = group.index;
     let mut group = [group];
     if job.method.reference == StackReference::Auto {

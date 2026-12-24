@@ -199,6 +199,31 @@ fn a_telescope_s_only_light_joins_the_telescope_with_the_most() {
 }
 
 #[test]
+fn a_telescope_s_reference_is_its_best_graded_frame() {
+    let frame = |image_id, quality_score| PreparedFrame {
+        image_id,
+        target_id: 1,
+        acquired_date: Some(i64::from(image_id)),
+        quality_score,
+        source_fingerprint: String::new(),
+        path: format!("{image_id}.fits").into(),
+        expected_target: None,
+        exposure_seconds: 300.0,
+        read_fingerprint: None,
+    };
+    // The channel's best frame is another telescope's, so these are in
+    // capture order.
+    let frames = [
+        frame(4, Some(0.5)),
+        frame(5, Some(0.9)),
+        frame(6, Some(0.9)),
+        frame(7, None),
+    ];
+    assert_eq!(best_graded(&frames), Some(1));
+    assert_eq!(best_graded(&[]), None);
+}
+
+#[test]
 fn stacks_that_cannot_be_plate_solved_are_made_again_as_one() {
     let directory = tempfile::tempdir().unwrap();
     let (state, ctx, ids) = server(directory.path(), &[]);

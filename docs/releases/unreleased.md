@@ -30,6 +30,15 @@
   When you next update the stacks of such a mosaic, Studio stacks it this way;
   choose **Stack together** to keep one stack for all of its lights. See
   [Mosaics from several telescopes](../../studio/README.md#mosaics-from-several-telescopes).
+- PSF Guard fuses lights from several telescopes too. When a target's lights
+  in one database are from more than one telescope or camera, each telescope's
+  lights are stacked on their own and the stacks are fused, one for each
+  filter, mosaics included. The card shows what each telescope adds and offers
+  its own stack as a FITS file. PSF Guard stacks such targets again the next
+  time you build or refresh them. This needs the star catalog. To keep one
+  stack for all of the lights, choose **Stack together** under **Settings ›
+  Processing › Stacking › Several telescopes**. See
+  [Lights from several telescopes](../STACKING_PREVIEWS.md#lights-from-several-telescopes).
 - The FITS header of a fused stack lists the name, camera, frames and share of
   each stack it was made from.
 - When you apply processing to a stack just as PSF Guard starts to repeat the

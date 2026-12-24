@@ -140,6 +140,55 @@ databases, so full-frame accumulator buffers cannot multiply unexpectedly.
 Cards are capped at two columns on wide displays so the inspection preview does
 not become excessively wide.
 
+### Lights from several telescopes
+
+When a target's lights in one database come from more than one telescope or
+camera, PSF Guard stacks each telescope's lights on their own and fuses those
+stacks into one for each filter. The telescopes can have different cameras and
+pixel scales. Each stack counts for more the sharper and cleaner it is, and in
+a mosaic also in the panels where it has more frames.
+
+Fusing plate solves each telescope's stack, so it needs the star catalog.
+Install it under **Settings › Storage & backups › Reference catalogs**.
+Without the catalog, or when a stack cannot be plate solved or fused, PSF
+Guard stacks all of the lights together, and the card explains why.
+
+Open **Fused from 2 telescopes' stacks** on the card to see each telescope's
+share, frames, exposure and star width. Click **FITS** beside a telescope to
+download its own stack.
+
+To change how these lights are combined, open **Settings › Processing ›
+Stacking** and go to **Several telescopes**:
+
+- **Lights from several telescopes** is **Fuse** by default. Choose **Stack
+  together** to make one stack from all of the lights. Lights whose frames are
+  another size than the reference frame's are then left out.
+- **Sky in the picture** sets how much sky the fused stacks cover: the frame
+  of the telescope with the finest pixels, or all the sky any telescope
+  shows. All of a target's filters share the same canvas. A mosaic always
+  covers all of its panels.
+
+A change applies to the next build, automatic refreshes included.
+
+How PSF Guard sorts the lights:
+
+- It reads the telescope, camera, focal length and frame size from each
+  light's header. Two names with the same camera and nearly the same focal
+  length count as one telescope.
+- A telescope with only one light of a filter joins the telescope with the
+  most.
+- In a mosaic, one telescope's panels that overlap make one stack. Panels
+  that do not touch, as when they were divided between telescopes, make a
+  stack for each group.
+- With **Separate exposure groups** on, telescopes that used substantially
+  different exposure lengths get separate cards and are not fused. Turn it
+  off to fuse them.
+- A target marked as a comet is stacked together, because its two stacks must
+  line up frame for frame.
+
+A fused stack has no depth chart. Telescopes in different databases are not
+fused.
+
 ### Stacking method
 
 **Settings → Processing → Stacking → Stacking method** sets how every stack preview on the
@@ -3847,6 +3896,7 @@ POST /api/db/{db}/stack-previews/{job}/{group}/stretch
 GET  /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 DELETE /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 GET  /api/db/{db}/stack-previews/{job}/{group}/fits
+GET  /api/db/{db}/stack-previews/{job}/{group}/telescopes/{telescope}/fits
 GET  /api/db/{db}/stack-previews/{job}/{group}/snr
 GET  /api/db/{db}/projects/{project}/stack-previews/osc
 PUT  /api/db/{db}/projects/{project}/stack-previews/osc/modes   (202; the split runs as a job)

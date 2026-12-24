@@ -4,7 +4,7 @@
 
 use psf_stacking::ids::{ImageId, StackTarget};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use psf_guard_stack_preview::StackGroupStatus;
 
@@ -34,6 +34,23 @@ pub(super) struct StackSummary {
     /// the stars trail. Absent on a stack made on the stars.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_the_comet: Option<CometBrief>,
+    /// The telescopes whose stacks this one is fused from. Empty for a
+    /// stack of all the frames.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fused_from: Vec<TelescopeBrief>,
+}
+
+/// One telescope's part in a fused stack.
+#[derive(Debug, Serialize)]
+pub(super) struct TelescopeBrief {
+    pub telescope: String,
+    pub integrated: usize,
+    pub total_exposure_hours: f64,
+    /// How much of the fused stack is this telescope's, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub star_width_arcsec: Option<f64>,
 }
 
 /// How a stack made on a comet followed it.
@@ -124,6 +141,18 @@ pub(super) fn summarize(
             median_nucleus_offset: comet.median_nucleus_offset,
             measured_frames: comet.measured_frames,
         }),
+        fused_from: group
+            .fusion
+            .iter()
+            .flat_map(|fusion| &fusion.telescopes)
+            .map(|telescope| TelescopeBrief {
+                telescope: telescope.label.clone(),
+                integrated: telescope.accepted_frames,
+                total_exposure_hours: telescope.total_exposure_seconds / 3600.0,
+                share: telescope.share,
+                star_width_arcsec: telescope.star_width_arcsec,
+            })
+            .collect(),
     }
 }
 
@@ -170,6 +199,9 @@ pub(super) fn session_masters(signature: &str, lights: usize) -> SessionMasters 
 #[derive(Debug, Serialize)]
 pub(super) struct FrameRow {
     pub image_id: ImageId,
+    /// The telescope whose stack the frame is in, for a fused stack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub telescope: Option<String>,
     pub night: Option<String>,
     pub acquired_unix_seconds: Option<i64>,
     /// The sensor temperature N.I.N.A. recorded, to set against the masters'.
@@ -232,6 +264,11 @@ pub(super) fn frame_rows(
             let at = capture.at;
             FrameRow {
                 image_id,
+                telescope: group
+                    .fusion
+                    .as_ref()
+                    .and_then(|fusion| fusion.telescope_of(image_id))
+                    .map(|telescope| telescope.label.clone()),
                 night: at.map(&night_of),
                 acquired_unix_seconds: at,
                 camera_temp_c: capture.camera_temp_c,
@@ -272,6 +309,9 @@ pub(super) fn night_of(timestamp: i64, boundary: i64) -> String {
 #[derive(Debug, Serialize, PartialEq)]
 pub(super) struct NightDrift {
     pub night: String,
+    /// The telescope the frames were taken with, for a fused stack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub telescope: Option<String>,
     pub frames: usize,
     /// The middle step between consecutive frames, in pixels.
     pub median_step_px: f64,
@@ -291,7 +331,27 @@ const JUMP_PX: f64 = 50.0;
 /// Per night, whether the frames were dithered or walked in one direction.
 /// Frames a fixed sensor pattern walks along stack into streaks that
 /// rejection cannot remove ("walking noise"); dithered frames spread it.
+/// `rows` are in capture order. Each telescope of a fused stack registers
+/// its frames on a reference of its own, so its nights are read apart.
 pub(super) fn drift_by_night(rows: &[FrameRow]) -> Vec<NightDrift> {
+    let telescopes: BTreeSet<Option<&str>> =
+        rows.iter().map(|row| row.telescope.as_deref()).collect();
+    telescopes
+        .into_iter()
+        .flat_map(|telescope| {
+            let own = rows
+                .iter()
+                .filter(|row| row.telescope.as_deref() == telescope);
+            drift_of(telescope, own)
+        })
+        .collect()
+}
+
+/// [`drift_by_night`] of one telescope's frames.
+fn drift_of<'a>(
+    telescope: Option<&str>,
+    rows: impl Iterator<Item = &'a FrameRow>,
+) -> Vec<NightDrift> {
     let mut nights: Vec<(String, Vec<(f64, f64)>)> = Vec::new();
     for row in rows {
         let (Some(night), Some(x), Some(y)) = (&row.night, row.shift_x, row.shift_y) else {
@@ -339,6 +399,7 @@ pub(super) fn drift_by_night(rows: &[FrameRow]) -> Vec<NightDrift> {
             };
             NightDrift {
                 night,
+                telescope: telescope.map(str::to_owned),
                 frames: points.len(),
                 median_step_px,
                 net_drift_px,
@@ -464,6 +525,7 @@ mod tests {
     fn row(night: &str, at: i64, x: f64, y: f64) -> FrameRow {
         FrameRow {
             image_id: ImageId(at as i32),
+            telescope: None,
             night: Some(night.into()),
             acquired_unix_seconds: Some(at),
             camera_temp_c: None,
@@ -533,6 +595,32 @@ mod tests {
             drift[0].verdict
         );
         assert!(drift[1].verdict.starts_with("Dithered"), "{:?}", drift[1]);
+    }
+
+    #[test]
+    fn two_telescopes_frames_of_one_night_are_read_apart() {
+        // Taken in turns, each on a reference of its own 40 px from the
+        // other's. Neither telescope was dithered.
+        let mut rows = Vec::new();
+        for at in 0..12_i64 {
+            for (offset, telescope) in [(0.0, "Long"), (40.0, "Short")] {
+                let mut row = row("2026-07-01", at, offset + at as f64, 0.0);
+                row.telescope = Some(telescope.into());
+                rows.push(row);
+            }
+        }
+        let drift = drift_by_night(&rows);
+        assert_eq!(
+            drift
+                .iter()
+                .map(|night| (night.telescope.as_deref(), night.frames, night.jumps))
+                .collect::<Vec<_>>(),
+            [(Some("Long"), 12, 0), (Some("Short"), 12, 0)]
+        );
+        for night in &drift {
+            assert_eq!(night.median_step_px, 1.0);
+            assert!(night.verdict.starts_with("Not dithered"), "{night:?}");
+        }
     }
 
     #[test]
