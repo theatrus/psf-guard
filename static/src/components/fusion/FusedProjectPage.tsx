@@ -49,6 +49,23 @@ function Stacks({ view }: { view: FusedProjectView }) {
   });
 }
 
+/** The project's PSF Studio pictures stay on the server when it is deleted,
+ *  where no page lists them. */
+function PicturesLeft({ project }: { project: number }) {
+  const pictures = useQuery({
+    queryKey: ['studioDocuments', FUSION_DB, project],
+    queryFn: () => apiClient.getStudioDocuments(FUSION_DB, project),
+  });
+  const count = pictures.data?.length ?? 0;
+  if (count === 0) return null;
+  return (
+    <p>
+      Its {count === 1 ? 'PSF Studio picture stays' : `${count} PSF Studio pictures stay`} on the server, but
+      PSF Guard no longer lists {count === 1 ? 'it' : 'them'}. Export or delete {count === 1 ? 'it' : 'them'} first if you want to.
+    </p>
+  );
+}
+
 /** No rig's newer stack makes a color picture out of date here: a changed
  *  fused stack does, which the server knows. */
 const NONE_OUTDATED: ReadonlySet<string> = new Set();
@@ -195,7 +212,8 @@ function ProjectPage({ id }: { id: string | null }) {
           </>
         )}
       >
-        <p>PSF Guard deletes <strong>{project.name}</strong> and its fused stacks. The rigs&apos; projects, frames and stacks are kept.</p>
+        <p>PSF Guard deletes <strong>{project.name}</strong>, its fused stacks and their color previews. The rigs&apos; projects, frames and stacks are kept.</p>
+        {dialog === 'delete' && <PicturesLeft project={project.number} />}
         {remove.error && <p className="fusion-error" role="alert">{remove.error.message}</p>}
       </Dialog>
     </div>

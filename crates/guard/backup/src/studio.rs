@@ -27,6 +27,7 @@ use super::{FileKind, FileRole, ManifestFile, PlanItem};
 use anyhow::{Context, Result};
 use psf_guard_core::db_registry::DbEntry;
 use psf_guard_studio_pictures::studio_documents::{DocumentRecord, StudioDocuments};
+use psf_stacking::ids::DatabaseId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -96,13 +97,25 @@ fn size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |metadata| metadata.len())
 }
 
-/// What a full backup copies from a catalog's Studio folder, each
-/// picture's record after its revisions and project files. Nothing when
-/// the folder holds no picture.
+/// What a full backup copies from a catalog's Studio folder.
 pub fn plan_items(registry_path: &Path, entry: &DbEntry) -> Vec<PlanItem> {
-    let Some(folder) = folder(registry_path, entry) else {
-        return Vec::new();
-    };
+    folder(registry_path, entry)
+        .map(|folder| folder_items(folder, &entry.id))
+        .unwrap_or_default()
+}
+
+/// What a full backup copies from the Studio folder of the fused projects,
+/// which have no entry in the registry.
+pub fn fused_plan_items(registry_path: &Path) -> Vec<PlanItem> {
+    let id = DatabaseId::from(psf_guard_core::slug::FUSION);
+    psf_guard_studio_pictures::studio_home::default_folder(registry_path, &id)
+        .map(|folder| folder_items(folder, &id))
+        .unwrap_or_default()
+}
+
+/// The files to copy from a Studio folder, each picture's record after its
+/// revisions and project files. Nothing when the folder holds no picture.
+fn folder_items(folder: PathBuf, catalog: &DatabaseId) -> Vec<PlanItem> {
     let store = StudioDocuments::at(folder.clone());
     let mut records = match store.all_records() {
         Ok(records) => records,
@@ -115,14 +128,14 @@ pub fn plan_items(registry_path: &Path, entry: &DbEntry) -> Vec<PlanItem> {
         }
     };
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let archive = archive_folder(entry.id.as_str());
+    let archive = archive_folder(catalog.as_str());
     let item = |role, kind, source: PathBuf, archive_path: String| PlanItem {
         role,
         kind,
         bytes: size(&source),
         source,
         archive_path,
-        catalog_id: Some(entry.id.to_string()),
+        catalog_id: Some(catalog.to_string()),
         redacts: Vec::new(),
     };
     let mut items = Vec::new();

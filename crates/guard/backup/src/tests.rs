@@ -826,9 +826,13 @@ mod studio_data {
     /// revisions, each with a history file, a file a layer shows, a preview
     /// and an export. Veil has one revision and no files.
     fn pictures(setup: &Setup) -> Pictures {
+        pictures_of(setup, "imaging-rig")
+    }
+
+    fn pictures_of(setup: &Setup, catalog: &str) -> Pictures {
         let folder = psf_guard_studio_pictures::studio_home::default_folder(
             &setup.locations.registry,
-            &"imaging-rig".into(),
+            &catalog.into(),
         )
         .unwrap();
         let store = StudioDocuments::at(folder);
@@ -1065,6 +1069,25 @@ mod studio_data {
         );
         // The restored folder takes the next save.
         save(&restored, &pictures.veil, 1, "Veil, second", Vec::new());
+    }
+
+    #[test]
+    fn a_full_backup_holds_the_pictures_of_fused_projects() {
+        let setup = setup();
+        let pictures = pictures_of(&setup, "fusion");
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        let written = back_up(&setup, &plan, "backups");
+        let files = entries(&written.path);
+        for name in [
+            format!("{}/record.json", pictures.iris),
+            format!("{}/revisions/2.json", pictures.iris),
+            format!("files/{}", pictures.history),
+        ] {
+            assert!(
+                files.contains_key(&format!("catalogs/fusion/studio/{name}")),
+                "{name}"
+            );
+        }
     }
 
     #[test]
