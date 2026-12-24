@@ -226,11 +226,15 @@ fn a_color_build_with_its_own_steps_keeps_the_job_id_it_had_before_providers() {
     // output 0.83.0, where a wide mosaic's background drifts less across
     // its panels, theatrus/seiza#607), and for the Seiza 0.73 release
     // (seiza-stacking output 0.85.0, where a frame whose EXPTIME is zero
-    // keeps its exposure, theatrus/seiza#631, and seiza-background 0.5.2);
+    // keeps its exposure, theatrus/seiza#631, and seiza-background 0.5.2),
+    // and for the Seiza 0.73.3 release (seiza-stacking output 0.87.0,
+    // where a mosaic with one poor panel start keeps its lens correction,
+    // theatrus/seiza#636, and stacks that share no common field can be
+    // fused, theatrus/seiza#643);
     // each recomposes every color build.
     assert_eq!(
         id,
-        "ff87630a5af15ed12e2ed0b790e58a7a41733247403c47b236a422cf7fcc8bd4"
+        "c45da9ad34b5d904f3f06a019236f4bf7a61fb77e0c9fd2c9e8619816667333b"
     );
 }
 

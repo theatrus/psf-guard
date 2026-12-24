@@ -85,7 +85,8 @@ describe('plan scheduling limits', () => {
     const row = (label: string) => within(table).getByRole('row', { name: new RegExp(`^${label}`) });
     await waitFor(() => expect(row('Minimum altitude')).toHaveTextContent('25°from every plan25°from every plan'));
     expect(row('Meridian window')).toHaveTextContent('20 minfrom every plan30 minfrom rig');
-    fireEvent.click(screen.getByText('Timing and transit'));
+    // The table and the plan's fields load with separate requests.
+    fireEvent.click(await screen.findByText('Timing and transit'));
     await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Meridian window' })).toHaveAttribute('placeholder', 'Varies by rig'));
     expect(row('Minimum time')).toHaveTextContent('30 minTarget Scheduler default');
     // An empty field says what it inherits.
