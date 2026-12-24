@@ -31,7 +31,7 @@ export function sourceText(source: FusedSourceView): string {
   ].filter(Boolean).join(' · ');
 }
 
-/** "RedCat · Ha": the rig, its telescope when it has several, its panel. */
+/** "Rig · Refractor · Panel 2": the rig, its telescope when it has several, its panel. */
 export function sourceName(source: FusedSourceView): string {
   return [
     source.telescope && source.telescope !== source.catalog_name

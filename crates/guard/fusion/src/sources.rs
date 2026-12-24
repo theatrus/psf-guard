@@ -177,6 +177,17 @@ impl Rigs {
         }
         rigs
     }
+
+    /// Why nothing can be fused while a rig is missing: without its stacks a
+    /// finished fused stack would lose what it has from them.
+    pub fn halt(&self) -> Option<String> {
+        let (member, _) = self.missing.first()?;
+        Some(format!(
+            "The fused stacks are kept until {} is back, or until you take it out of this \
+             project.",
+            member.catalog_name
+        ))
+    }
 }
 
 /// A finished stack that a fused stack is made from.

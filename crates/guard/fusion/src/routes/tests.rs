@@ -51,7 +51,24 @@ async fn a_project_of_the_same_sky_is_suggested_and_its_targets_are_matched() {
 
     // A copy of the project is suggested wherever its targets point.
     sql(&state, "short", "UPDATE project SET guid = 'LONG-project'");
-    assert!(suggested(&state).await[0].same_project);
+    let copy = &suggested(&state).await[0];
+    assert!(copy.same_project && copy.shared_frames == 0);
+
+    // One that holds the same frames would count them twice.
+    sql(
+        &state,
+        "short",
+        "UPDATE acquiredimage SET guid = 'LONG-frame'",
+    );
+    assert_eq!(suggested(&state).await[0].shared_frames, 1);
+    let request = MatchProjectsRequest {
+        projects: vec![choice("long"), choice("short")],
+    };
+    let refused = match_projects(State(Arc::clone(&state)), Json(request))
+        .await
+        .err()
+        .unwrap();
+    assert!(refused.message().contains("both have 1 of the same frames"));
 }
 
 /// What matching the two rigs gives, with the names the catalogs have.
@@ -202,17 +219,36 @@ async fn the_page_follows_a_project_from_its_first_stack_to_its_last_rig() {
     assert!(listed().await[0].out_of_date);
 
     // A missing rig is explained, and the stack is kept.
-    state
+    let short = state
         .databases
         .write()
         .unwrap()
-        .remove(&DatabaseId::from("short"));
+        .remove(&DatabaseId::from("short"))
+        .unwrap();
+    fuse_now(&state, project.id, true);
     let kept = shown().await;
     assert_eq!(kept.channels[0].state, FusedChannelState::Kept);
+    assert_eq!(
+        kept.error.as_deref(),
+        Some(
+            "The fused stacks are kept until short is back, or until you take it out of \
+             this project."
+        )
+    );
     assert!(kept.members[1].problem.as_ref().unwrap().contains("short"));
     let sources = &kept.channels[0].stack.as_ref().unwrap().sources;
     assert_eq!(sources[1].catalog_name, "short rig");
     assert_eq!(sources[1].project_id, None);
+
+    // Nothing says that it is missing once it is back.
+    state
+        .databases
+        .write()
+        .unwrap()
+        .insert(DatabaseId::from("short"), short);
+    let back = shown().await;
+    assert_eq!(back.channels[0].state, FusedChannelState::OutOfDate);
+    assert_eq!(back.error, None);
 
     let files = state.fusion().folder(project.id);
     assert!(files.is_dir());

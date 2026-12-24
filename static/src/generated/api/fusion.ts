@@ -132,6 +132,11 @@ export type FusionCandidate = {
    */
   apart_degrees?: number;
   frames: number;
+  /**
+   * How many of them the project asked about has too. Copies of frames
+   * add nothing, so a project with any cannot be fused with it.
+   */
+  shared_frames: number;
 };
 
 /**
@@ -334,7 +339,8 @@ export type FusedProjectView = {
   channels: Array<FusedChannelView>;
   job?: FusionJob;
   /**
-   * Why the last run stopped before it fused anything.
+   * Why nothing is fused now: a rig is missing, or the last run stopped
+   * before it fused anything.
    */
   error?: string;
 };

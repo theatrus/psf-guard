@@ -409,6 +409,8 @@ project joined or left. A fused project's id does not change.
 - **Which targets belong together:** the same Director panel or the same
   target GUID. Otherwise PSF Guard matches the targets that point nearest to
   each other, within 1°, and a person confirms the match once.
+- **Copies:** two catalogs can hold the same frames after a sync. Projects
+  that share a frame GUID are not fused, since those frames would count twice.
 - **Which stacks can be fused:** stacks of one filter that are plate solved
   from their pixels. A mono stack and a one-shot color stack are not fused.
   Comet stacks are not fused.

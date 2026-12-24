@@ -1,7 +1,7 @@
 //! The fused projects' routes, under `/api/fusion`.
 
 use crate::host::{existing, store, FusionHost};
-use crate::matching::{candidates, propose, Candidate};
+use crate::matching::{candidates, propose, refuse_copies, Candidate};
 use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, Member};
 use crate::sources::{find, project_guid};
 use crate::store::FusionError;
@@ -132,6 +132,7 @@ async fn match_projects<H: FusionHost>(
                     .map_err(|missing| AppError::BadRequest(missing.sentence(&member)))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        refuse_copies(&rigs)?;
         Ok(FusionProposal {
             draft: propose(&rigs),
             members: rigs.iter().map(FusedMemberView::of).collect(),

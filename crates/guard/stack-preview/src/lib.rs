@@ -2285,9 +2285,8 @@ pub async fn download_telescope_stack_fits(
     stack_fits_response(&path, &filename).await
 }
 
-/// A stack's FITS file as a download that a browser may keep: a rebuilt
-/// stack has another address.
-/// Sends a stack's FITS file as a download called `filename`.
+/// Sends a stack's FITS file as a download called `filename`, which a
+/// browser may keep: a rebuilt stack has another address.
 pub async fn stack_fits_response(path: &FsPath, filename: &str) -> Result<Response, AppError> {
     let file = tokio::fs::File::open(path)
         .await

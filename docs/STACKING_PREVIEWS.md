@@ -202,7 +202,8 @@ star catalog under **Settings › Storage & backups › Reference catalogs**.
 1. Open one rig's project and go to **Stacks**.
 2. Click **Fuse with other rigs**. The button is there when another project
    has the same Target Scheduler project or a target within 1° of this
-   project's.
+   project's. A project that is already fused has a link to its fused project
+   there instead; to add another rig, open it and click **Edit › Change rigs**.
 3. Choose the projects to fuse with it, then click **Match targets**.
 4. Check that each row has the targets that show the same sky, and change any
    that do not match. When the targets are the panels of one mosaic, select
@@ -253,6 +254,8 @@ is back, or until you click **Edit › Change rigs** and take the rig out.
 - Stacks that follow a comet and stacks made by WBPP are not used.
 - When a filter has a stack from only one rig, that stack is placed on the
   fused project's pixels, so all of the filters line up.
+- A project that holds copies of the same frames, as after a sync between two
+  databases, cannot be fused with the original: its frames would count twice.
 - Each project needs a Target Scheduler GUID. If one has none, open its
   database in Settings and click **Fill in GUIDs**.
 

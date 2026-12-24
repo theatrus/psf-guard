@@ -53,7 +53,8 @@ pub struct FusedProjectView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub job: Option<FusionJob>,
-    /// Why the last run stopped before it fused anything.
+    /// Why nothing is fused now: a rig is missing, or the last run stopped
+    /// before it fused anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
@@ -426,7 +427,7 @@ pub(crate) fn page<H: FusionHost>(
             .collect(),
         channels: views,
         job: job_of(state, id),
-        error: status.stopped.get(&id).cloned(),
+        error: rigs.halt().or_else(|| status.stopped.get(&id).cloned()),
         project,
     })
 }

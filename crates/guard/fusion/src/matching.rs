@@ -10,7 +10,7 @@ use psf_stacking::fuse::Cover;
 use psf_stacking::ids::{DatabaseId, ProjectId};
 use psf_stacking::ts_schema::has_column;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// How far apart two rigs may point, in degrees, for their targets to be
 /// suggested as one.
@@ -37,6 +37,9 @@ pub struct Candidate {
     #[ts(optional)]
     pub apart_degrees: Option<f64>,
     pub frames: u32,
+    /// How many of them the project asked about has too. Copies of frames
+    /// add nothing, so a project with any cannot be fused with it.
+    pub shared_frames: usize,
 }
 
 /// A project and its targets, as [`listed`] reads them.
@@ -67,6 +70,9 @@ pub(crate) fn candidates<S: StackCatalogs>(
         (Some(left), Some(right)) => left.eq_ignore_ascii_case(right),
         _ => false,
     };
+    let own_frames = of
+        .catalog()
+        .read_blocking(|conn| frame_guids(conn, project))?;
     let mut found = Vec::new();
     for other in state.all_databases() {
         let id = &other.catalog().id;
@@ -104,6 +110,11 @@ pub(crate) fn candidates<S: StackCatalogs>(
             {
                 continue;
             }
+            let shared_frames = other
+                .catalog()
+                .read_blocking(|conn| frame_guids(conn, project_id))?
+                .intersection(&own_frames)
+                .count();
             found.push(Candidate {
                 catalog: id.clone(),
                 catalog_name: other.catalog().name.clone(),
@@ -113,6 +124,7 @@ pub(crate) fn candidates<S: StackCatalogs>(
                 same_project,
                 apart_degrees,
                 frames: listed.frames,
+                shared_frames,
             });
         }
     }
@@ -180,6 +192,47 @@ fn listed(conn: &rusqlite::Connection) -> Result<BTreeMap<ProjectId, Listed>, Ap
         project.frames += frames;
     }
     Ok(projects)
+}
+
+/// The GUIDs of a project's frames. A sync copies a frame with its GUID.
+pub(crate) fn frame_guids(
+    conn: &rusqlite::Connection,
+    project: ProjectId,
+) -> Result<HashSet<String>, AppError> {
+    if !has_column(conn, "acquiredimage", "guid") {
+        return Ok(HashSet::new());
+    }
+    conn.prepare(
+        "SELECT lower(guid) FROM acquiredimage
+         WHERE trim(IFNULL(guid, '')) <> ''
+           AND targetId IN (SELECT Id FROM target WHERE projectid = ?1)",
+    )
+    .and_then(|mut statement| statement.query_map([project], |row| row.get(0))?.collect())
+    .map_err(AppError::db)
+}
+
+/// Refuses projects that hold copies of the same frames, which would count
+/// twice in a fused stack.
+pub(crate) fn refuse_copies(rigs: &[Rig]) -> Result<(), AppError> {
+    let mut seen: Vec<(&Rig, HashSet<String>)> = Vec::new();
+    for rig in rigs {
+        let frames = rig
+            .catalog
+            .catalog()
+            .read_blocking(|conn| frame_guids(conn, rig.project))?;
+        for (other, theirs) in &seen {
+            let shared = frames.intersection(theirs).count();
+            if shared > 0 {
+                return Err(AppError::BadRequest(format!(
+                    "{} and {} both have {shared} of the same frames, which would count twice. \
+                     Choose only one of them.",
+                    other.member.catalog_name, rig.member.catalog_name
+                )));
+            }
+        }
+        seen.push((rig, frames));
+    }
+    Ok(())
 }
 
 /// The angle between two positions, in degrees.

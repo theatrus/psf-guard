@@ -357,24 +357,26 @@ impl<H: FusionHost> Work<'_, H> {
         self.stop.requested() || self.state.shutdown().is_stopping()
     }
 
-    /// The channels to fuse now. An error when a rig is missing: without
-    /// its stacks a finished fused stack would lose what it has from them.
-    fn channels(&self) -> Result<Vec<Channel>, String> {
+    /// The channels to fuse now. `None` when a rig is missing, which the
+    /// project's page explains for as long as it is.
+    fn channels(&self) -> Result<Option<Vec<Channel>>, String> {
         let rigs = Rigs::of(&**self.state, self.project);
-        if let Some((member, missing)) = rigs.missing.first() {
-            return Err(format!(
-                "{}. The fused stacks stay as they are until it is back, or until you take it \
-                 out of this project.",
-                missing.sentence(member)
-            ));
+        if let Some(why) = rigs.halt() {
+            tracing::info!(project = %self.project.id, "Not fused: {why}");
+            return Ok(None);
         }
-        channels(self.project, &rigs.found).map_err(|error| error.message())
+        channels(self.project, &rigs.found)
+            .map(Some)
+            .map_err(|error| error.message())
     }
 
+    /// Whether there is nothing to fuse.
     fn is_current(&self) -> Result<bool, String> {
         let kept = self.stacks()?;
-        Ok(self
-            .channels()?
+        let Some(channels) = self.channels()? else {
+            return Ok(true);
+        };
+        Ok(channels
             .iter()
             .all(|channel| !self.is_stale(channel, &kept, None)))
     }
@@ -438,7 +440,9 @@ impl<H: FusionHost> Work<'_, H> {
     }
 
     fn fuse(&self) -> Result<(), String> {
-        let mut channels = self.channels()?;
+        let Some(mut channels) = self.channels()? else {
+            return Ok(());
+        };
         if channels.is_empty() {
             return Err(
                 "None of the rigs has a finished stack of these targets yet. Build stacks on \

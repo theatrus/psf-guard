@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import type { FusedProjectView, ProjectChoice } from '../../api/types';
 import Dialog from '../shared/Dialog';
-import { choiceKey, FUSION_KEY, fusedProjectHref, refreshFusion } from './fusionKeys';
+import { canFuse, choiceKey, FUSION_KEY, fusedProjectHref, refreshFusion } from './fusionKeys';
 import { draftOf, formOf, formProblem, withRigs, type FusionForm } from './fusionDraft';
 import FusionRigChoice from './FusionRigChoice';
 import FusedProjectForm from './FusedProjectForm';
@@ -45,7 +45,7 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
   });
   // Until the person changes it: the same project on other rigs, or the
   // only project there is.
-  const usable = (candidates.data ?? []).filter((candidate) => candidate.project);
+  const usable = (candidates.data ?? []).filter(canFuse);
   const picked = chosen ?? new Set(
     usable.filter((candidate) => candidate.same_project || usable.length === 1).map(choiceKey));
   const pickedProjects = (candidates.data ?? []).filter((candidate) => picked.has(choiceKey(candidate)));

@@ -270,11 +270,8 @@ fn a_missing_rig_leaves_the_finished_stacks() {
         .remove(&DatabaseId::from("short"));
     stacked(&state, "long", "c", &["Ha"]);
     let status = fuse(&state, project.id, true);
-    let why = &status.stopped[&project.id];
-    assert!(
-        why.contains("short") && why.contains("take it out"),
-        "{why}"
-    );
+    // The page explains it from the rigs, so no failure is kept.
+    assert!(status.stopped.is_empty() && status.failed.is_empty());
     assert_eq!(store.stacks(project.id).unwrap(), before);
 }
 

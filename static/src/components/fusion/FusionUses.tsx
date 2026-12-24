@@ -49,7 +49,8 @@ export function ProjectFusion({ dbId, projectId, name }: { dbId: string; project
       </ul>
     );
   }
-  if (!canWrite || !candidates?.length) return null;
+  // A synced copy of this project alone gives nothing to fuse.
+  if (!canWrite || !candidates?.some((candidate) => candidate.shared_frames === 0)) return null;
   return (
     <>
       <button type="button" className="header-button" onClick={() => setOpen(true)}>Fuse with other rigs</button>

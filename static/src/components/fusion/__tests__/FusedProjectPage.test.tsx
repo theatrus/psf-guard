@@ -103,7 +103,7 @@ describe('a fused project', () => {
     server.use(
       http.get('/api/fusion/candidates', () => ok([{
         catalog: 'third', catalog_name: 'Third rig', project_id: 3, project: 'p-3', project_name: 'North field',
-        same_project: true, frames: 5,
+        same_project: true, frames: 5, shared_frames: 0,
       }])),
       http.post('/api/fusion/match', () => ok({
         draft: { ...proposal.draft, members: [wide.member, third.member], targets: [
@@ -148,7 +148,7 @@ describe('a fused project', () => {
 describe('fusing a project from its Stacks page', () => {
   const candidate: FusionCandidate = {
     catalog: 'long', catalog_name: 'Long rig', project_id: 7, project: 'p-2', project_name: 'North field',
-    same_project: true, apart_degrees: 0, frames: 40,
+    same_project: true, apart_degrees: 0, frames: 40, shared_frames: 0,
   };
   const page = <ProjectFusion dbId="wide" projectId={1} name="North field" />;
 
@@ -159,6 +159,7 @@ describe('fusing a project from its Stacks page', () => {
     server.use(
       http.get('/api/fusion/candidates', () => ok([
         candidate,
+        { ...candidate, catalog: 'copy', catalog_name: 'Copy', project_id: 4, shared_frames: 40 },
         { ...candidate, catalog: 'near', catalog_name: 'Near rig', project_id: 9, same_project: false, apart_degrees: 0.25 },
         { ...candidate, catalog: 'old', catalog_name: 'Old rig', project_id: 5, project: undefined },
       ])),
@@ -177,6 +178,7 @@ describe('fusing a project from its Stacks page', () => {
     expect(screen.getByRole('checkbox', { name: /Long rig/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Near rig.*15′ away/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Old rig.*no GUID/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Copy.*40 of the same frames/ })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Match targets' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Create and fuse' }));
     expect(await screen.findByText('/fused?id=fused-1')).toBeInTheDocument();

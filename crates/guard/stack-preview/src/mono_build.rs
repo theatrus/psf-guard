@@ -574,6 +574,7 @@ pub(super) fn stack_telescopes<S: StackHost>(
         // The stack is read again to be fused: its pixels and the workers
         // are free until then.
         drop(stacked);
+        let mut exposure_seconds = None;
         update(&mut |status| {
             if let Some(note) = &status.resume_note {
                 add_note(&mut notes, &format!("{}: {note}", telescope.label));
@@ -591,6 +592,7 @@ pub(super) fn stack_telescopes<S: StackHost>(
                 telescope.accepted_frames = accepted;
                 telescope.rejected_frames = rejected;
                 telescope.total_exposure_seconds = exposure;
+                exposure_seconds = Some(exposure);
                 telescope.reference_image_id = reference;
                 telescope.sky_orientation = orientation;
                 telescope.calibration = Some(calibration);
@@ -610,7 +612,10 @@ pub(super) fn stack_telescopes<S: StackHost>(
             psf_stacking::telescopes::pointing_hint(&lights, &path)
         };
         parts.push(StackPart {
-            lights: Default::default(),
+            lights: psf_stacking::fuse::PartLights {
+                telescope: lights.iter().find_map(|light| light.telescope.clone()),
+                exposure_seconds,
+            },
             label: telescope.label.clone(),
             path,
             hint,
