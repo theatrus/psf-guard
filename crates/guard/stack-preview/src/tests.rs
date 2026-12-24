@@ -1354,6 +1354,7 @@ async fn a_stack_s_maps_are_served_and_a_stack_without_them_has_none() {
         accepted_frames: 12,
         coverage: vec![12.0, 9.5],
         rejected: Some(vec![0.0, 0.25]),
+        weight: Some(vec![11.5, 9.0]),
     };
     write_stack_maps(&stack_maps_path(&ctx.stack_root, &job_id, 0), Some(&maps)).unwrap();
     assert_eq!(maps_of(0).await.unwrap().0.data.unwrap().maps, Some(maps));

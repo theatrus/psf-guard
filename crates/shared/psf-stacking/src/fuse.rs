@@ -8,6 +8,11 @@
 //! its point-source signal to noise, so a sharp stack counts for more and
 //! a noisy one for less.
 //!
+//! A mosaic is deeper in the panels with more frames. The maps PSF Guard
+//! keeps beside a stack ([`StackMaps`]) record how deep it is from place to
+//! place, and the stack counts for more where it is deeper. A stack without
+//! maps, as from another program, counts the same everywhere.
+//!
 //! Fusion places each stack on the sky to a fraction of a pixel, so each
 //! stack is plate solved with its optics' distortion first, which needs the
 //! star catalog. Every filter of a picture is placed on one canvas
@@ -16,6 +21,9 @@
 //! result has the levels and headers of one of its stacks.
 
 use crate::concurrency::{self, ComputePool, Priority, Stop, WorkerPolicy};
+use crate::stacking::maps::{
+    read_stack_maps, stack_maps_path_beside, write_stack_maps, StackMaps, STACK_MAPS_VERSION,
+};
 use psf_studio_core::calibration::{solve_stack_with_distortion, PointingHint, StackSolution};
 use seiza_stacking::{
     FusionError, FusionInput, FusionOptions, FusionPrepareOptions, FusionWarningKind,
@@ -28,7 +36,7 @@ pub use canvas::{Canvas, Cover, SharedCanvas};
 
 /// Bumped when a fused stack would come out different from the same
 /// stacks, so every stack is fused again.
-const REVISION: u32 = 2;
+const REVISION: u32 = 3;
 
 /// What a fused stack was made with: Seiza's stacking output and this
 /// module's revision. A stack fused with another value is fused again.
@@ -70,7 +78,9 @@ pub struct FuseOptions<'a> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FusedPart {
     pub label: String,
-    /// Its share of the mean where every part has data, 0 to 1.
+    /// Its share of the whole stack, 0 to 1: how much it counts for at each
+    /// place, averaged over the stack. It counts how much of the sky the
+    /// part covers and how deep it is there.
     pub share: f64,
     /// How wide its stars are, in arcseconds. `None` for a stack that was
     /// placed on the canvas without a fusion, which measures them.
@@ -124,13 +134,16 @@ impl Fused {
     }
 }
 
-/// Memory fusion holds for each pixel of each part and channel, and for
-/// each pixel of the result, as [`seiza_stacking::fuse`] documents it.
+/// Memory fusion holds for each pixel of each part and channel, for each
+/// pixel of a part with a map of its depth, and for each pixel of the
+/// result, as [`seiza_stacking::fuse`] documents it.
 const BYTES_PER_PART_SAMPLE: u64 = 16;
+const BYTES_PER_PART_DEPTH: u64 = 8;
 const BYTES_PER_PIXEL: u64 = 40;
 
 fn bytes_per_pixel(parts: usize, channels: usize) -> u64 {
-    BYTES_PER_PART_SAMPLE * parts as u64 * channels as u64 + BYTES_PER_PIXEL
+    (BYTES_PER_PART_SAMPLE * channels as u64 + BYTES_PER_PART_DEPTH) * parts as u64
+        + BYTES_PER_PIXEL
 }
 
 /// The most pixels a canvas may have for `parts` stacks of `channels`
@@ -215,11 +228,11 @@ pub fn fuse_stacks(
             &laid_out
         }
     };
-    // The telescope whose frame the picture has gives its levels, so they
-    // stay as they were when another telescope's stack is added.
+    // The telescope whose frame or scale the picture has gives its levels,
+    // so they stay as they were when another telescope's stack is added.
     let grid = parts
         .iter()
-        .position(|part| shared.cover == Cover::OneFrame && part.label == shared.telescope)
+        .position(|part| part.label == shared.telescope)
         .unwrap_or_else(|| {
             canvas::finest(
                 &solutions
@@ -255,6 +268,7 @@ pub fn fuse_stacks(
     let mut headers = Vec::new();
     let mut frames = FrameCounts::default();
     let mut sources = Vec::with_capacity(parts.len());
+    let mut maps = Vec::with_capacity(parts.len());
     for (index, (part, solved)) in parts.iter().zip(&solutions).enumerate() {
         if stop.requested() {
             return Ok(None);
@@ -283,7 +297,13 @@ pub fn fuse_stacks(
         if index == grid {
             headers = frame.headers;
         }
-        let prepare = FusionPrepareOptions::default();
+        let part_maps = maps_of(&part.path, (frame.image.width, frame.image.height));
+        let depth = part_maps.as_ref().and_then(StackMaps::depth);
+        maps.push(part_maps);
+        let prepare = FusionPrepareOptions {
+            depth: depth.as_ref(),
+            ..FusionPrepareOptions::default()
+        };
         if parts.len() == 1 {
             let image = pool
                 .install(|| {
@@ -343,7 +363,7 @@ pub fn fuse_stacks(
             (image, 0, vec![part])
         }
         None => {
-            progress(format!("fusing the stacks of {} telescopes", parts.len()));
+            progress(format!("fusing {} stacks", parts.len()));
             let fusion = pool
                 .install(|| {
                     seiza_stacking::fuse(
@@ -391,6 +411,10 @@ pub fn fuse_stacks(
     let temporary = output.with_extension("fusing.fits");
     seiza_stacking::write_processed_image_fits_f32(&temporary, &image, &headers, &cards)
         .map_err(|error| format!("Writing the fused stack: {error}"))?;
+    // The maps go first, so the stack is never beside those of an earlier
+    // one.
+    let maps = maps_on(&shared.canvas, &solutions, &maps);
+    write_stack_maps(&stack_maps_path_beside(output), maps.as_ref())?;
     std::fs::rename(&temporary, output)
         .map_err(|error| format!("Writing {}: {error}", output.display()))?;
     Ok(Some(Fused {
@@ -402,6 +426,84 @@ pub fn fuse_stacks(
     }))
 }
 
+/// The maps kept beside the stack at `path`, when it has them and they are
+/// of its `size`, the stack's width and height. A stack is fused without
+/// maps that cannot be read, as one that never had them is.
+fn maps_of(path: &Path, size: (usize, usize)) -> Option<StackMaps> {
+    read_stack_maps(&stack_maps_path_beside(path))
+        .inspect_err(|error| tracing::warn!("Fusing without a stack's maps: {error}"))
+        .ok()
+        .flatten()
+        .filter(|maps| (maps.stack_width, maps.stack_height) == size)
+}
+
+/// The maps of a stack made on `canvas` from stacks with these `solutions`
+/// and `maps`: at each place, the frames of all of them that reached it.
+/// `None` unless every stack has maps. The rejections are left out unless
+/// every stack counted them. The frames' weights are, always: each stack
+/// has them relative to a frame of its own.
+fn maps_on(
+    canvas: &Canvas,
+    solutions: &[&StackSolution],
+    maps: &[Option<StackMaps>],
+) -> Option<StackMaps> {
+    const CELLS: usize = 128;
+    let maps: Vec<&StackMaps> = maps.iter().map(Option::as_ref).collect::<Option<_>>()?;
+    let channels = maps.first()?.channels;
+    if maps.iter().any(|maps| maps.channels != channels) {
+        return None;
+    }
+    let (canvas_width, canvas_height) = (canvas.width as usize, canvas.height as usize);
+    let (width, height) = (canvas_width.min(CELLS), canvas_height.min(CELLS));
+    let mut coverage = vec![0.0_f32; width * height * channels];
+    let mut rejected = maps
+        .iter()
+        .all(|maps| maps.rejected.is_some())
+        .then(|| coverage.clone());
+    let wcs = canvas.wcs();
+    for row in 0..height {
+        for column in 0..width {
+            // The canvas's pixel at the cell's centre. Pixels count from 0
+            // with centres on whole numbers.
+            let x = (column as f64 + 0.5) * canvas_width as f64 / width as f64 - 0.5;
+            let y = (row as f64 + 0.5) * canvas_height as f64 / height as f64 - 0.5;
+            let (ra, dec) = wcs.pixel_to_world(x, y);
+            let to = (row * width + column) * channels;
+            for (maps, solved) in maps.iter().zip(solutions) {
+                let Some((x, y)) = solved.wcs.world_to_pixel(ra, dec) else {
+                    continue;
+                };
+                let across = (x + 0.5) / f64::from(solved.width);
+                let down = (y + 0.5) / f64::from(solved.height);
+                if !(0.0..1.0).contains(&across) || !(0.0..1.0).contains(&down) {
+                    continue;
+                }
+                let from = ((down * maps.height as f64) as usize * maps.width
+                    + (across * maps.width as f64) as usize)
+                    * channels;
+                for channel in 0..channels {
+                    coverage[to + channel] += maps.coverage[from + channel];
+                    if let (Some(sums), Some(part)) = (&mut rejected, &maps.rejected) {
+                        sums[to + channel] += part[from + channel];
+                    }
+                }
+            }
+        }
+    }
+    Some(StackMaps {
+        version: STACK_MAPS_VERSION,
+        stack_width: canvas_width,
+        stack_height: canvas_height,
+        width,
+        height,
+        channels,
+        accepted_frames: maps.iter().map(|maps| maps.accepted_frames).sum(),
+        coverage,
+        rejected,
+        weight: None,
+    })
+}
+
 /// What each of `parts` gave a fusion on a canvas with pixels of `scale`
 /// arcseconds.
 fn shares(
@@ -410,17 +512,12 @@ fn shares(
     scale: f64,
 ) -> Vec<FusedPart> {
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
-    let total: f64 = report.inputs.iter().map(|input| mean(&input.weight)).sum();
     parts
         .iter()
         .zip(&report.inputs)
         .map(|(part, input)| FusedPart {
             label: part.label.clone(),
-            share: if total > 0.0 {
-                mean(&input.weight) / total
-            } else {
-                0.0
-            },
+            share: mean(&input.share),
             star_width_arcsec: Some(mean(&input.fwhm) * scale),
             scale_arcsec: part
                 .solution
@@ -784,8 +881,7 @@ mod tests {
         );
         assert!((fused.parts[1].scale_arcsec - 1.6).abs() < 1e-6);
         assert!(
-            said.iter()
-                .any(|doing| doing == "fusing the stacks of 2 telescopes"),
+            said.iter().any(|doing| doing == "fusing 2 stacks"),
             "{said:?}"
         );
 
@@ -843,6 +939,81 @@ mod tests {
             Ok(None)
         );
         assert!(!again.exists());
+    }
+
+    /// A stack with maps of its frames counts for more where it has more of
+    /// them, and the fused stack has the maps of both.
+    #[test]
+    fn a_stack_counts_for_more_where_its_maps_have_more_frames() {
+        let folder = tempfile::tempdir().unwrap();
+        let part = |label: &str, seed| {
+            let path = folder.path().join(format!("{label}.fits"));
+            let solution = stack_of(&path, 0.0, 320, 1.0, 3.0, 3.0, seed);
+            StackPart {
+                path,
+                label: label.to_string(),
+                hint: PointingHint::default(),
+                solution: Some(solution),
+            }
+        };
+        let parts = [part("Reflector", 41), part("Refractor", 42)];
+        let maps = |coverage: [f32; 2]| StackMaps {
+            version: STACK_MAPS_VERSION,
+            stack_width: 320,
+            stack_height: 320,
+            width: 2,
+            height: 1,
+            channels: 1,
+            accepted_frames: 20,
+            coverage: coverage.to_vec(),
+            rejected: None,
+            weight: None,
+        };
+        let output = folder.path().join("fused.fits");
+        let fuse = || {
+            let options = FuseOptions::default();
+            let fused = fuse_stacks(&parts, &output, &options, &Stop::new(), &mut |_| {})
+                .unwrap()
+                .unwrap();
+            let maps = read_stack_maps(&stack_maps_path_beside(&output)).unwrap();
+            (fused, maps)
+        };
+        let keep = |part: &StackPart, coverage| {
+            let path = stack_maps_path_beside(&part.path);
+            write_stack_maps(&path, Some(&maps(coverage))).unwrap();
+        };
+
+        // One stack without maps: the fused stack has none.
+        keep(&parts[0], [10.0, 10.0]);
+        let (even, none) = fuse();
+        assert!(none.is_none());
+
+        // The second is nine times as deep on the right, where its share
+        // is higher; the noise measured is that at its median depth.
+        keep(&parts[1], [2.0, 18.0]);
+        let (uneven, fused_maps) = fuse();
+        assert!((even.parts[1].share - uneven.parts[1].share).abs() > 0.005);
+        let fused_maps = fused_maps.unwrap();
+        assert_eq!(
+            (fused_maps.stack_width, fused_maps.width, fused_maps.height),
+            (320, 128, 128)
+        );
+        assert_eq!(fused_maps.accepted_frames, 40);
+        assert_eq!(
+            (fused_maps.coverage[0], fused_maps.coverage[127]),
+            (12.0, 28.0)
+        );
+        assert!(fused_maps.rejected.is_none() && fused_maps.weight.is_none());
+
+        // Maps of a stack of another size are not this stack's.
+        let other = StackMaps {
+            stack_width: 640,
+            ..maps([2.0, 18.0])
+        };
+        write_stack_maps(&stack_maps_path_beside(&parts[1].path), Some(&other)).unwrap();
+        let (again, none) = fuse();
+        assert!(none.is_none());
+        assert_eq!(again.parts[1].share, even.parts[1].share);
     }
 
     #[test]

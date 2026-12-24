@@ -3,25 +3,31 @@
 //!
 //! ```text
 //! cargo run --release -p psf-stacking --example stack_folders -- \
-//!     WORKSPACE [--target NAME] [--calibration auto|on|off] FOLDER...
+//!     WORKSPACE [--target NAME] [--panel NAME]... [--together] \
+//!     [--calibration auto|on|off] FOLDER...
 //! ```
+//!
+//! `--panel`, given for each panel, stacks a mosaic. `--together` stacks the
+//! lights of all telescopes as one stack, in place of fusing.
 //!
 //! `WORKSPACE` is the folder the index, the masters, the stacks and their
 //! checkpoints are kept in. Running it again adds new frames to the stacks.
 
 use psf_stacking::concurrency::Stop;
-use psf_stacking::workspace::{display_target, scan, Request, RunOptions, Workspace};
+use psf_stacking::workspace::{display_target, scan, Request, RunOptions, Telescopes, Workspace};
 use std::path::PathBuf;
 
 fn main() -> Result<(), String> {
     let mut arguments = std::env::args().skip(1);
     let workspace = arguments
         .next()
-        .ok_or("usage: stack_folders WORKSPACE [--target NAME] [--calibration MODE] FOLDER...")?;
+        .ok_or("usage: stack_folders WORKSPACE [--target NAME] [--panel NAME]... [--together] [--calibration MODE] FOLDER...")?;
     let mut request = Request::default();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--target" => request.target = arguments.next(),
+            "--panel" => request.panels.extend(arguments.next()),
+            "--together" => request.stacking.telescopes = Telescopes::Together,
             "--calibration" => {
                 let mode = arguments.next().unwrap_or_default();
                 request.calibration = serde_json::from_value(serde_json::Value::String(mode))

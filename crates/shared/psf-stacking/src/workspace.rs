@@ -35,12 +35,15 @@
 use crate::calibration::{AppliedCalibration, CalibrationKind, CalibrationMode};
 use crate::concurrency::Stop;
 use crate::frame_headers::FrameMeta;
-use crate::fuse::{Cover, SharedCanvas, StackPart};
+use crate::fuse::{Canvas, Cover, SharedCanvas, StackPart};
 use crate::stacking::integrate::{self, ChannelEvents, RestoredFrames};
 use crate::stacking::{
     channel, execution, reference, snr, source_fingerprint, FinalPassProgress, PreparedFrame,
     PreparedGroup, StackFrameDecision, StackGpu, StackMethod, StackScoringSettings,
     StackSkyOrientation,
+};
+use crate::telescopes::{
+    instruments, joined_panels, InstrumentLights, Overlap, PanelField, SAME_FOCAL_LENGTH,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -107,12 +110,13 @@ pub struct StackingChoices {
     /// or camera.
     pub telescopes: Telescopes,
     /// The part of the sky the stacks cover when the lights are from more
-    /// than one telescope.
+    /// than one telescope. A mosaic covers all of it, whatever this is
+    /// ([`Request::cover`]).
     pub cover: Cover,
 }
 
 /// What a run does with a filter's lights from more than one telescope or
-/// camera. A mosaic's lights are always stacked together.
+/// camera.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Telescopes {
@@ -319,7 +323,7 @@ impl StackingChoices {
             key: "telescopes".into(),
             legend: "Lights from several telescopes".into(),
             help: Some(
-                "What to do with a filter's lights from more than one telescope or camera. A mosaic's lights are always stacked together."
+                "What to do with a filter's lights from more than one telescope or camera."
                     .into(),
             ),
             applies_when: None,
@@ -329,7 +333,7 @@ impl StackingChoices {
             control: options(vec![
                 option(
                     "Fuse",
-                    "Stacks each telescope's lights on their own, then fuses the stacks: each counts by how sharp and how clean it is. Needs the star catalog."
+                    "Stacks each telescope's lights on their own, then fuses the stacks: each counts by how sharp and how clean it is. In a mosaic, a stack also counts for more in the panels where it has more frames. Needs the star catalog."
                         .to_string(),
                     vec![Setting::new("telescopes", Telescopes::Fuse)],
                 ),
@@ -345,7 +349,7 @@ impl StackingChoices {
             key: "cover".into(),
             legend: "Sky in the picture".into(),
             help: Some(
-                "What a picture from several telescopes covers. Every filter is placed on the same pixels. The picture keeps its frame when you add lights later. Changing this for a picture you have edited moves its crop and masks off their places."
+                "What a picture from several telescopes covers. Every filter is placed on the same pixels. A mosaic covers all of its panels, whichever you choose. The picture keeps its frame when you add lights later. Changing this for a picture you have edited moves its crop and masks off their places."
                     .into(),
             ),
             applies_when: Some(Condition {
@@ -506,19 +510,32 @@ impl Request {
             .map(|at| at as i32 + 1)
     }
 
+    /// The part of the sky a picture from several telescopes covers. A
+    /// mosaic covers all of its panels: one telescope's frame can be a few
+    /// of them.
+    pub fn cover(&self) -> Cover {
+        match self.is_mosaic() {
+            true => Cover::AllSky,
+            false => self.stacking.cover,
+        }
+    }
+
     /// Whether `other` is a mosaic of the same panels, in any order and
     /// whatever their letters' case.
     fn same_panels(&self, other: &Request) -> bool {
-        let names = |request: &Request| {
-            let mut names: Vec<String> = request
-                .panels
-                .iter()
-                .map(|panel| panel.trim().to_lowercase())
-                .collect();
-            names.sort();
-            names
-        };
-        self.is_mosaic() && names(self) == names(other)
+        self.is_mosaic() && self.panel_names() == other.panel_names()
+    }
+
+    /// The panels' names in lower case and in order, the same for a mosaic
+    /// of the same panels however they are listed.
+    fn panel_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .panels
+            .iter()
+            .map(|panel| panel.trim().to_lowercase())
+            .collect();
+        names.sort();
+        names
     }
 
     /// Whether the request leaves `channel` out of the picture.
@@ -627,7 +644,11 @@ impl TargetSummary {
             match channels.iter_mut().find(|known| same(known)) {
                 Some(known) => {
                     known.frames += channel.frames;
-                    known.telescopes.clear();
+                    for telescope in &channel.telescopes {
+                        if !known.telescopes.contains(telescope) {
+                            known.telescopes.push(telescope.clone());
+                        }
+                    }
                     known.exposure_seconds += channel.exposure_seconds;
                     known.one_shot_color |= channel.one_shot_color;
                     known.matched = match (known.matched, channel.matched) {
@@ -640,10 +661,7 @@ impl TargetSummary {
                         _ => None,
                     };
                 }
-                None => channels.push(ChannelSummary {
-                    telescopes: Vec::new(),
-                    ..channel.clone()
-                }),
+                None => channels.push(channel.clone()),
             }
         }
         channels.sort_by_key(|channel| channel.filter.as_deref().map(str::to_lowercase));
@@ -676,9 +694,9 @@ pub struct ChannelSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched: Option<MatchedLights>,
     /// The telescopes and cameras the lights were taken with, each with
-    /// the same name for every filter of the target. A run stacks each
-    /// one's lights on their own and fuses the stacks
-    /// ([`Telescopes::Fuse`]). Empty for a mosaic's lights.
+    /// the same name for every filter and target of the scan. A run stacks
+    /// each one's lights on their own and fuses the stacks
+    /// ([`Telescopes::Fuse`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telescopes: Vec<String>,
 }
@@ -767,200 +785,6 @@ fn mean_pointing<'a>(lights: impl IntoIterator<Item = &'a FrameMeta>) -> Option<
     Some((ra, dec))
 }
 
-/// How far two focal lengths may differ and still be one telescope's: a
-/// profile's focal length is often corrected by a few millimetres between
-/// nights.
-const SAME_FOCAL_LENGTH: f64 = 0.05;
-
-/// The telescope and camera some of a filter's lights were taken with, as
-/// far as their headers say.
-#[derive(Debug, Clone, PartialEq)]
-struct Instrument {
-    telescope: Option<String>,
-    camera: Option<String>,
-    focal_length_mm: Option<f64>,
-    /// The frames' width and height in pixels.
-    size: (Option<i64>, Option<i64>),
-    binning: (Option<i64>, Option<i64>),
-    one_shot_color: bool,
-}
-
-impl Instrument {
-    fn of(light: &FrameMeta) -> Self {
-        let named = |name: &Option<String>| {
-            name.as_deref()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(str::to_string)
-        };
-        Self {
-            telescope: named(&light.telescope),
-            camera: named(&light.camera),
-            focal_length_mm: light
-                .focal_length_mm
-                .filter(|focal| focal.is_finite() && *focal > 0.0),
-            size: (light.width, light.height),
-            binning: (light.binning_x, light.binning_y),
-            one_shot_color: light.bayer_pattern.is_some(),
-        }
-    }
-
-    /// Whether a light of `other` may be one of this instrument's: nothing
-    /// both headers record differs. A header without a telescope, a camera
-    /// or a focal length matches any, so one night's missing header does
-    /// not make a second telescope.
-    fn takes(&self, other: &Self) -> bool {
-        let names = |left: &Option<String>, right: &Option<String>| match (left, right) {
-            (Some(left), Some(right)) => same_name(left, right),
-            _ => true,
-        };
-        let focal = match (self.focal_length_mm, other.focal_length_mm) {
-            (Some(left), Some(right)) => {
-                (left - right).abs() <= SAME_FOCAL_LENGTH * left.max(right)
-            }
-            _ => true,
-        };
-        self.size == other.size
-            && self.binning == other.binning
-            && self.one_shot_color == other.one_shot_color
-            && names(&self.telescope, &other.telescope)
-            && names(&self.camera, &other.camera)
-            && focal
-    }
-
-    /// What `other`'s header records that this one's did not.
-    fn learn(&mut self, other: &Self) {
-        self.telescope = self.telescope.take().or_else(|| other.telescope.clone());
-        self.camera = self.camera.take().or_else(|| other.camera.clone());
-        self.focal_length_mm = self.focal_length_mm.or(other.focal_length_mm);
-    }
-
-    /// The instrument as part of a file name, the same from one run to the
-    /// next whatever other instruments the filter has.
-    fn file_part(&self) -> String {
-        let number = |value: Option<i64>| value.map_or(String::new(), |value| value.to_string());
-        let name = format!(
-            "{}_{}_{}x{}_bin{}_f{}",
-            self.telescope.as_deref().unwrap_or(""),
-            self.camera.as_deref().unwrap_or(""),
-            number(self.size.0),
-            number(self.size.1),
-            number(self.binning.0),
-            self.focal_length_mm
-                .map_or(String::new(), |focal| format!("{focal:.0}")),
-        );
-        let name: String = name
-            .chars()
-            .map(|letter| {
-                if letter.is_whitespace() || letter == '.' {
-                    '-'
-                } else {
-                    letter
-                }
-            })
-            .collect();
-        crate::hosted::sanitize_component(&name)
-    }
-
-    /// The descriptions a person may know the instrument by, the shortest
-    /// first: its telescope, its camera, both, and both with what else
-    /// tells two apart.
-    fn descriptions(&self) -> [Option<String>; 4] {
-        let both = match (&self.telescope, &self.camera) {
-            (Some(telescope), Some(camera)) => Some(format!("{telescope} with {camera}")),
-            _ => None,
-        };
-        let known = both
-            .clone()
-            .or_else(|| self.telescope.clone())
-            .or_else(|| self.camera.clone());
-        let mut detail = Vec::new();
-        if let Some(focal) = self.focal_length_mm {
-            detail.push(format!("{focal:.0} mm"));
-        }
-        if let (Some(width), Some(height)) = self.size {
-            detail.push(format!("{width} × {height} pixels"));
-        }
-        if let (Some(binning), _) = self.binning
-            && binning > 1
-        {
-            detail.push(format!("binned {binning} × {binning}"));
-        }
-        let detailed = (!detail.is_empty()).then(|| match known {
-            Some(known) => format!("{known}, {}", detail.join(", ")),
-            None => capitalized(&detail.join(", ")),
-        });
-        [self.telescope.clone(), self.camera.clone(), both, detailed]
-    }
-}
-
-fn capitalized(text: &str) -> String {
-    let mut letters = text.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().chain(letters).collect(),
-        None => String::new(),
-    }
-}
-
-/// The lights of one telescope and camera among a filter's lights.
-#[derive(Debug, Clone)]
-struct InstrumentLights<'a> {
-    /// What a person calls the instrument, different for each of a
-    /// filter's instruments.
-    label: String,
-    /// The instrument in the names of its stack's files.
-    file_part: String,
-    lights: Vec<&'a FrameMeta>,
-}
-
-/// A filter's `lights` sorted by the telescope and camera they were taken
-/// with, the one with the most lights first. One entry when every light is
-/// from one instrument.
-fn instruments<'a>(lights: &[&'a FrameMeta]) -> Vec<InstrumentLights<'a>> {
-    let mut found: Vec<(Instrument, Vec<&'a FrameMeta>)> = Vec::new();
-    for &light in lights {
-        let of = Instrument::of(light);
-        match found.iter_mut().find(|(known, _)| known.takes(&of)) {
-            Some((known, lights)) => {
-                known.learn(&of);
-                lights.push(light);
-            }
-            None => found.push((of, vec![light])),
-        }
-    }
-    found.sort_by_key(|(_, lights)| std::cmp::Reverse(lights.len()));
-    // The shortest description that tells every instrument from the others.
-    let described: Vec<[Option<String>; 4]> = found
-        .iter()
-        .map(|(instrument, _)| instrument.descriptions())
-        .collect();
-    let level = (0..4).find(|&level| {
-        let labels: Vec<&String> = described
-            .iter()
-            .filter_map(|descriptions| descriptions[level].as_ref())
-            .collect();
-        labels.len() == described.len()
-            && labels
-                .iter()
-                .enumerate()
-                .all(|(at, label)| !labels[..at].iter().any(|known| same_name(known, label)))
-    });
-    found
-        .into_iter()
-        .enumerate()
-        .map(|(at, (instrument, lights))| InstrumentLights {
-            label: match level {
-                Some(level) => described[at][level]
-                    .clone()
-                    .expect("every one is described"),
-                None => format!("Telescope {}", at + 1),
-            },
-            file_part: instrument.file_part(),
-            lights,
-        })
-        .collect()
-}
-
 impl Scan {
     /// The targets among the lights, the one with the most frames first.
     pub fn targets(&self) -> Vec<TargetSummary> {
@@ -1004,21 +828,18 @@ impl Scan {
             channel.exposure_seconds += light.exposure_s.unwrap_or(0.0);
             channel.one_shot_color |= light.bayer_pattern.is_some();
         }
+        // Sorted over every target, so that a telescope has one name in
+        // all of a mosaic's panels.
+        let telescopes = instruments(&self.lights.iter().collect::<Vec<_>>());
         for target in &mut targets {
-            let lights: Vec<&FrameMeta> = self
-                .lights
-                .iter()
-                .filter(|light| same_name(&target_name(light), &target.name))
-                .collect();
-            let telescopes = instruments(&lights);
             for channel in &mut target.channels {
                 channel.telescopes = telescopes
                     .iter()
                     .filter(|telescope| {
-                        telescope
-                            .lights
-                            .iter()
-                            .any(|light| same_filter(&filter_name(light), &channel.filter))
+                        telescope.lights.iter().any(|light| {
+                            same_name(&target_name(light), &target.name)
+                                && same_filter(&filter_name(light), &channel.filter)
+                        })
                     })
                     .map(|telescope| telescope.label.clone())
                     .collect();
@@ -1733,7 +1554,110 @@ struct FusedFrom {
 struct KeptCanvas {
     /// The target the canvas was laid out for.
     target: String,
+    /// A mosaic's panels when it was laid out ([`Request::panel_names`]). A
+    /// mosaic with other panels covers other sky.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    panels: Vec<String>,
     canvas: SharedCanvas,
+}
+
+/// A light's frame on the sky, kept so that a run solves it only once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SolvedLight {
+    path: PathBuf,
+    fingerprint: String,
+    frame: Canvas,
+}
+
+/// The lights of a filter that make one stack: those of one telescope, and
+/// for a mosaic, of panels that hang together.
+struct Piece<'a> {
+    /// What a person calls the stack.
+    label: String,
+    /// The piece in the names of its stack's files.
+    file_part: String,
+    lights: Vec<&'a FrameMeta>,
+    /// The mosaic's panels the lights are of. Empty for one target.
+    panels: Vec<String>,
+}
+
+/// The telescopes a picture's lights are from.
+struct PictureTelescopes<'a> {
+    lights: Vec<InstrumentLights<'a>>,
+    /// For each telescope, the pairs of a mosaic's panels whose frames
+    /// overlap, by their numbers, the lower first.
+    joined: Vec<HashSet<(i32, i32)>>,
+}
+
+impl PictureTelescopes<'_> {
+    /// A filter's `lights` as the pieces that are stacked on their own, the
+    /// telescope with the most lights first.
+    fn pieces<'a>(&self, request: &Request, lights: &[&'a FrameMeta]) -> Vec<Piece<'a>> {
+        let mut pieces = Vec::new();
+        for part in instruments(lights) {
+            // A telescope is called the same for every filter.
+            let at = self.lights.iter().position(|telescope| {
+                telescope
+                    .lights
+                    .iter()
+                    .any(|light| light.path == part.lights[0].path)
+            });
+            let label = at.map_or_else(|| part.label.clone(), |at| self.lights[at].label.clone());
+            let mut panels: Vec<i32> = part
+                .lights
+                .iter()
+                .filter_map(|light| request.panel_number(&target_name(light)))
+                .collect();
+            panels.sort_unstable();
+            panels.dedup();
+            if panels.is_empty() {
+                pieces.push(Piece {
+                    label,
+                    file_part: part.file_part,
+                    lights: part.lights,
+                    panels: Vec::new(),
+                });
+                continue;
+            }
+            let groups = joined_panels(panels.len(), |left, right| {
+                at.is_none_or(|at| self.joined[at].contains(&(panels[left], panels[right])))
+            });
+            let several = groups.len() > 1;
+            for group in groups {
+                let names: Vec<String> = group
+                    .iter()
+                    .map(|&member| request.panels[panels[member] as usize - 1].clone())
+                    .collect();
+                let lights = part
+                    .lights
+                    .iter()
+                    .copied()
+                    .filter(|light| {
+                        names
+                            .iter()
+                            .any(|name| same_name(name.trim(), &target_name(light)))
+                    })
+                    .collect();
+                pieces.push(Piece {
+                    label: match several {
+                        true => format!("{label}, {}", panels_label(&names)),
+                        false => label.clone(),
+                    },
+                    file_part: match several {
+                        true => format!(
+                            "{}.{}",
+                            part.file_part,
+                            crate::hosted::sanitize_component(names[0].trim())
+                        ),
+                        false => part.file_part.clone(),
+                    },
+                    lights,
+                    panels: names,
+                });
+            }
+        }
+        pieces
+    }
 }
 
 /// A filter's stacks, one for each telescope its lights are from, before
@@ -1743,6 +1667,8 @@ struct Stacked<'a> {
     label: String,
     build: ChannelBuild<'a>,
     stacks: TelescopeStacks,
+    /// What a person should know about the filter's lights.
+    notes: Vec<String>,
 }
 
 /// The stacks of the telescopes a filter's lights are from.
@@ -1807,10 +1733,162 @@ impl Workspace {
         self.root.join("canvas.json")
     }
 
-    fn kept_canvas(&self, target: &str, cover: Cover) -> Option<SharedCanvas> {
+    /// The canvas the picture of `target` that `request` stacks has.
+    fn kept_canvas(&self, target: &str, request: &Request) -> Option<SharedCanvas> {
         let text = std::fs::read(self.canvas_path()).ok()?;
         let kept: KeptCanvas = serde_json::from_slice(&text).ok()?;
-        (kept.target == target && kept.canvas.cover == cover).then_some(kept.canvas)
+        (kept.target == target
+            && kept.canvas.cover == request.cover()
+            && kept.panels == request.panel_names())
+        .then_some(kept.canvas)
+    }
+
+    fn keep_canvas(
+        &self,
+        target: &str,
+        request: &Request,
+        canvas: &SharedCanvas,
+    ) -> Result<(), String> {
+        psf_studio_core::tools::write_json_atomic(
+            &self.canvas_path(),
+            &KeptCanvas {
+                target: target.to_string(),
+                panels: request.panel_names(),
+                canvas: canvas.clone(),
+            },
+        )
+    }
+
+    /// A mosaic that was stacked with all of its telescopes' lights
+    /// together stays on that stack's frame when its stacks are fused, so
+    /// its crop and masks stay in place. This solves the stack and keeps
+    /// its frame as the picture's canvas. A stack that cannot be solved
+    /// leaves the canvas to be laid out for the new stacks.
+    fn keep_mosaic_frame(
+        &self,
+        target: &TargetSummary,
+        request: &Request,
+        catalogs: Option<&Path>,
+        progress: &mut (dyn FnMut(String) + Send),
+    ) -> Result<(), String> {
+        if self.kept_canvas(&target.name, request).is_some() {
+            return Ok(());
+        }
+        // The stack with the most lights is the likeliest to be solved.
+        let earlier = target
+            .channels
+            .iter()
+            .filter_map(|channel| {
+                let name = stack_name(&target.name, channel);
+                let path = self.stacks().join(format!("{name}.fits"));
+                path.is_file().then_some((channel.frames, path))
+            })
+            .max_by_key(|(frames, _)| *frames);
+        let Some((_, path)) = earlier else {
+            return Ok(());
+        };
+        let mut part = StackPart {
+            path,
+            label: "the mosaic as it is".to_string(),
+            hint: Default::default(),
+            solution: None,
+        };
+        match crate::fuse::solve_part(&mut part, catalogs, progress) {
+            Ok(()) => {}
+            Err(error) => {
+                tracing::warn!("The mosaic gets a new canvas: {error}");
+                return Ok(());
+            }
+        }
+        let solved = part.solution.expect("the stack was just solved");
+        let canvas = SharedCanvas::of_stack(&solved, request.cover(), "the mosaic's first stack");
+        self.keep_canvas(&target.name, request, &canvas)
+    }
+
+    /// The telescopes `lights` are from, and for a mosaic, which of its
+    /// panels each one's frames join.
+    ///
+    /// Where the headers do not settle whether two panels overlap, because
+    /// that depends on how the frames are turned, a light of each is plate
+    /// solved. Panels that cannot be solved then count as apart: they are
+    /// stacked on their own, and fusion joins them.
+    fn picture_telescopes<'a>(
+        &self,
+        request: &Request,
+        lights: &[&'a FrameMeta],
+        catalogs: Option<&Path>,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(String) + Send),
+    ) -> Result<PictureTelescopes<'a>, String> {
+        let telescopes = instruments(lights);
+        if !request.is_mosaic() || telescopes.len() < 2 {
+            return Ok(PictureTelescopes {
+                joined: vec![HashSet::new(); telescopes.len()],
+                lights: telescopes,
+            });
+        }
+        let kept: Vec<SolvedLight> = std::fs::read(self.solved_lights_path())
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default();
+        let mut solved = Vec::new();
+        let mut joined = Vec::with_capacity(telescopes.len());
+        for telescope in &telescopes {
+            // The telescope's lights of each panel, by the panel's number.
+            let mut panels: BTreeMap<i32, Vec<&FrameMeta>> = BTreeMap::new();
+            for &light in &telescope.lights {
+                if let Some(number) = request.panel_number(&target_name(light)) {
+                    panels.entry(number).or_default().push(light);
+                }
+            }
+            let fields: Vec<(i32, PanelField)> = panels
+                .iter()
+                .map(|(number, lights)| (*number, panel_field(lights)))
+                .collect();
+            let mut frames: HashMap<i32, Option<Canvas>> = HashMap::new();
+            let mut pairs = HashSet::new();
+            for (at, (left, field)) in fields.iter().enumerate() {
+                for (right, other) in &fields[at + 1..] {
+                    let overlaps = match field.overlaps(other) {
+                        Overlap::Yes => true,
+                        Overlap::No => false,
+                        Overlap::DependsOnAngle => {
+                            for number in [left, right] {
+                                if stop.requested() {
+                                    return Err(STOPPED.to_string());
+                                }
+                                if !frames.contains_key(number) {
+                                    progress(format!(
+                                        "Finding which panels of {} overlap",
+                                        telescope.label
+                                    ));
+                                    let frame = solved_light(&panels[number], &kept, catalogs);
+                                    solved.extend(frame.clone());
+                                    frames.insert(*number, frame.map(|light| light.frame));
+                                }
+                            }
+                            match (&frames[left], &frames[right]) {
+                                (Some(left), Some(right)) => left.shares(right) >= JOINED_SHARE,
+                                _ => false,
+                            }
+                        }
+                    };
+                    if overlaps {
+                        pairs.insert((*left, *right));
+                    }
+                }
+            }
+            joined.push(pairs);
+        }
+        psf_studio_core::tools::write_json_atomic(&self.solved_lights_path(), &solved)?;
+        Ok(PictureTelescopes {
+            lights: telescopes,
+            joined,
+        })
+    }
+
+    fn solved_lights_path(&self) -> PathBuf {
+        self.work().join("panels.json")
     }
 
     /// Where the stacks of one telescope's lights are written, for a
@@ -1904,6 +1982,7 @@ impl Workspace {
         // from every frame keeps its canvas, so its crop and its masks
         // stay where they are.
         let laid_out = self.laid_out_around(request);
+        let stacked_before = laid_out.is_some();
         if options.fresh {
             self.forget_builds();
         }
@@ -1977,11 +2056,9 @@ impl Workspace {
             removed: Vec::new(),
         };
         let mut kept = HashSet::new();
-        // The telescopes the picture's lights are from. A mosaic's panels
-        // are laid out on one canvas already, whatever telescope each was
-        // taken with.
-        let telescopes = match (request.stacking.telescopes, request.is_mosaic()) {
-            (Telescopes::Fuse, false) => {
+        // The telescopes the picture's lights are from.
+        let telescopes = match request.stacking.telescopes {
+            Telescopes::Fuse => {
                 let stacked: Vec<&FrameMeta> = lights
                     .iter()
                     .copied()
@@ -1992,10 +2069,25 @@ impl Workspace {
                         })
                     })
                     .collect();
-                instruments(&stacked)
+                Some(self.picture_telescopes(
+                    request,
+                    &stacked,
+                    options.catalogs.as_deref(),
+                    stop,
+                    &mut |doing| progress(Progress::Reading(doing)),
+                )?)
             }
-            _ => Vec::new(),
-        };
+            Telescopes::Together => None,
+        }
+        .filter(|telescopes| telescopes.lights.len() > 1);
+        if telescopes.is_some() && request.is_mosaic() && stacked_before {
+            self.keep_mosaic_frame(
+                &target,
+                request,
+                options.catalogs.as_deref(),
+                &mut |doing| progress(Progress::Reading(doing)),
+            )?;
+        }
         let mut waiting: Vec<Stacked> = Vec::new();
         if target
             .channels
@@ -2050,6 +2142,7 @@ impl Workspace {
                 filter: channel.filter.clone(),
                 name,
                 folder: self.stacks(),
+                panels: request.panels.clone(),
                 reference_of: None,
                 stacked: scan.stacked_lights,
                 ids: &ids,
@@ -2062,14 +2155,27 @@ impl Workspace {
                     doing,
                 })
             };
-            if telescopes.len() > 1 {
-                match build.run_telescopes(&frames, &telescopes, &mut kept, &mut doing) {
+            // A mosaic's stack tells its panels apart by their lights.
+            let absent: Vec<&str> = request
+                .panels
+                .iter()
+                .filter(|panel| {
+                    !frames
+                        .iter()
+                        .any(|light| same_name(&target_name(light), panel.trim()))
+                })
+                .map(String::as_str)
+                .collect();
+            if let Some(telescopes) = &telescopes {
+                let pieces = telescopes.pieces(request, &frames);
+                match build.run_pieces(pieces, &mut kept, &mut doing) {
                     Ok(Some(stacks)) => {
                         doing("stacked. It is placed with the other filters next".to_string());
                         waiting.push(Stacked {
                             label: filter,
                             build,
                             stacks,
+                            notes: absent_note(&absent).into_iter().collect(),
                         });
                     }
                     Ok(None) => return Err(STOPPED.to_string()),
@@ -2080,7 +2186,15 @@ impl Workspace {
                 }
                 continue;
             }
-            let Some(built) = build.run(&frames, &mut doing).transpose() else {
+            let built = match absent.is_empty() {
+                true => build.run(&frames, &mut doing),
+                false => Err(format!(
+                    "{} {} no light frames of this filter. A mosaic's stack needs frames of every panel: leave the filter out, or add the panel's frames",
+                    absent.join(", "),
+                    if absent.len() == 1 { "has" } else { "have" }
+                )),
+            };
+            let Some(built) = built.transpose() else {
                 return Err(STOPPED.to_string());
             };
             let result = outcome.take(channel.filter.clone(), built);
@@ -2088,6 +2202,7 @@ impl Workspace {
         }
         if !waiting.is_empty() {
             let canvas = self.canvas_of(&mut waiting, &target.name, &options, stop, progress)?;
+            let mut on_canvas = false;
             for filter in waiting {
                 let label = filter.label.clone();
                 let channel = filter.build.filter.clone();
@@ -2100,6 +2215,13 @@ impl Workspace {
                 let Some(placed) = placed.transpose() else {
                     return Err(STOPPED.to_string());
                 };
+                if let Some(canvas) = &canvas
+                    && placed.is_ok()
+                    && !on_canvas
+                {
+                    self.keep_canvas(&target.name, request, canvas)?;
+                    on_canvas = true;
+                }
                 let result = outcome.take(channel, placed);
                 progress(Progress::Ended {
                     filter: label,
@@ -2135,7 +2257,9 @@ impl Workspace {
     /// stack could be plate solved.
     ///
     /// A picture with stacks from before it had a canvas stays on the
-    /// pixels of its first filter's stack.
+    /// pixels of its first filter's stack. The caller keeps the canvas once
+    /// a filter has its stack: a run in which every filter fails, as when a
+    /// stack cannot be plate solved, leaves the next run to lay it out.
     fn canvas_of(
         &self,
         filters: &mut [Stacked],
@@ -2144,8 +2268,8 @@ impl Workspace {
         stop: &Stop,
         progress: &mut (dyn FnMut(Progress) + Send),
     ) -> Result<Option<SharedCanvas>, String> {
-        let cover = filters[0].build.request.stacking.cover;
-        if let Some(kept) = self.kept_canvas(target, cover) {
+        let request = filters[0].build.request;
+        if let Some(kept) = self.kept_canvas(target, request) {
             return Ok(Some(kept));
         }
         for filter in filters.iter_mut() {
@@ -2190,14 +2314,7 @@ impl Workspace {
                 .unwrap_or(1),
             1,
         );
-        let canvas = SharedCanvas::lay_out(&solved, cover, before, most)?;
-        psf_studio_core::tools::write_json_atomic(
-            &self.canvas_path(),
-            &KeptCanvas {
-                target: target.to_string(),
-                canvas: canvas.clone(),
-            },
-        )?;
+        let canvas = SharedCanvas::lay_out(&solved, request.cover(), before, most)?;
         Ok(Some(canvas))
     }
 
@@ -2346,6 +2463,9 @@ struct ChannelBuild<'a> {
     name: String,
     /// The folder the stack is written in.
     folder: PathBuf,
+    /// The mosaic's panels the lights are of. Lights of two panels or more
+    /// are stacked on a canvas that covers those panels.
+    panels: Vec<String>,
     /// An earlier stack of the filter whose reference frame this build
     /// keeps when it has no stack of its own yet: the filter's one stack
     /// from before its lights were sorted by telescope. The stack then
@@ -2374,48 +2494,46 @@ impl ChannelBuild<'_> {
         }
     }
 
-    /// Build the stack of each telescope the filter's `lights` are from.
-    /// `telescopes` are those of the whole picture. `kept` hears each
-    /// stack's name, so its files stay. Returns the stacks and which of them
-    /// the filter's stack was on the pixels of before, or `None` when the
-    /// run was stopped.
-    fn run_telescopes(
+    /// Build the stack of each of `pieces`, the filter's lights sorted by
+    /// telescope. `kept` hears each stack's name, so its files stay.
+    /// Returns the stacks and which of them the filter's stack was on the
+    /// pixels of before, or `None` when the run was stopped.
+    fn run_pieces(
         &self,
-        lights: &[&FrameMeta],
-        telescopes: &[InstrumentLights],
+        pieces: Vec<Piece>,
         kept: &mut HashSet<String>,
         progress: &mut (dyn FnMut(String) + Send),
     ) -> Result<Option<TelescopeStacks>, String> {
-        let parts = instruments(lights);
         // The filter's stack from before this run: one telescope's stack,
         // all of the lights stacked together, or a fused stack.
         let one_stack = self.workspace.record(&self.name);
         let fused = self.workspace.fused_record(&self.name);
-        let has = |part: &InstrumentLights, path: &Path| {
-            part.lights.iter().any(|light| light.path == path)
-        };
-        let mut stacks = Vec::with_capacity(parts.len());
-        for part in &parts {
-            // A telescope is called the same for every filter.
-            let label = telescopes
-                .iter()
-                .find(|telescope| has(telescope, &part.lights[0].path))
-                .map_or_else(|| part.label.clone(), |telescope| telescope.label.clone());
+        let has = |piece: &Piece, path: &Path| piece.lights.iter().any(|light| light.path == path);
+        let several = pieces.len() > 1;
+        let mut stacks = Vec::with_capacity(pieces.len());
+        for piece in &pieces {
+            let label = piece.label.clone();
             // The stack of a filter with one telescope's lights is built
             // where it is without the others, so that adding a telescope
             // to the picture does not stack its lights again.
-            let own = (parts.len() > 1).then(|| ChannelBuild {
+            let build = &ChannelBuild {
                 index: self.index.clone(),
                 filter: self.filter.clone(),
-                name: format!("{}.{}", self.name, part.file_part),
-                folder: self.workspace.parts(),
-                reference_of: one_stack.as_ref(),
+                name: match several {
+                    true => format!("{}.{}", self.name, piece.file_part),
+                    false => self.name.clone(),
+                },
+                folder: match several {
+                    true => self.workspace.parts(),
+                    false => self.folder.clone(),
+                },
+                panels: piece.panels.clone(),
+                reference_of: one_stack.as_ref().filter(|_| several),
                 ..*self
-            });
-            let build = own.as_ref().unwrap_or(self);
+            };
             kept.insert(build.name.clone());
             let built = build
-                .run(&part.lights, &mut |doing| {
+                .run(&piece.lights, &mut |doing| {
                     progress(format!("{label}: {doing}"))
                 })
                 .map_err(|error| format!("{label}: {error}"))?;
@@ -2427,7 +2545,10 @@ impl ChannelBuild<'_> {
                 part: StackPart {
                     path: stack.path.clone(),
                     label,
-                    hint: pointing_hint(&part.lights, &stack.path),
+                    hint: match piece.panels.len() > 1 {
+                        true => mosaic_hint(&piece.lights, &stack.path),
+                        false => pointing_hint(&piece.lights, &stack.path),
+                    },
                     solution: None,
                 },
                 stack,
@@ -2441,7 +2562,7 @@ impl ChannelBuild<'_> {
             (None, Some(record)) => record
                 .lights
                 .first()
-                .and_then(|reference| parts.iter().position(|part| has(part, &reference.path))),
+                .and_then(|reference| pieces.iter().position(|piece| has(piece, &reference.path))),
             (None, None) => None,
         };
         Ok(Some(TelescopeStacks {
@@ -2476,36 +2597,17 @@ impl ChannelBuild<'_> {
         let previous = self.workspace.record(&self.name);
         let method = self.request.stacking.method;
         let order = snr::StackFrameOrder::Capture;
-        // A mosaic's frames carry their panel's number, which the stack
-        // tells the panels apart by.
-        let mosaic = self.request.is_mosaic();
-        if mosaic {
-            let absent: Vec<&str> = self
-                .request
-                .panels
-                .iter()
-                .filter(|panel| {
-                    !lights
-                        .iter()
-                        .any(|light| same_name(&target_name(light), panel.trim()))
-                })
-                .map(String::as_str)
-                .collect();
-            if !absent.is_empty() {
-                return Err(format!(
-                    "{} {} no light frames of this filter. A mosaic's stack needs frames of every panel: leave the filter out, or add the panel's frames",
-                    absent.join(", "),
-                    if absent.len() == 1 { "has" } else { "have" }
-                ));
-            }
-        }
+        let mosaic = self.panels.len() > 1;
         let mut frames: Vec<PreparedFrame> = lights
             .iter()
             .map(|light| PreparedFrame {
                 image_id: self.ids[&light.path],
+                // A mosaic's frames carry their panel's number, which the
+                // stack tells the panels apart by.
                 target_id: self
                     .request
                     .panel_number(&target_name(light))
+                    .filter(|_| mosaic)
                     .unwrap_or(TARGET_ID),
                 acquired_date: light.timestamp,
                 quality_score: None,
@@ -2670,7 +2772,11 @@ impl ChannelBuild<'_> {
         let group = PreparedGroup {
             index: 0,
             mosaic,
-            mosaic_panels: (1..=self.request.panels.len() as i32).collect(),
+            mosaic_panels: self
+                .panels
+                .iter()
+                .filter_map(|panel| self.request.panel_number(panel))
+                .collect(),
             mosaic_anchor: self
                 .request
                 .anchor
@@ -2987,6 +3093,7 @@ impl Stacked<'_> {
         kept.insert(record_name);
         let mut notes = vec![fused.sentence()];
         notes.extend(fused.notes.iter().cloned());
+        notes.extend(self.notes);
         let mut stack = ChannelStack {
             filter: build.filter.clone(),
             path: output,
@@ -3017,6 +3124,80 @@ impl Stacked<'_> {
     }
 }
 
+/// A few of a mosaic's panels in a stack's name.
+fn panels_label(panels: &[String]) -> String {
+    match panels {
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [first, more @ ..] => format!("{first} and {} more panels", more.len()),
+        [] => String::new(),
+    }
+}
+
+/// What a person should know when the fused mosaic of a filter has no
+/// lights of the panels `absent`. A mosaic from one telescope needs every
+/// panel, since its canvas is made from them.
+fn absent_note(absent: &[&str]) -> Option<String> {
+    (!absent.is_empty()).then(|| {
+        format!(
+            "No light frames of this filter were found for {}. That part of the picture is empty \
+             unless another panel covers it.",
+            absent.join(" and ")
+        )
+    })
+}
+
+/// How much of a panel's frame another must cover for the two to be stacked
+/// on one canvas, a little over what Seiza registers a panel by.
+const JOINED_SHARE: f64 = 0.06;
+
+/// Where the frames `lights` of one panel are, and how large they are.
+fn panel_field(lights: &[&FrameMeta]) -> PanelField {
+    PanelField {
+        center: mean_pointing(lights.iter().copied()),
+        size: lights.iter().find_map(|light| {
+            let scale = light.image_scale_arcsec.filter(|scale| *scale > 0.0)?;
+            let degrees = |pixels: Option<i64>| {
+                Some(pixels.filter(|pixels| *pixels > 0)? as f64 * scale / 3600.0)
+            };
+            Some((degrees(light.width)?, degrees(light.height)?))
+        }),
+    }
+}
+
+/// The frame of one of a panel's `lights`: one that was solved before and
+/// has not changed, or the first of two that can be plate solved now.
+fn solved_light(
+    lights: &[&FrameMeta],
+    kept: &[SolvedLight],
+    catalogs: Option<&Path>,
+) -> Option<SolvedLight> {
+    let known = |light: &&&FrameMeta| {
+        kept.iter()
+            .find(|solved| solved.path == light.path)
+            .filter(|solved| solved.fingerprint == source_fingerprint(&light.path))
+    };
+    if let Some(solved) = lights.iter().find_map(|light| known(&light)) {
+        return Some(solved.clone());
+    }
+    lights.iter().take(2).find_map(|light| {
+        let mut part = StackPart {
+            path: light.path.clone(),
+            label: target_name(light),
+            hint: pointing_hint(&[*light], &light.path),
+            solution: None,
+        };
+        crate::fuse::solve_part(&mut part, catalogs, &mut |_| {})
+            .inspect_err(|error| tracing::warn!("{error}"))
+            .ok()?;
+        Some(SolvedLight {
+            path: light.path.clone(),
+            fingerprint: source_fingerprint(&light.path),
+            frame: Canvas::of(&part.solution?),
+        })
+    })
+}
+
 /// Where the stack of `lights` points and its pixel scale, from the lights'
 /// headers: a stack's own header keeps neither unless its reference frame
 /// was plate solved. The scale is the lights' as the stack's width changed
@@ -3041,6 +3222,48 @@ fn pointing_hint(
     psf_studio_core::calibration::PointingHint {
         center: mean_pointing(lights.iter().copied()),
         scale_arcsec_per_pixel: scale,
+    }
+}
+
+/// Where a mosaic's stack of `lights` points and its pixel scale: the middle
+/// of its panels, and the frames' own scale, which a drizzled stack's header
+/// says how to divide. The canvas is wider than a frame, so its width tells
+/// nothing of the scale.
+fn mosaic_hint(lights: &[&FrameMeta], stack: &Path) -> psf_studio_core::calibration::PointingHint {
+    let drizzled = seiza_image_io::read_header(stack)
+        .ok()
+        .and_then(|header| {
+            header
+                .cards
+                .iter()
+                .find(|(name, _)| name == integrate::DRIZZLE_SCALE_CARD)
+                .and_then(|(_, value)| value.as_f64())
+        })
+        .filter(|scale| *scale >= 1.0)
+        .unwrap_or(1.0);
+    let mut panels: BTreeMap<String, Vec<&FrameMeta>> = BTreeMap::new();
+    for &light in lights {
+        panels
+            .entry(target_name(light).to_lowercase())
+            .or_default()
+            .push(light);
+    }
+    // Each panel counts once, however many frames it has.
+    let middles: Vec<FrameMeta> = panels
+        .values()
+        .filter_map(|lights| mean_pointing(lights.iter().copied()))
+        .map(|(ra, dec)| FrameMeta {
+            ra_deg: Some(ra),
+            dec_deg: Some(dec),
+            ..FrameMeta::default()
+        })
+        .collect();
+    psf_studio_core::calibration::PointingHint {
+        center: mean_pointing(&middles),
+        scale_arcsec_per_pixel: lights
+            .iter()
+            .find_map(|light| light.image_scale_arcsec.filter(|scale| *scale > 0.0))
+            .map(|scale| scale / drizzled),
     }
 }
 
@@ -4190,79 +4413,6 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_s_lights_are_sorted_by_the_telescope_and_camera_they_were_taken_with() {
-        let light =
-            |path: &str, telescope: Option<&str>, camera: Option<&str>, width: i64| FrameMeta {
-                path: PathBuf::from(path),
-                telescope: telescope.map(str::to_string),
-                camera: camera.map(str::to_string),
-                width: Some(width),
-                height: Some(4000),
-                ..FrameMeta::default()
-            };
-        let lights = [
-            light("a1", Some("Refractor"), Some("Mono 26"), 6000),
-            light("b1", Some("Reflector"), Some("Mono 26"), 6000),
-            light("a2", Some("refractor "), Some("Mono 26"), 6000),
-            // A night whose header names no telescope is the first
-            // telescope's that the rest of its header fits.
-            light("a3", None, Some("Mono 26"), 6000),
-            light("b2", Some("Reflector"), None, 6000),
-        ];
-        let refs: Vec<&FrameMeta> = lights.iter().collect();
-        let found = instruments(&refs);
-        let paths = |part: &InstrumentLights| -> Vec<String> {
-            part.lights
-                .iter()
-                .map(|light| light.path.display().to_string())
-                .collect()
-        };
-        assert_eq!(found.len(), 2);
-        // The telescope with the most lights is first, and each is called
-        // by the telescope's name, which tells the two apart.
-        assert_eq!(found[0].label, "Refractor");
-        assert_eq!(paths(&found[0]), ["a1", "a2", "a3"]);
-        assert_eq!(found[1].label, "Reflector");
-        assert_eq!(paths(&found[1]), ["b1", "b2"]);
-        assert_eq!(found[0].file_part, "Refractor_Mono-26_6000x4000_bin_f");
-        assert_ne!(found[0].file_part, found[1].file_part);
-
-        // One telescope with two cameras is told apart by the camera, and
-        // one camera at two focal lengths by the focal length.
-        let cameras = [
-            light("a", Some("Refractor"), Some("Mono 26"), 6000),
-            light("b", Some("Refractor"), Some("Color 20"), 5000),
-        ];
-        let found = instruments(&cameras.iter().collect::<Vec<_>>());
-        assert_eq!(
-            found
-                .iter()
-                .map(|part| part.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Mono 26", "Color 20"]
-        );
-        let focal = |path: &str, focal: f64| FrameMeta {
-            focal_length_mm: Some(focal),
-            ..light(path, Some("Scope"), Some("Camera"), 6000)
-        };
-        let reduced = [focal("a", 530.0), focal("b", 2000.0), focal("c", 533.0)];
-        let found = instruments(&reduced.iter().collect::<Vec<_>>());
-        assert_eq!(
-            found
-                .iter()
-                .map(|part| part.label.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "Scope with Camera, 530 mm, 6000 × 4000 pixels",
-                "Scope with Camera, 2000 mm, 6000 × 4000 pixels"
-            ]
-        );
-        assert_eq!(paths(&found[0]), ["a", "c"]);
-        // Lights of one telescope are one group.
-        assert_eq!(instruments(&refs[..1]).len(), 1);
-    }
-
-    #[test]
     fn a_filter_s_lights_from_two_telescopes_are_stacked_apart_and_fused() {
         let _settings = crate::test_support::POLICY_LOCK
             .lock()
@@ -4335,6 +4485,8 @@ mod tests {
             assert!(workspace.record(part).is_some());
         }
         assert!(!workspace.stacks().join("M42_Ha.fits").exists());
+        // No stack is on a canvas, so the next run lays it out.
+        assert!(workspace.kept_canvas("M42", &request).is_none());
         // Each telescope's progress says whose it is.
         assert!(
             said.iter().any(|report| matches!(
@@ -4367,6 +4519,129 @@ mod tests {
             assert!(!workspace.parts().join(format!("{part}.fits")).exists());
             assert!(workspace.record(part).is_none());
         }
+    }
+
+    /// Lights of one telescope of a mosaic of five panels in a row, as
+    /// their headers describe them. Neighboring panels overlap.
+    fn panel_light(telescope: &str, panel: i32, at: usize) -> FrameMeta {
+        FrameMeta {
+            path: PathBuf::from(format!("{telescope}-{panel}-{at}")),
+            object: Some(format!("Field Panel {panel}")),
+            filter: Some("Ha".to_string()),
+            telescope: Some(telescope.to_string()),
+            camera: Some("Camera".to_string()),
+            ra_deg: Some(80.0 + f64::from(panel)),
+            dec_deg: Some(0.0),
+            // 1.5 degrees across and 1.2 high.
+            width: Some(1500),
+            height: Some(1200),
+            image_scale_arcsec: Some(3.6),
+            ..FrameMeta::default()
+        }
+    }
+
+    #[test]
+    fn a_mosaic_s_lights_are_stacked_by_telescope_and_by_panels_that_touch() {
+        let folder = tempfile::tempdir().unwrap();
+        let workspace = Workspace::at(folder.path());
+        std::fs::create_dir_all(workspace.work()).unwrap();
+        let request = Request {
+            panels: (1..=5)
+                .map(|panel| format!("Field Panel {panel}"))
+                .collect(),
+            ..Request::default()
+        };
+        // The refractor has every panel but the fourth, and the reflector
+        // the second, the third and the fifth.
+        let mut lights: Vec<FrameMeta> = [1, 2, 3, 5]
+            .into_iter()
+            .flat_map(|panel| (0..3).map(move |at| panel_light("Refractor", panel, at)))
+            .collect();
+        lights.extend([2, 3, 5].map(|panel| panel_light("Reflector", panel, 0)));
+        let refs: Vec<&FrameMeta> = lights.iter().collect();
+        let telescopes = workspace
+            .picture_telescopes(&request, &refs, None, &Stop::new(), &mut |doing| {
+                panic!("no light needs a plate solve: {doing}")
+            })
+            .unwrap();
+        let pieces = telescopes.pieces(&request, &refs);
+        let described: Vec<(&str, usize, Vec<&str>)> = pieces
+            .iter()
+            .map(|piece| {
+                (
+                    piece.label.as_str(),
+                    piece.lights.len(),
+                    piece
+                        .panels
+                        .iter()
+                        .map(|panel| panel.trim_start_matches("Field Panel "))
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            described,
+            [
+                (
+                    "Refractor, Field Panel 1 and 2 more panels",
+                    9,
+                    vec!["1", "2", "3"]
+                ),
+                ("Refractor, Field Panel 5", 3, vec!["5"]),
+                (
+                    "Reflector, Field Panel 2 and Field Panel 3",
+                    2,
+                    vec!["2", "3"]
+                ),
+                ("Reflector, Field Panel 5", 1, vec!["5"]),
+            ]
+        );
+        let files: HashSet<&str> = pieces
+            .iter()
+            .map(|piece| piece.file_part.as_str())
+            .collect();
+        assert_eq!(files.len(), 4, "{files:?}");
+        // Panels that all touch are one stack, called by the telescope.
+        let touching: Vec<&FrameMeta> = refs
+            .iter()
+            .copied()
+            .filter(|light| target_name(light) != "Field Panel 5")
+            .collect();
+        let pieces = telescopes.pieces(&request, &touching);
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|piece| piece.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Refractor", "Reflector"]
+        );
+        assert!(!pieces[0].file_part.contains("Panel"));
+    }
+
+    /// A mosaic is wider than a frame but has the frames' pixels, and the
+    /// panel with the most frames does not pull its middle over.
+    #[test]
+    fn a_mosaic_s_scale_is_that_of_its_frames() {
+        let folder = tempfile::tempdir().unwrap();
+        let lights: Vec<FrameMeta> = (0..9)
+            .map(|at| panel_light("Refractor", 1, at))
+            .chain([panel_light("Refractor", 3, 0)])
+            .collect();
+        let refs: Vec<&FrameMeta> = lights.iter().collect();
+        let stack = folder.path().join("stack.fits");
+        let image = seiza_stacking::LinearImage::new(40, 10, 1, vec![1.0; 400]).unwrap();
+        let hint = |cards: &[seiza_fits::WriteHeaderCard]| {
+            seiza_stacking::write_linear_image_fits_f32(&stack, &image, &[], cards).unwrap();
+            mosaic_hint(&refs, &stack)
+        };
+        let plain = hint(&[]);
+        assert_eq!(plain.scale_arcsec_per_pixel, Some(3.6));
+        assert!((plain.center.unwrap().0 - 82.0).abs() < 1e-6);
+        let drizzled = hint(&[seiza_fits::WriteHeaderCard::new(
+            integrate::DRIZZLE_SCALE_CARD,
+            seiza_fits::HeaderValue::Integer(2),
+        )]);
+        assert_eq!(drizzled.scale_arcsec_per_pixel, Some(1.8));
     }
 
     /// Two filters, each from a telescope of its own, on a computer without
@@ -4433,7 +4708,7 @@ mod tests {
             .filter(|report| matches!(report, Progress::Ended { .. }))
             .count();
         assert_eq!(ended, 2);
-        assert!(workspace.kept_canvas("M42", Cover::OneFrame).is_none());
+        assert!(workspace.kept_canvas("M42", &request).is_none());
 
         // The stacks are kept for the next run.
         let again = workspace
@@ -4463,20 +4738,38 @@ mod tests {
             }),
         };
         let canvas = SharedCanvas::lay_out(&[&part], Cover::OneFrame, None, None).unwrap();
-        psf_studio_core::tools::write_json_atomic(
-            &workspace.canvas_path(),
-            &KeptCanvas {
-                target: "M42".to_string(),
-                canvas: canvas.clone(),
+        let request = |cover, panels: &[&str]| Request {
+            panels: panels.iter().map(|panel| panel.to_string()).collect(),
+            stacking: StackingChoices {
+                cover,
+                ..StackingChoices::default()
             },
-        )
-        .unwrap();
-        assert_eq!(workspace.kept_canvas("M42", Cover::OneFrame), Some(canvas));
-        assert_eq!(workspace.kept_canvas("M42", Cover::AllSky), None);
-        assert_eq!(workspace.kept_canvas("M31", Cover::OneFrame), None);
+            ..Request::default()
+        };
+        let one_frame = request(Cover::OneFrame, &[]);
+        workspace.keep_canvas("M42", &one_frame, &canvas).unwrap();
+        assert_eq!(workspace.kept_canvas("M42", &one_frame), Some(canvas));
+        let all_sky = request(Cover::AllSky, &[]);
+        assert_eq!(workspace.kept_canvas("M42", &all_sky), None);
+        assert_eq!(workspace.kept_canvas("M31", &one_frame), None);
+        // A mosaic's canvas covers all of its panels, whatever the choice
+        // for one target is, and is laid out again for other panels.
+        let mosaic = request(Cover::OneFrame, &["M42 East", "M42 West"]);
+        assert_eq!(mosaic.cover(), Cover::AllSky);
+        let part = part.solution.unwrap();
+        let canvas = SharedCanvas::of_stack(&part, mosaic.cover(), "a stack");
+        workspace.keep_canvas("M42", &mosaic, &canvas).unwrap();
+        let listed_otherwise = request(Cover::OneFrame, &["m42 west", "M42 East"]);
+        assert_eq!(
+            workspace.kept_canvas("M42", &listed_otherwise),
+            Some(canvas)
+        );
+        let more = request(Cover::OneFrame, &["M42 East", "M42 West", "M42 South"]);
+        assert_eq!(workspace.kept_canvas("M42", &more), None);
+        assert_eq!(workspace.kept_canvas("M42", &all_sky), None);
         // Stacking every frame again keeps it, so the crop stays in place.
         workspace.forget_builds();
-        assert!(workspace.kept_canvas("M42", Cover::OneFrame).is_some());
+        assert!(workspace.kept_canvas("M42", &mosaic).is_some());
     }
 
     #[test]

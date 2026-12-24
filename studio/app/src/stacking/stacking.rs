@@ -301,8 +301,8 @@ pub(super) fn filter_label(channel: &ChannelSummary) -> &str {
 
 /// What a run does with the lights of `target` when they are from more than
 /// one telescope or camera, as sentences for the start page. Empty when the
-/// stacked filters' lights are from one, and for a mosaic, whose lights are
-/// stacked together. `catalog` says whether the star catalog, which
+/// stacked filters' lights are from one. `catalog` says whether the star
+/// catalog, which
 /// fusing plate solves with, is on this computer; it is asked only when
 /// stacks are to be fused or placed on the same pixels.
 pub(super) fn telescopes_note(
@@ -311,9 +311,6 @@ pub(super) fn telescopes_note(
     catalog: impl FnOnce() -> bool,
 ) -> Option<String> {
     use psf_stacking::workspace::Telescopes;
-    if request.is_mosaic() {
-        return None;
-    }
     let several: Vec<&ChannelSummary> = target
         .channels
         .iter()
@@ -2498,8 +2495,8 @@ mod tests {
         // The catalog is not asked about when nothing is fused.
         let said = telescopes_note(&target, &together, || panic!("not asked")).unwrap();
         assert!(said.contains("They are stacked as one stack"), "{said}");
-        // A filter that is left out, a mosaic, and lights of one telescope
-        // need no sentence.
+        // A filter that is left out and lights of one telescope need no
+        // sentence.
         let left_out = Request {
             leave_out: vec!["Ha".to_string()],
             ..Request::default()
@@ -2509,7 +2506,11 @@ mod tests {
             panels: vec!["Field 1".to_string(), "Field 2".to_string()],
             ..Request::default()
         };
-        assert_eq!(telescopes_note(&target, &mosaic, || true), None);
+        // A mosaic's lights are stacked by telescope too.
+        assert_eq!(
+            telescopes_note(&target, &mosaic, || true),
+            telescopes_note(&target, &request, || true)
+        );
 
         // Filters that are each from one telescope, but not the same one,
         // are placed on the same pixels.

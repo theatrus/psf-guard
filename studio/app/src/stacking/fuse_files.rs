@@ -19,7 +19,7 @@ use psf_stacking::fuse::{
 };
 use psf_studio_core::calibration::PointingHint;
 use psf_studio_core::color::StackColorRole;
-use psf_studio_core::prepare::{fused_stack_file, FusedPart, StackFile};
+use psf_studio_core::prepare::{fused_stack_file, stack_maps_path_beside, FusedPart, StackFile};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -373,6 +373,19 @@ fn place(
         }
     };
     let stack = fused_stack_file(&channel.stacks, fused.grid, &made, folder)?;
+    // The maps go first, so the stack is never without its own.
+    let maps = stack_maps_path_beside(&stack.path);
+    match std::fs::rename(stack_maps_path_beside(&written), &maps) {
+        Ok(()) => {}
+        // Stacks without maps make one without: those of an earlier stack
+        // do not describe it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if maps.is_file() {
+                std::fs::remove_file(&maps)?;
+            }
+        }
+        Err(error) => return Err(error.into()),
+    }
     std::fs::rename(&written, &stack.path)?;
     psf_studio_core::tools::write_json_atomic(&summary_path(&stack.path), &fused)
         .map_err(|why| anyhow::anyhow!(why))?;

@@ -165,6 +165,10 @@ impl From<String> for ChannelError {
     }
 }
 
+/// The card of a drizzled stack with how many of its pixels are across one
+/// pixel of its frames.
+pub const DRIZZLE_SCALE_CARD: &str = "DRIZSCAL";
+
 /// Remove a checkpoint's files.
 fn remove_checkpoint(outputs: &ChannelOutputs) {
     let _ = std::fs::remove_file(&outputs.checkpoint_context);
@@ -1190,6 +1194,15 @@ pub fn integrate_channel(
             )
             .with_comment("rejected input frames"),
         );
+        if drizzle_scale > 1 {
+            output_cards.push(
+                seiza_fits::WriteHeaderCard::new(
+                    DRIZZLE_SCALE_CARD,
+                    seiza_fits::HeaderValue::Integer(i64::from(drizzle_scale)),
+                )
+                .with_comment("drizzled pixels across a frame's pixel"),
+            );
+        }
         let exposures = accepted_exposures(&ledger);
         let progressive = snr::ProgressiveSnr::for_group(order, points, &exposures, group.mosaic);
         output_cards.push(
