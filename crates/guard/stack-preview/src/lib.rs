@@ -1004,6 +1004,8 @@ pub struct StackPreviewManager<S: StackHost> {
     stop_record: journal::StopRecord,
     /// One look at a time for a re-apply to start.
     reapply_looks: reapply::Looks,
+    /// Queuing a re-apply's run and recording it, as one step.
+    reapply_starts: reapply::Starts,
     /// Whether the journal put back what waited before the restart.
     journal_restored: journal::Restored,
     /// Builds a restart could not prepare yet, retried for a while.
@@ -1042,6 +1044,7 @@ impl<S: StackHost> StackPreviewManager<S> {
             line: psf_guard_core::job_line::JobLine::new(),
             stop_record: journal::StopRecord::default(),
             reapply_looks: reapply::Looks::default(),
+            reapply_starts: reapply::Starts::default(),
             journal_restored: journal::Restored::default(),
             deferred_restores: journal::DeferredRestores::default(),
             stretch_runs: stretch::StretchRuns::default(),

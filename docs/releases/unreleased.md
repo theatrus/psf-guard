@@ -25,3 +25,6 @@
   [Choose the sky in the picture](../../studio/README.md#choose-the-sky-in-the-picture).
 - The FITS header of a fused stack lists the name, camera, frames and share of
   each stack it was made from.
+- When you apply processing to a stack just as PSF Guard starts to repeat the
+  old settings on it, PSF Guard now always stops its own run. Sometimes that
+  run stayed in the line and used the tools for a result nobody would see.

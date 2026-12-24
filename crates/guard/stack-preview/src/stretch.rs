@@ -1562,6 +1562,8 @@ pub(super) struct StackRevision<'a> {
 /// moves it up to the place it held. `still_wanted` is asked again once the
 /// tools are probed, under the selection lock, together with whether the
 /// revision's carry still waits: whatever a person did meanwhile wins.
+/// `record` is called with the run's id before the run is queued, so its
+/// end and whatever drops the re-apply find it.
 pub(super) async fn start_reapply<S: StackHost>(
     state: &Arc<S>,
     ctx: &dyn StackCatalog,
@@ -1569,6 +1571,7 @@ pub(super) async fn start_reapply<S: StackHost>(
     request: StackViewProcessingRequest,
     personal: bool,
     still_wanted: &(dyn Fn() -> bool + Send + Sync),
+    record: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<ReapplyStart, String> {
     let StackRevision {
         job_id,
@@ -1600,6 +1603,7 @@ pub(super) async fn start_reapply<S: StackHost>(
         &source.key,
         &source.revision,
     );
+    let _starts = state.stack_previews().reapply_starts.hold();
     // Asked for on this revision, as a person's Apply would be, so the run
     // becomes the selection when it lands; the carried result stays until
     // then.
@@ -1623,6 +1627,7 @@ pub(super) async fn start_reapply<S: StackHost>(
     let Some(token) = state.stack_previews().stretch_runs.begin(&stretch_id) else {
         // A person's run of this very request is under way: it is the
         // re-apply.
+        record(&stretch_id);
         return Ok(ReapplyStart::Queued(stretch_id));
     };
     let origin = super::journal::JournaledStackJob::Processing {
@@ -1644,6 +1649,7 @@ pub(super) async fn start_reapply<S: StackHost>(
         source.scope.label(),
         ctx.catalog().id.as_str()
     );
+    record(&stretch_id);
     start_run(
         state,
         StackLocation {
