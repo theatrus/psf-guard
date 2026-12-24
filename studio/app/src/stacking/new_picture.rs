@@ -7,11 +7,13 @@
 //! holds a stack or the stars of one. **Open picture** prepares the picture
 //! from the list as it stands.
 
+use super::fuse_files::{several_telescopes, Optics};
 use super::open::Holds;
 use super::page::{unavailable, ListRow, SettingRow};
 use super::widgets::Panel;
 use super::Studio;
 use gpui::{div, prelude::*, AnyElement, Context, PathPromptOptions, SharedString};
+use psf_stacking::fuse::Cover;
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::osc::OscMode;
 use psf_studio_core::prepare::{channel_of_file, default_split_of_file, FileMarks};
@@ -52,6 +54,7 @@ pub(super) enum Read {
 pub(super) struct ChosenStack {
     pub path: PathBuf,
     pub read: Read,
+    pub optics: Optics,
     /// The channel a person chose for one channel's stack.
     pub role: Option<StackColorRole>,
     /// The split a person chose for a one-shot-color stack.
@@ -84,6 +87,7 @@ impl ChosenStack {
             holds: shown.unwrap_or(Holds::Stack),
             shown: shown.is_some(),
             kept: false,
+            optics: Optics::of(&path),
             path,
             read,
             role: None,
@@ -115,6 +119,9 @@ impl ChosenStack {
 #[derive(Default)]
 pub struct StackFiles {
     files: Vec<ChosenStack>,
+    /// The part of the sky the picture covers when a channel has several
+    /// stacks.
+    cover: Cover,
 }
 
 /// One of the two lists of stack files a person edits.
@@ -138,6 +145,9 @@ pub struct PictureFiles {
     /// read. A run that prepares the picture writes it again.
     read_at: Option<std::time::SystemTime>,
     files: Vec<ChosenStack>,
+    /// The part of the sky the picture covers when a channel has several
+    /// stacks.
+    cover: Cover,
     /// Whether a person changed the list since it was read.
     edited: bool,
     /// Whether a run was started to prepare the picture from the list.
@@ -289,11 +299,9 @@ pub(super) fn problems(files: &[ChosenStack]) -> Vec<String> {
     problems
 }
 
-/// What Studio does with the channels that have more than one stack on the
-/// list, a sentence for each: their stacks are fused into one. `catalog`
-/// says whether the star catalog, which fusing plate solves with, is on
-/// this computer; it is asked only when a channel has several stacks.
-pub(super) fn fusing(files: &[ChosenStack], catalog: impl FnOnce() -> bool) -> Vec<String> {
+/// The channels with more than one stack on the list, each with the names
+/// of its files.
+fn fused_channels(files: &[ChosenStack]) -> Vec<(StackColorRole, Vec<String>)> {
     let mut of_role: Vec<(StackColorRole, Vec<String>)> = Vec::new();
     for file in files.iter().filter(|file| file.holds == Holds::Stack) {
         for role in file.roles() {
@@ -304,10 +312,42 @@ pub(super) fn fusing(files: &[ChosenStack], catalog: impl FnOnce() -> bool) -> V
         }
     }
     of_role.retain(|(_, names)| names.len() > 1);
-    if of_role.is_empty() {
+    of_role
+}
+
+/// Whether Studio places the stacks on the list on one canvas: a channel
+/// has several, or they may be from several telescopes.
+fn share_a_canvas(files: &[ChosenStack]) -> bool {
+    !fused_channels(files).is_empty()
+        || several_telescopes(
+            &files
+                .iter()
+                .filter(|file| file.holds == Holds::Stack)
+                .map(|file| file.optics.clone())
+                .collect::<Vec<_>>(),
+        )
+}
+
+/// What Studio does with the channels that have more than one stack on the
+/// list, a sentence for each: their stacks are fused into one. `catalog`
+/// says whether the star catalog, which fusing plate solves with, is on
+/// this computer; it is asked only when Studio needs it. Stacks from
+/// different telescopes, one for each channel, are placed on the same
+/// pixels, which needs it too.
+pub(super) fn fusing(files: &[ChosenStack], catalog: impl FnOnce() -> bool) -> Vec<String> {
+    let of_role = fused_channels(files);
+    if !share_a_canvas(files) {
         return Vec::new();
     }
     let installed = catalog();
+    if of_role.is_empty() {
+        return vec![if installed {
+            "The stacks are from different telescopes or cameras. Studio plate solves them and places them on the same pixels."
+        } else {
+            "The stacks are from different telescopes or cameras. Lining them up may need the star catalog, which is not installed. Install it in Settings."
+        }
+        .to_string()];
+    }
     of_role
         .into_iter()
         .map(|(role, names)| {
@@ -442,6 +482,55 @@ impl Studio {
         found
     }
 
+    /// Chooses the part of the sky the picture of `list` covers.
+    pub(super) fn set_cover(&mut self, list: Listed, cover: Cover) {
+        match list {
+            Listed::NewPicture => self.new_picture.cover = cover,
+            Listed::OpenPicture if self.picture_files.cover != cover => {
+                self.picture_files.cover = cover;
+                self.picture_files.edited = true;
+                self.picture_files.changes += 1;
+            }
+            Listed::OpenPicture => {}
+        }
+    }
+
+    /// The choice of the part of the sky a picture covers. `None` for a
+    /// list whose picture has the frame of its first stack.
+    fn cover_row(&self, list: Listed, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (files, chosen, id) = match list {
+            Listed::NewPicture => (
+                &self.new_picture.files,
+                self.new_picture.cover,
+                "start-files-cover",
+            ),
+            Listed::OpenPicture => (
+                &self.picture_files.files,
+                self.picture_files.cover,
+                "setup-files-cover",
+            ),
+        };
+        if !share_a_canvas(files) {
+            return None;
+        }
+        let buttons = Cover::ALL.into_iter().enumerate().map(|(at, cover)| {
+            Self::act(cover.label(), (id, at), chosen == cover, cx, move |this| {
+                this.set_cover(list, cover)
+            })
+        });
+        let moves = match list {
+            Listed::OpenPicture => {
+                " Changing this moves the picture's crop and masks off their places."
+            }
+            Listed::NewPicture => "",
+        };
+        Some(
+            SettingRow::new("Sky in the picture", Self::choice_flow().children(buttons))
+                .note(SharedString::from(format!("{}{moves}", chosen.help())))
+                .into_any_element(),
+        )
+    }
+
     /// Takes the stack file `path` off `list`, or every file a person can
     /// take off with `None`. A file the open picture already has stays.
     pub(super) fn remove_listed_files(&mut self, list: Listed, path: Option<&Path>) {
@@ -472,7 +561,7 @@ impl Studio {
             self.say("Not opened: add the stack files first");
             return false;
         }
-        self.open_files_as(files, &modes, &marks, &roles)
+        self.open_files_as(files, &modes, &marks, &roles, self.new_picture.cover)
     }
 
     /// Reads Setup's list of the open picture's stack files again when
@@ -506,6 +595,7 @@ impl Studio {
         let stacked = psf_studio_core::workspace::stacking_folder(&store).join("stacks");
         self.picture_files = PictureFiles {
             files: saved_picture_files(&folder, &stacked),
+            cover: super::fuse_files::picture_cover(&folder).unwrap_or_default(),
             store: Some(store),
             read_at: written,
             edited: false,
@@ -633,7 +723,14 @@ impl Studio {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let started = self.prepare_files_here(&name, paths, splits, marks, roles);
+        let started = self.prepare_files_here(
+            &name,
+            paths,
+            splits,
+            marks,
+            roles,
+            Some(self.picture_files.cover),
+        );
         self.picture_files.applying = started;
         started
     }
@@ -678,6 +775,7 @@ impl Studio {
             "problems": problems(&list.files),
             "fusing": fusing(&list.files, super::settings::star_catalog_installed),
             "fused": self.fused_sentences(),
+            "cover": list.cover,
         })
     }
 
@@ -739,6 +837,7 @@ impl Studio {
                     .into_iter()
                     .map(|note| Self::note(SharedString::from(note))),
                 )
+                .children(self.cover_row(Listed::OpenPicture, cx))
                 .child(
                     Self::action_line()
                         .child(
@@ -813,6 +912,7 @@ impl Studio {
             })).collect::<Vec<_>>(),
             "problems": problems(files),
             "fusing": fusing(files, super::settings::star_catalog_installed),
+            "cover": self.new_picture.cover,
         })
     }
 
@@ -1000,6 +1100,7 @@ impl Studio {
         for note in fusing(files, super::settings::star_catalog_installed) {
             rows.push(Self::note(SharedString::from(note)).into_any_element());
         }
+        rows.extend(self.cover_row(Listed::NewPicture, cx));
         let open = Self::button("Open picture", "start-files-open", false);
         rows.push(
             Self::action_line()
@@ -1019,8 +1120,13 @@ impl Studio {
         if ready {
             rows.push(
                 Self::note(SharedString::from(format!(
-                    "Channels: {}. Files are registered to the first stack.",
-                    channels_line(files)
+                    "Channels: {}. {}",
+                    channels_line(files),
+                    if share_a_canvas(files) {
+                        "Every channel is placed on the same pixels."
+                    } else {
+                        "Files are registered to the first stack."
+                    }
                 )))
                 .into_any_element(),
             );
@@ -1037,6 +1143,7 @@ mod tests {
         ChosenStack {
             path: PathBuf::from(format!("/stacks/{name}")),
             read,
+            optics: Optics::default(),
             role: None,
             mode: None,
             holds: Holds::Stack,
@@ -1175,6 +1282,22 @@ mod tests {
         );
         // The catalog is asked for only when something is fused.
         assert!(fusing(&[wide.clone(), oiii.clone()], || unreachable!()).is_empty());
+
+        // One stack for each channel, from telescopes with different pixel
+        // scales, is placed on the same pixels.
+        let scaled = |file: &ChosenStack, scale| ChosenStack {
+            optics: Optics {
+                scale: Some(scale),
+                ..Optics::default()
+            },
+            ..file.clone()
+        };
+        let apart = [scaled(&wide, 1.2), scaled(&oiii, 1.0)];
+        assert!(share_a_canvas(&apart));
+        assert!(fusing(&apart, || true)[0].contains("places them on the same pixels"));
+        assert!(fusing(&apart, || false)[0].contains("may need the star catalog"));
+        let alike = [scaled(&wide, 1.2), scaled(&oiii, 1.19)];
+        assert!(fusing(&alike, || unreachable!()).is_empty());
 
         // A one-shot-color stack's channel is fused with a mono stack of it.
         let mut color = stack("M42_OSC.fits", Read::OneShotColor(OscMode::HaOiii));
