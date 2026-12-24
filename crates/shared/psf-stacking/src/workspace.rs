@@ -22,7 +22,11 @@
 //!   every frame again;
 //! - `work/parts/`: for a filter whose lights are from more than one
 //!   telescope or camera, each one's stack, which the filter's stack is
-//!   fused from ([`crate::fuse`]).
+//!   fused from ([`crate::fuse`]);
+//! - `canvas.json`: for lights from more than one telescope, the part of
+//!   the sky and the pixels every filter is placed on;
+//! - `stacks/placed/`: the stacks of filters with one telescope's lights,
+//!   placed on that canvas.
 //!
 //! [`Workspace::run`] is both the first build and every later one: it reads
 //! the folders again and builds only the stacks whose frames or calibration
@@ -31,6 +35,7 @@
 use crate::calibration::{AppliedCalibration, CalibrationKind, CalibrationMode};
 use crate::concurrency::Stop;
 use crate::frame_headers::FrameMeta;
+use crate::fuse::{Cover, SharedCanvas, StackPart};
 use crate::stacking::integrate::{self, ChannelEvents, RestoredFrames};
 use crate::stacking::{
     channel, execution, reference, snr, source_fingerprint, FinalPassProgress, PreparedFrame,
@@ -101,6 +106,9 @@ pub struct StackingChoices {
     /// What a run does with a filter's lights from more than one telescope
     /// or camera.
     pub telescopes: Telescopes,
+    /// The part of the sky the stacks cover when the lights are from more
+    /// than one telescope.
+    pub cover: Cover,
 }
 
 /// What a run does with a filter's lights from more than one telescope or
@@ -332,6 +340,33 @@ impl StackingChoices {
                     vec![Setting::new("telescopes", Telescopes::Together)],
                 ),
             ]),
+        });
+        groups.push(ChoiceGroup {
+            key: "cover".into(),
+            legend: "Sky in the picture".into(),
+            help: Some(
+                "What a picture from several telescopes covers. Every filter is placed on the same pixels. The picture keeps its frame when you add lights later. Changing this for a picture you have edited moves its crop and masks off their places."
+                    .into(),
+            ),
+            applies_when: Some(Condition {
+                path: "telescopes".into(),
+                equals: Some(json(&Telescopes::Fuse)),
+            }),
+            needs_grades: false,
+            section: None,
+            short: None,
+            control: options(
+                Cover::ALL
+                    .into_iter()
+                    .map(|cover| {
+                        option(
+                            cover.label(),
+                            cover.help().to_string(),
+                            vec![Setting::new("cover", cover)],
+                        )
+                    })
+                    .collect(),
+            ),
         });
         let mut sections = method.sections;
         sections.push(ChoiceSection {
@@ -1549,6 +1584,33 @@ impl Outcome {
             .collect()
     }
 
+    /// Adds what became of one filter, and says it for the progress.
+    fn take(
+        &mut self,
+        filter: Option<String>,
+        built: Result<ChannelStack, String>,
+    ) -> FilterResult {
+        match built {
+            Ok(stack) => {
+                let (accepted, frames) = (stack.accepted, stack.frames);
+                let result = if stack.built {
+                    FilterResult::Built { accepted, frames }
+                } else {
+                    FilterResult::UpToDate { accepted, frames }
+                };
+                self.channels.push(stack);
+                result
+            }
+            Err(error) => {
+                self.failed.push(FailedChannel {
+                    filter,
+                    error: error.clone(),
+                });
+                FilterResult::Failed(error)
+            }
+        }
+    }
+
     /// Whether this run built or removed any stack, so that a picture
     /// made from the stacks needs preparing again.
     pub fn changed(&self) -> bool {
@@ -1661,6 +1723,39 @@ struct FusedFrom {
     fingerprint: String,
 }
 
+/// The canvas a picture from several telescopes is on, kept so that every
+/// later stack is placed on it too.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KeptCanvas {
+    /// The target the canvas was laid out for.
+    target: String,
+    canvas: SharedCanvas,
+}
+
+/// A filter's stacks, one for each telescope its lights are from, before
+/// they are placed on the picture's canvas.
+struct Stacked<'a> {
+    /// The filter as progress and the outcome have it.
+    label: String,
+    build: ChannelBuild<'a>,
+    stacks: TelescopeStacks,
+}
+
+/// The stacks of the telescopes a filter's lights are from.
+struct TelescopeStacks {
+    parts: Vec<TelescopeStack>,
+    /// The part whose pixels the filter's stack was on after the last run.
+    before: Option<usize>,
+}
+
+/// The stack of one telescope's lights of a filter.
+struct TelescopeStack {
+    /// The stack's file name without its extension.
+    name: String,
+    stack: ChannelStack,
+    part: StackPart,
+}
+
 /// A stacking workspace's folder.
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -1695,6 +1790,23 @@ impl Workspace {
 
     fn work(&self) -> PathBuf {
         self.root.join("work")
+    }
+
+    /// Where a filter's stack is written after it was placed on the
+    /// picture's canvas, when all of its lights are from one telescope. The
+    /// stack itself stays in [`Self::stacks`], so new lights extend it.
+    fn placed(&self) -> PathBuf {
+        self.stacks().join("placed")
+    }
+
+    fn canvas_path(&self) -> PathBuf {
+        self.root.join("canvas.json")
+    }
+
+    fn kept_canvas(&self, target: &str, cover: Cover) -> Option<SharedCanvas> {
+        let text = std::fs::read(self.canvas_path()).ok()?;
+        let kept: KeptCanvas = serde_json::from_slice(&text).ok()?;
+        (kept.target == target && kept.canvas.cover == cover).then_some(kept.canvas)
     }
 
     /// Where the stacks of one telescope's lights are written, for a
@@ -1861,6 +1973,26 @@ impl Workspace {
             removed: Vec::new(),
         };
         let mut kept = HashSet::new();
+        // The telescopes the picture's lights are from. A mosaic's panels
+        // are laid out on one canvas already, whatever telescope each was
+        // taken with.
+        let telescopes = match (request.stacking.telescopes, request.is_mosaic()) {
+            (Telescopes::Fuse, false) => {
+                let stacked: Vec<&FrameMeta> = lights
+                    .iter()
+                    .copied()
+                    .filter(|light| {
+                        target.channels.iter().any(|channel| {
+                            !request.leaves_out(channel)
+                                && same_filter(&filter_name(light), &channel.filter)
+                        })
+                    })
+                    .collect();
+                instruments(&stacked)
+            }
+            _ => Vec::new(),
+        };
+        let mut waiting: Vec<Stacked> = Vec::new();
         if target
             .channels
             .iter()
@@ -1926,38 +2058,50 @@ impl Workspace {
                     doing,
                 })
             };
-            // A mosaic's panels are laid out on one canvas, whatever
-            // telescope each was taken with.
-            let parts = match (request.stacking.telescopes, request.is_mosaic()) {
-                (Telescopes::Fuse, false) => instruments(&frames),
-                _ => Vec::new(),
-            };
-            let built = if parts.len() > 1 {
-                build.run_fused(&parts, &mut kept, &mut doing)
-            } else {
-                build.run(&frames, &mut doing)
-            };
-            let result = match built {
-                Ok(Some(stack)) => {
-                    let (accepted, frames) = (stack.accepted, stack.frames);
-                    let result = if stack.built {
-                        FilterResult::Built { accepted, frames }
-                    } else {
-                        FilterResult::UpToDate { accepted, frames }
-                    };
-                    outcome.channels.push(stack);
-                    result
+            if telescopes.len() > 1 {
+                match build.run_telescopes(&frames, &telescopes, &mut kept, &mut doing) {
+                    Ok(Some(stacks)) => {
+                        doing("stacked. It is placed with the other filters next".to_string());
+                        waiting.push(Stacked {
+                            label: filter,
+                            build,
+                            stacks,
+                        });
+                    }
+                    Ok(None) => return Err(STOPPED.to_string()),
+                    Err(error) => {
+                        let result = outcome.take(channel.filter.clone(), Err(error));
+                        progress(Progress::Ended { filter, result });
+                    }
                 }
-                Ok(None) => return Err(STOPPED.to_string()),
-                Err(error) => {
-                    outcome.failed.push(FailedChannel {
-                        filter: channel.filter.clone(),
-                        error: error.clone(),
-                    });
-                    FilterResult::Failed(error)
-                }
+                continue;
+            }
+            let Some(built) = build.run(&frames, &mut doing).transpose() else {
+                return Err(STOPPED.to_string());
             };
+            let result = outcome.take(channel.filter.clone(), built);
             progress(Progress::Ended { filter, result });
+        }
+        if !waiting.is_empty() {
+            let canvas = self.canvas_of(&mut waiting, &target.name, &options, stop, progress)?;
+            for filter in waiting {
+                let label = filter.label.clone();
+                let channel = filter.build.filter.clone();
+                let placed = filter.place(canvas.as_ref(), &mut kept, &mut |doing| {
+                    progress(Progress::Filter {
+                        filter: label.clone(),
+                        doing,
+                    })
+                });
+                let Some(placed) = placed.transpose() else {
+                    return Err(STOPPED.to_string());
+                };
+                let result = outcome.take(channel, placed);
+                progress(Progress::Ended {
+                    filter: label,
+                    result,
+                });
+            }
         }
         outcome.removed = self.remove_other_stacks(&kept);
         outcome.finished_at = std::time::SystemTime::now()
@@ -1982,6 +2126,77 @@ impl Workspace {
         Ok(outcome)
     }
 
+    /// The canvas the stacks of `filters` are placed on: the one the
+    /// picture has, or one laid out for the stacks now. `None` when no
+    /// stack could be plate solved.
+    ///
+    /// A picture with stacks from before it had a canvas stays on the
+    /// pixels of its first filter's stack.
+    fn canvas_of(
+        &self,
+        filters: &mut [Stacked],
+        target: &str,
+        options: &RunOptions,
+        stop: &Stop,
+        progress: &mut (dyn FnMut(Progress) + Send),
+    ) -> Result<Option<SharedCanvas>, String> {
+        let cover = filters[0].build.request.stacking.cover;
+        if let Some(kept) = self.kept_canvas(target, cover) {
+            return Ok(Some(kept));
+        }
+        for filter in filters.iter_mut() {
+            for part in &mut filter.stacks.parts {
+                if stop.requested() {
+                    return Err(STOPPED.to_string());
+                }
+                // A stack that cannot be solved is reported when its
+                // filter is placed.
+                let _ = crate::fuse::solve_part(
+                    &mut part.part,
+                    options.catalogs.as_deref(),
+                    &mut |doing| {
+                        progress(Progress::Filter {
+                            filter: filter.label.clone(),
+                            doing,
+                        })
+                    },
+                );
+            }
+        }
+        let mut solved: Vec<&StackPart> = Vec::new();
+        let mut before = None;
+        for filter in filters.iter() {
+            for (at, part) in filter.stacks.parts.iter().enumerate() {
+                if part.part.solution.is_some() {
+                    if before.is_none() && filter.stacks.before == Some(at) {
+                        before = Some(solved.len());
+                    }
+                    solved.push(&part.part);
+                }
+            }
+        }
+        if solved.is_empty() {
+            return Ok(None);
+        }
+        let most = crate::fuse::largest_canvas(
+            filters
+                .iter()
+                .map(|filter| filter.stacks.parts.len())
+                .max()
+                .unwrap_or(1),
+            1,
+        );
+        let canvas = SharedCanvas::lay_out(&solved, cover, before, most)?;
+        psf_studio_core::tools::write_json_atomic(
+            &self.canvas_path(),
+            &KeptCanvas {
+                target: target.to_string(),
+                canvas: canvas.clone(),
+            },
+        )?;
+        Ok(Some(canvas))
+    }
+
     /// Remove the stacks, records and checkpoints of filters the inputs no
     /// longer have. Only files this module wrote are removed.
     fn remove_other_stacks(&self, kept: &HashSet<String>) -> Vec<String> {
@@ -1998,6 +2213,13 @@ impl Workspace {
                 continue;
             }
             let _ = std::fs::remove_file(entry.path());
+            if let Some(name) = name.strip_suffix(PLACED) {
+                let stack = format!("{name}.fits");
+                if std::fs::remove_file(self.placed().join(&stack)).is_ok() {
+                    removed.push(stack);
+                }
+                continue;
+            }
             let stack = format!("{name}.fits");
             let _ = std::fs::remove_file(self.parts().join(&stack));
             if std::fs::remove_file(self.stacks().join(&stack)).is_ok() {
@@ -2009,6 +2231,9 @@ impl Workspace {
         removed
     }
 }
+
+/// What the record of a placed stack has after the stack's name.
+const PLACED: &str = ".placed";
 
 /// The error a stopped run ends with.
 pub const STOPPED: &str = "Stopped";
@@ -2145,153 +2370,80 @@ impl ChannelBuild<'_> {
         }
     }
 
-    /// Build the stack of each telescope in `parts`, then fuse them into
-    /// the filter's stack, or leave it when it is already fused from these
-    /// stacks. `kept` hears each stack's name, so its files stay. `None`
-    /// when the run was stopped.
-    fn run_fused(
+    /// Build the stack of each telescope the filter's `lights` are from.
+    /// `telescopes` are those of the whole picture. `kept` hears each
+    /// stack's name, so its files stay. Returns the stacks and which of them
+    /// the filter's stack was on the pixels of before, or `None` when the
+    /// run was stopped.
+    fn run_telescopes(
         &self,
-        parts: &[InstrumentLights],
+        lights: &[&FrameMeta],
+        telescopes: &[InstrumentLights],
         kept: &mut HashSet<String>,
         progress: &mut (dyn FnMut(String) + Send),
-    ) -> Result<Option<ChannelStack>, String> {
-        // The filter's stack from before it was fused: one telescope's
-        // stack, or all of the lights stacked together.
+    ) -> Result<Option<TelescopeStacks>, String> {
+        let parts = instruments(lights);
+        // The filter's stack from before this run: one telescope's stack,
+        // all of the lights stacked together, or a fused stack.
         let one_stack = self.workspace.record(&self.name);
-        let before = self.workspace.fused_record(&self.name);
+        let fused = self.workspace.fused_record(&self.name);
+        let has = |part: &InstrumentLights, path: &Path| {
+            part.lights.iter().any(|light| light.path == path)
+        };
         let mut stacks = Vec::with_capacity(parts.len());
-        for part in parts {
-            let build = ChannelBuild {
-                workspace: self.workspace,
+        for part in &parts {
+            // A telescope is called the same for every filter.
+            let label = telescopes
+                .iter()
+                .find(|telescope| has(telescope, &part.lights[0].path))
+                .map_or_else(|| part.label.clone(), |telescope| telescope.label.clone());
+            // The stack of a filter with one telescope's lights is built
+            // where it is without the others, so that adding a telescope
+            // to the picture does not stack its lights again.
+            let own = (parts.len() > 1).then(|| ChannelBuild {
                 index: self.index.clone(),
-                request: self.request,
-                options: self.options,
-                library: self.library,
                 filter: self.filter.clone(),
                 name: format!("{}.{}", self.name, part.file_part),
                 folder: self.workspace.parts(),
                 reference_of: one_stack.as_ref(),
-                stacked: self.stacked,
-                ids: self.ids,
-                stop: self.stop,
-            };
+                ..*self
+            });
+            let build = own.as_ref().unwrap_or(self);
             kept.insert(build.name.clone());
             let built = build
                 .run(&part.lights, &mut |doing| {
-                    progress(format!("{}: {doing}", part.label))
+                    progress(format!("{label}: {doing}"))
                 })
-                .map_err(|error| format!("{}: {error}", part.label))?;
+                .map_err(|error| format!("{label}: {error}"))?;
             let Some(stack) = built else {
                 return Ok(None);
             };
-            stacks.push((build.name, stack));
+            stacks.push(TelescopeStack {
+                name: build.name.clone(),
+                part: StackPart {
+                    path: stack.path.clone(),
+                    label,
+                    hint: pointing_hint(&part.lights, &stack.path),
+                    solution: None,
+                },
+                stack,
+            });
         }
-        let from: Vec<FusedFrom> = stacks
-            .iter()
-            .map(|(name, stack)| FusedFrom {
-                name: name.clone(),
-                fingerprint: source_fingerprint(&stack.path),
-            })
-            .collect();
-        let fused_with = crate::fuse::made_with();
-        let up_to_date = before.as_ref().filter(|record| {
-            record.fused_with == fused_with && record.parts == from && self.stack_path().is_file()
-        });
-        let (fused, built) = match up_to_date {
-            Some(record) => (record.fused.clone(), false),
-            None => {
-                // The picture stays on the pixels it is edited on: those
-                // of the telescope the filter's stack was on before.
-                let grid = match (&before, &one_stack) {
-                    (Some(record), _) => record
-                        .parts
-                        .get(record.fused.grid)
-                        .and_then(|on| from.iter().position(|part| part.name == on.name)),
-                    (None, Some(record)) => record.lights.first().and_then(|reference| {
-                        parts.iter().position(|part| {
-                            part.lights.iter().any(|light| light.path == reference.path)
-                        })
-                    }),
-                    (None, None) => None,
-                };
-                let inputs: Vec<crate::fuse::StackPart> = parts
-                    .iter()
-                    .zip(&stacks)
-                    .map(|(part, (_, stack))| crate::fuse::StackPart {
-                        path: stack.path.clone(),
-                        label: part.label.clone(),
-                        hint: pointing_hint(&part.lights, &stack.path),
-                        solution: None,
-                    })
-                    .collect();
-                let Some(fused) = crate::fuse::fuse_stacks(
-                    &inputs,
-                    &self.stack_path(),
-                    &crate::fuse::FuseOptions {
-                        catalogs: self.options.catalogs.as_deref(),
-                        grid,
-                    },
-                    self.stop,
-                    progress,
-                )
-                .map_err(|error| {
-                    format!(
-                        "{error}. To stack the telescopes' lights as one stack, choose Stack \
-                         together under Lights from several telescopes"
-                    )
-                })?
-                else {
-                    return Ok(None);
-                };
-                psf_studio_core::tools::write_json_atomic(
-                    &self.workspace.record_path(&self.name),
-                    &FusedRecord {
-                        fused_with,
-                        parts: from,
-                        fused: fused.clone(),
-                    },
-                )?;
-                // A stack of all the lights together had a clipping map,
-                // which is not this stack's.
-                let _ = std::fs::remove_file(
-                    self.workspace
-                        .work()
-                        .join(format!("{}.clipped.fits", self.name)),
-                );
-                (fused, true)
-            }
+        let before = match (&fused, &one_stack) {
+            (Some(record), _) => record
+                .parts
+                .get(record.fused.grid)
+                .and_then(|on| stacks.iter().position(|part| part.name == on.name)),
+            (None, Some(record)) => record
+                .lights
+                .first()
+                .and_then(|reference| parts.iter().position(|part| has(part, &reference.path))),
+            (None, None) => None,
         };
-        let mut notes = vec![fused.sentence()];
-        notes.extend(fused.notes.iter().cloned());
-        let mut stack = ChannelStack {
-            filter: self.filter.clone(),
-            path: self.stack_path(),
-            frames: 0,
-            accepted: 0,
-            rejected: Vec::new(),
-            exposure_seconds: 0.0,
-            calibration: stacks[fused.grid.min(stacks.len() - 1)]
-                .1
-                .calibration
-                .clone(),
-            built,
-            notes,
-            fused: Some(fused),
-        };
-        for (part, (_, built)) in parts.iter().zip(stacks) {
-            stack.frames += built.frames;
-            stack.accepted += built.accepted;
-            stack.exposure_seconds += built.exposure_seconds;
-            stack.rejected.extend(built.rejected);
-            stack.built |= built.built;
-            stack.notes.extend(
-                built
-                    .notes
-                    .iter()
-                    .map(|note| format!("{}: {note}", part.label)),
-            );
-        }
-        Ok(Some(stack))
+        Ok(Some(TelescopeStacks {
+            parts: stacks,
+            before,
+        }))
     }
 
     fn stack_of(&self, record: BuiltRecord, frames: usize, built: bool) -> ChannelStack {
@@ -2726,6 +2878,138 @@ impl ChannelBuild<'_> {
             &record,
         )?;
         Ok(Some(self.stack_of(record, lights.len(), true)))
+    }
+}
+
+impl Stacked<'_> {
+    /// The filter's stack on `canvas`: its telescopes' stacks fused, or its
+    /// one stack placed there. What is already made from these stacks is
+    /// left. `None` when the run was stopped.
+    ///
+    /// A stack with the canvas's pixel scale stays on its own pixels, and
+    /// so does a filter's one stack when it cannot be placed: registration
+    /// on stars may still line it up with the others.
+    fn place(
+        self,
+        canvas: Option<&SharedCanvas>,
+        kept: &mut HashSet<String>,
+        progress: &mut (dyn FnMut(String) + Send),
+    ) -> Result<Option<ChannelStack>, String> {
+        let build = &self.build;
+        let mut parts = self.stacks.parts;
+        let workspace = build.workspace;
+        let single = parts.len() == 1;
+        if single {
+            let part = &parts[0].part;
+            let scale = match &part.solution {
+                Some(solved) => Some(solved.wcs.scale_arcsec_per_px()),
+                None => part.hint.scale_arcsec_per_pixel,
+            };
+            if canvas.is_some_and(|canvas| scale.is_some_and(|scale| canvas.leaves(scale))) {
+                return Ok(parts.pop().map(|part| part.stack));
+            }
+        }
+        let (record_name, output) = if single {
+            let folder = workspace.placed();
+            std::fs::create_dir_all(&folder)
+                .map_err(|error| format!("Creating {}: {error}", folder.display()))?;
+            (
+                format!("{}{PLACED}", build.name),
+                folder.join(format!("{}.fits", build.name)),
+            )
+        } else {
+            (build.name.clone(), build.stack_path())
+        };
+        let from: Vec<FusedFrom> = parts
+            .iter()
+            .map(|part| FusedFrom {
+                name: part.name.clone(),
+                fingerprint: source_fingerprint(&part.stack.path),
+            })
+            .collect();
+        let fused_with = crate::fuse::made_with();
+        let up_to_date = workspace.fused_record(&record_name).filter(|record| {
+            record.fused_with == fused_with
+                && record.parts == from
+                && canvas.is_some()
+                && record.fused.canvas.as_ref() == canvas
+                && output.is_file()
+        });
+        let (fused, built) = match up_to_date {
+            Some(record) => (record.fused, false),
+            None => {
+                let inputs: Vec<StackPart> = parts.iter().map(|part| part.part.clone()).collect();
+                let options = crate::fuse::FuseOptions {
+                    catalogs: build.options.catalogs.as_deref(),
+                    canvas,
+                };
+                let fused =
+                    crate::fuse::fuse_stacks(&inputs, &output, &options, build.stop, progress);
+                let fused = match fused {
+                    Ok(Some(fused)) => fused,
+                    Ok(None) => return Ok(None),
+                    Err(error) if single => {
+                        let mut stack = parts.remove(0).stack;
+                        stack.notes.push(format!(
+                            "{error}. It stays on its own pixels, and is lined up with the other \
+                             filters on stars alone."
+                        ));
+                        return Ok(Some(stack));
+                    }
+                    Err(error) => {
+                        return Err(format!(
+                            "{error}. To stack the telescopes' lights as one stack, choose Stack \
+                             together under Lights from several telescopes"
+                        ))
+                    }
+                };
+                psf_studio_core::tools::write_json_atomic(
+                    &workspace.record_path(&record_name),
+                    &FusedRecord {
+                        fused_with,
+                        parts: from,
+                        fused: fused.clone(),
+                    },
+                )?;
+                if !single {
+                    // A stack of all the lights together had a clipping
+                    // map, which is not this stack's.
+                    let map = format!("{}.clipped.fits", build.name);
+                    let _ = std::fs::remove_file(workspace.work().join(map));
+                }
+                (fused, true)
+            }
+        };
+        kept.insert(record_name);
+        let mut notes = vec![fused.sentence()];
+        notes.extend(fused.notes.iter().cloned());
+        let mut stack = ChannelStack {
+            filter: build.filter.clone(),
+            path: output,
+            frames: 0,
+            accepted: 0,
+            rejected: Vec::new(),
+            exposure_seconds: 0.0,
+            calibration: parts[fused.grid.min(parts.len() - 1)]
+                .stack
+                .calibration
+                .clone(),
+            built,
+            notes,
+            fused: Some(fused),
+        };
+        for part in parts {
+            let (label, built) = (part.part.label, part.stack);
+            stack.frames += built.frames;
+            stack.accepted += built.accepted;
+            stack.exposure_seconds += built.exposure_seconds;
+            stack.rejected.extend(built.rejected);
+            stack.built |= built.built;
+            stack
+                .notes
+                .extend(built.notes.iter().map(|note| format!("{label}: {note}")));
+        }
+        Ok(Some(stack))
     }
 }
 
@@ -4035,7 +4319,7 @@ mod tests {
             })
             .unwrap_err();
         assert!(
-            failed.contains("could not be plate solved, which fusing needs")
+            failed.contains("could not be plate solved, which placing it with the others needs")
                 && failed.contains("the star catalog")
                 && failed.contains("choose Stack together under Lights from several telescopes"),
             "{failed}"
@@ -4081,6 +4365,116 @@ mod tests {
         }
     }
 
+    /// Two filters, each from a telescope of its own, on a computer without
+    /// the star catalog: the stacks cannot be placed on one canvas, and the
+    /// picture still gets them on their own pixels.
+    #[test]
+    fn a_filter_s_one_stack_stays_on_its_own_pixels_when_it_cannot_be_placed() {
+        let _settings = crate::test_support::POLICY_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("lights");
+        std::fs::create_dir_all(&lights).unwrap();
+        for index in 0..2 {
+            for (name, focal, first) in [("ha", 530, 0), ("o3", 2000, 20)] {
+                let path = lights.join(format!("{name}-{index}.fits"));
+                light_with(
+                    &path,
+                    "M42",
+                    first + index,
+                    (index as f64 * 1.5, index as f64),
+                    10 + first as u64 + index as u64,
+                    &[&format!("FOCALLEN= {focal:>20}")],
+                );
+                if name == "o3" {
+                    make_oiii(&path);
+                }
+            }
+        }
+        let empty = folder.path().join("catalogs");
+        std::fs::create_dir_all(&empty).unwrap();
+        let workspace = Workspace::at(folder.path().join("picture.stacking"));
+        let request = Request {
+            inputs: vec![lights],
+            calibration: CalibrationMode::Off,
+            ..Request::default()
+        };
+        let options = RunOptions {
+            catalogs: Some(empty),
+            ..RunOptions::default()
+        };
+        let mut said = Vec::new();
+        let outcome = workspace
+            .run(&request, options.clone(), &Stop::new(), &mut |report| {
+                said.push(report)
+            })
+            .unwrap();
+        assert!(outcome.failed.is_empty(), "{outcome:?}");
+        assert_eq!(outcome.channels.len(), 2);
+        for channel in &outcome.channels {
+            assert_eq!(channel.path.parent(), Some(workspace.stacks().as_path()));
+            assert!(channel.fused.is_none() && channel.path.is_file());
+            assert!(
+                channel
+                    .notes
+                    .iter()
+                    .any(|note| note.contains("lined up with the other filters on stars alone")),
+                "{channel:?}"
+            );
+        }
+        // Each filter ends once, after every filter is stacked.
+        let ended = said
+            .iter()
+            .filter(|report| matches!(report, Progress::Ended { .. }))
+            .count();
+        assert_eq!(ended, 2);
+        assert!(workspace.kept_canvas("M42", Cover::OneFrame).is_none());
+
+        // The stacks are kept for the next run.
+        let again = workspace
+            .run(&request, options, &Stop::new(), &mut |_| {})
+            .unwrap();
+        assert!(!again.changed(), "{again:?}");
+    }
+
+    #[test]
+    fn a_picture_keeps_its_canvas_for_its_target_and_choice() {
+        let folder = tempfile::tempdir().unwrap();
+        let workspace = Workspace::at(folder.path());
+        let part = StackPart {
+            path: "a.fits".into(),
+            label: "Refractor".to_string(),
+            hint: Default::default(),
+            solution: Some(psf_studio_core::calibration::StackSolution {
+                wcs: seiza::Wcs::from_center_scale_rotation(
+                    (10.0, 20.0),
+                    (50.0, 40.0),
+                    1.5,
+                    12.0,
+                    false,
+                ),
+                width: 101,
+                height: 81,
+            }),
+        };
+        let canvas = SharedCanvas::lay_out(&[&part], Cover::OneFrame, None, None).unwrap();
+        psf_studio_core::tools::write_json_atomic(
+            &workspace.canvas_path(),
+            &KeptCanvas {
+                target: "M42".to_string(),
+                canvas: canvas.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(workspace.kept_canvas("M42", Cover::OneFrame), Some(canvas));
+        assert_eq!(workspace.kept_canvas("M42", Cover::AllSky), None);
+        assert_eq!(workspace.kept_canvas("M31", Cover::OneFrame), None);
+        // Stacking every frame again keeps it, so the crop stays in place.
+        workspace.forget_builds();
+        assert!(workspace.kept_canvas("M42", Cover::OneFrame).is_some());
+    }
+
     #[test]
     fn a_fused_stack_s_record_is_not_read_as_one_telescope_s() {
         let folder = tempfile::tempdir().unwrap();
@@ -4094,6 +4488,7 @@ mod tests {
             }],
             fused: crate::fuse::Fused {
                 grid: 0,
+                canvas: None,
                 stars: 40,
                 parts: Vec::new(),
                 notes: Vec::new(),
