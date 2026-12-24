@@ -2476,7 +2476,7 @@ impl Studio {
             .unwrap_or_default();
         // A file opened as a channel a person chose stays that channel.
         let roles = psf_studio_core::prepare::picture_roles(&folder);
-        self.prepare_files_here(&name, files, splits, marked, roles)
+        self.prepare_files_here(&name, files, splits, marked, roles, None)
     }
 
     /// Gives the input `channel` the adjustment `name` after its last

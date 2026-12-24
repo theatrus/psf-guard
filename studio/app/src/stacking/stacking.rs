@@ -680,6 +680,7 @@ fn stack_and_prepare_once(
         marks: &marks,
         roles: &roles,
         title,
+        cover: None,
     };
     super::open::prepare_files(host, &files, &choices, store, document, run).map_err(|error| {
         let failed = outcome
