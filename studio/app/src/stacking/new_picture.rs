@@ -7,6 +7,7 @@
 //! holds a stack or the stars of one. **Open picture** prepares the picture
 //! from the list as it stands.
 
+use super::fuse_files::{several_telescopes, Optics};
 use super::open::Holds;
 use super::page::{unavailable, ListRow, SettingRow};
 use super::widgets::Panel;
@@ -53,6 +54,7 @@ pub(super) enum Read {
 pub(super) struct ChosenStack {
     pub path: PathBuf,
     pub read: Read,
+    pub optics: Optics,
     /// The channel a person chose for one channel's stack.
     pub role: Option<StackColorRole>,
     /// The split a person chose for a one-shot-color stack.
@@ -85,6 +87,7 @@ impl ChosenStack {
             holds: shown.unwrap_or(Holds::Stack),
             shown: shown.is_some(),
             kept: false,
+            optics: Optics::of(&path),
             path,
             read,
             role: None,
@@ -312,16 +315,39 @@ fn fused_channels(files: &[ChosenStack]) -> Vec<(StackColorRole, Vec<String>)> {
     of_role
 }
 
+/// Whether Studio places the stacks on the list on one canvas: a channel
+/// has several, or they may be from several telescopes.
+fn share_a_canvas(files: &[ChosenStack]) -> bool {
+    !fused_channels(files).is_empty()
+        || several_telescopes(
+            &files
+                .iter()
+                .filter(|file| file.holds == Holds::Stack)
+                .map(|file| file.optics.clone())
+                .collect::<Vec<_>>(),
+        )
+}
+
 /// What Studio does with the channels that have more than one stack on the
 /// list, a sentence for each: their stacks are fused into one. `catalog`
 /// says whether the star catalog, which fusing plate solves with, is on
-/// this computer; it is asked only when a channel has several stacks.
+/// this computer; it is asked only when Studio needs it. Stacks from
+/// different telescopes, one for each channel, are placed on the same
+/// pixels, which needs it too.
 pub(super) fn fusing(files: &[ChosenStack], catalog: impl FnOnce() -> bool) -> Vec<String> {
     let of_role = fused_channels(files);
-    if of_role.is_empty() {
+    if !share_a_canvas(files) {
         return Vec::new();
     }
     let installed = catalog();
+    if of_role.is_empty() {
+        return vec![if installed {
+            "The stacks are from different telescopes or cameras. Studio plate solves them and places them on the same pixels."
+        } else {
+            "The stacks are from different telescopes or cameras. Lining them up may need the star catalog, which is not installed. Install it in Settings."
+        }
+        .to_string()];
+    }
     of_role
         .into_iter()
         .map(|(role, names)| {
@@ -470,8 +496,7 @@ impl Studio {
     }
 
     /// The choice of the part of the sky a picture covers. `None` for a
-    /// list with one stack for each channel, whose picture has the frame of
-    /// its first stack.
+    /// list whose picture has the frame of its first stack.
     fn cover_row(&self, list: Listed, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (files, chosen, id) = match list {
             Listed::NewPicture => (
@@ -485,7 +510,7 @@ impl Studio {
                 "setup-files-cover",
             ),
         };
-        if fused_channels(files).is_empty() {
+        if !share_a_canvas(files) {
             return None;
         }
         let buttons = Cover::ALL.into_iter().enumerate().map(|(at, cover)| {
@@ -1097,10 +1122,10 @@ impl Studio {
                 Self::note(SharedString::from(format!(
                     "Channels: {}. {}",
                     channels_line(files),
-                    if fused_channels(files).is_empty() {
-                        "Files are registered to the first stack."
-                    } else {
+                    if share_a_canvas(files) {
                         "Every channel is placed on the same pixels."
+                    } else {
+                        "Files are registered to the first stack."
                     }
                 )))
                 .into_any_element(),
@@ -1118,6 +1143,7 @@ mod tests {
         ChosenStack {
             path: PathBuf::from(format!("/stacks/{name}")),
             read,
+            optics: Optics::default(),
             role: None,
             mode: None,
             holds: Holds::Stack,
@@ -1256,6 +1282,22 @@ mod tests {
         );
         // The catalog is asked for only when something is fused.
         assert!(fusing(&[wide.clone(), oiii.clone()], || unreachable!()).is_empty());
+
+        // One stack for each channel, from telescopes with different pixel
+        // scales, is placed on the same pixels.
+        let scaled = |file: &ChosenStack, scale| ChosenStack {
+            optics: Optics {
+                scale: Some(scale),
+                ..Optics::default()
+            },
+            ..file.clone()
+        };
+        let apart = [scaled(&wide, 1.2), scaled(&oiii, 1.0)];
+        assert!(share_a_canvas(&apart));
+        assert!(fusing(&apart, || true)[0].contains("places them on the same pixels"));
+        assert!(fusing(&apart, || false)[0].contains("may need the star catalog"));
+        let alike = [scaled(&wide, 1.2), scaled(&oiii, 1.19)];
+        assert!(fusing(&alike, || unreachable!()).is_empty());
 
         // A one-shot-color stack's channel is fused with a mono stack of it.
         let mut color = stack("M42_OSC.fits", Read::OneShotColor(OscMode::HaOiii));

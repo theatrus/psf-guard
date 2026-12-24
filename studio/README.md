@@ -315,7 +315,9 @@ channel's stack. The star catalog must be installed: see
 2. Check the note under the list. For each channel with more than one
    stack, it lists the files Studio will fuse, and shows whether the star
    catalog is installed.
-3. Click **Open picture**.
+3. Under **Sky in the picture**, choose what the picture covers. See
+   [Choose the sky in the picture](#choose-the-sky-in-the-picture).
+4. Click **Open picture**.
 
 Studio plate solves each of the channel's stacks and fuses them with Seiza,
 as it fuses the stacks of
@@ -324,25 +326,26 @@ The fused stack is the stacks' mean, and each stack counts by how sharp its
 stars are and how little noise it has. The picture has one input for the
 channel.
 
-The fused stack is on the pixels of the stack with the finest pixels. When
-you add a stack to a channel an open picture already has, the fused stack
-stays on the pixels of the stack the picture had, so its crop and its
-masks stay in place.
+Studio places every channel on the same pixels, including a channel with one
+stack. When you add a stack to a channel an open picture already has, the
+picture stays on the pixels it had, so its crop and its masks stay in place.
+A channel whose stars are in a file of their own, or that has a comet stack,
+keeps its stack as it is unless it has several stacks to fuse.
 
 **Stack files** in Picture setup lists every file. Under the list it shows
-each file's share of the fused stack and the file whose pixels the stack
-is on. It also notes a stack whose stars are too small for its pixels, and
+each file's share of the fused stack and the pixels the stack is on. It also notes a stack whose stars are too small for its pixels, and
 one whose stars do not line up with the others'.
 
 Studio keeps the fused stack with the picture and fuses again only when one
 of the files changes.
 
-The fused stack covers the sky of the stack whose pixels it is on. Sky that
-only the other stacks show is left out. Each of the others must overlap that
-stack, but they do not have to overlap each other.
+The stacks of a channel do not all have to overlap each other, but a chain of
+overlapping stacks must connect them.
 
-The picture is not opened when a stack cannot be plate solved, has too few
-stars to measure, or does not overlap the stack whose pixels are used.
+The picture is not opened when a stack Studio has to fuse cannot be plate
+solved, has too few stars to measure, or shows no sky the picture covers. When
+a channel's only stack cannot be plate solved, Studio registers it on its
+stars instead.
 Studio shows the reason. To open the picture without fusing, leave one stack
 of the channel on the list.
 
@@ -726,7 +729,9 @@ into one picture. The star catalog must be installed: see
 2. Check the note under the table of filters. It lists the telescopes
    Studio found for a filter, and shows whether the star catalog is
    installed.
-3. Click **Stack and open**.
+3. Under **Sky in the picture**, choose what the picture covers. See
+   [Choose the sky in the picture](#choose-the-sky-in-the-picture).
+4. Click **Stack and open**.
 
 Studio sorts each filter's lights by the telescope and camera their headers
 record: `TELESCOP`, `INSTRUME`, the focal length, the frame size and the
@@ -744,25 +749,66 @@ noisy or soft stack counts for less. Where one telescope's frame ends, or
 its stars are clipped, the fused stack is made of the other telescopes'
 stacks, and changes smoothly across the edge.
 
-The fused stack is on the pixels of the telescope with the finest pixels.
-A picture you already stacked stays on the pixels it was on, so its crop
+Studio places every filter on the same pixels. A filter with lights from only
+one telescope is placed there too, so you can combine H-alpha from one
+telescope with OIII from another, even when their pixel scales differ. A
+picture you already stacked stays on the pixels it was on, so its crop
 and its masks stay in place. The fused stack is no sharper than its
 sharpest stack: fusing does not deconvolve.
 
 The run's page shows which telescope's lights are being stacked. Picture
 setup shows, under the filter's row, each telescope's share of the fused
-stack and the telescope whose pixels the stack is on. It also notes a
+stack and the pixels the stack is on. The fused file's FITS header lists
+each telescope's name, camera, frames and share. Picture setup also notes a
 telescope whose stars are too small for its pixels, and one whose stars do
 not line up with the others'.
 
 A filter is not stacked when one of its stacks cannot be plate solved, has
-too few stars to measure, or does not overlap the stack whose pixels are
-used. The run's page shows the reason. To stack every telescope's lights as
+too few stars to measure, or shows no sky the picture covers. The run's page
+shows the reason. A filter with lights from only one telescope is still
+stacked when it cannot be plate solved, and Studio registers it on its stars
+instead. To stack every telescope's lights as
 one stack, choose **Stack together** under **Lights from several
 telescopes**. Lights whose frames are another size than the reference
 frame's are then left out.
 
 A mosaic's lights are always stacked together.
+
+#### Choose the sky in the picture
+
+**Sky in the picture** applies to pictures from several telescopes and to
+stack files when a channel has more than one stack:
+
+Studio also places stack files on the same pixels, and shows the choice, when
+they are from different telescopes or cameras, such as one H-alpha file from one
+telescope and one OIII file from another. It compares the pixel scales in the
+files' headers or, when a header has none, the cameras or the frame sizes. This
+needs the star catalog. Stacks that turn out to have the same pixel scale stay
+as they are.
+
+- **One telescope's frame** covers the frame of the telescope with the finest
+  pixels. Sky that only the others show is left out. This is the default.
+- **All the sky covered** covers every telescope's frame, at the finest pixel
+  scale that fits in memory. Studio shows the scale under the filter's row or
+  the list of files.
+
+A color picture needs all of its filters, so the automatic crop still cuts a
+picture to the sky that every filter covers. **All the sky covered** shows more
+when each filter has stacks that cover the outer sky. To see sky that only some
+filters cover, select the final picture and set its crop to **Whole**. A layer
+of one filter shows all the sky that filter covers. A color layer is black where
+one of its filters has no data.
+
+The picture keeps its frame when you add lights or files later. When part of a
+new telescope's sky is outside **All the sky covered**, Studio notes it. To lay
+the picture out again, switch to **One telescope's frame**, update the picture,
+and switch back.
+
+For a picture made from light frames, change the choice under **Stacking** in
+Picture setup and click **Update stacks**. For a picture made from stack files,
+change it under **Stack files** and click **Prepare the picture again**. This
+changes the picture's frame, so its crop and masks are no longer in the right
+places.
 
 ### Add new frames to a picture's stacks
 
@@ -872,6 +918,9 @@ you last left it, on the start page and in Picture setup.
   each telescope's lights on their own and fuses the stacks. **Stack
   together** makes one stack of all of them. See
   [Stack lights from several telescopes](#stack-lights-from-several-telescopes).
+- **Sky in the picture** chooses whether a picture from several telescopes
+  covers one telescope's frame or every telescope's. See
+  [Choose the sky in the picture](#choose-the-sky-in-the-picture).
 
 ### Read how the stacks were built
 

@@ -254,6 +254,7 @@ pub fn fuse_stacks(
     let mut placed = None;
     let mut headers = Vec::new();
     let mut frames = FrameCounts::default();
+    let mut sources = Vec::with_capacity(parts.len());
     for (index, (part, solved)) in parts.iter().zip(&solutions).enumerate() {
         if stop.requested() {
             return Ok(None);
@@ -278,6 +279,7 @@ pub fn fuse_stacks(
             }
         }
         frames.add(&frame.headers);
+        sources.push(Source::of(&frame.headers));
         if index == grid {
             headers = frame.headers;
         }
@@ -369,6 +371,9 @@ pub fn fuse_stacks(
     )
     .with_comment("stacks of different telescopes fused")];
     cards.extend(frames.cards(parts.len()));
+    for (at, (part, source)) in fused_parts.iter().zip(&sources).enumerate().take(99) {
+        cards.extend(source.cards(at + 1, part));
+    }
     // The canvas's own solution, in place of the one a stack's header has
     // for its own pixels.
     cards.extend(on.fits_header_cards().into_iter().map(|(key, value)| {
@@ -488,6 +493,79 @@ fn could_not_fuse(parts: &[StackPart], error: &FusionError) -> String {
     }
 }
 
+/// What a stack's header records about where it came from.
+struct Source {
+    telescope: Option<String>,
+    camera: Option<String>,
+    frames: Option<i64>,
+}
+
+impl Source {
+    fn of(headers: &[(String, seiza_fits::HeaderValue)]) -> Self {
+        let value = |key: &str| {
+            headers
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value)
+        };
+        let text = |key: &str| {
+            value(key)
+                .and_then(|value| value.as_str())
+                .map(|text| text.trim().to_string())
+                .filter(|text| !text.is_empty())
+        };
+        Self {
+            telescope: text("TELESCOP"),
+            camera: text("INSTRUME"),
+            frames: value("STACKCNT")
+                .and_then(|value| value.as_f64())
+                .map(|frames| frames as i64),
+        }
+    }
+
+    /// The cards that describe this source in the fused stack's header.
+    /// `number` counts the sources from 1.
+    fn cards(&self, number: usize, part: &FusedPart) -> Vec<seiza_fits::WriteHeaderCard> {
+        use seiza_fits::{HeaderValue, WriteHeaderCard};
+        let mut cards = vec![
+            WriteHeaderCard::new(
+                format!("FUSED{number}"),
+                HeaderValue::String(header_text(&part.label)),
+            ),
+            WriteHeaderCard::new(format!("FUSW{number}"), HeaderValue::Float(part.share))
+                .with_comment("share of the fused stack, 0 to 1"),
+        ];
+        for (key, text) in [("FUSTEL", &self.telescope), ("FUSCAM", &self.camera)] {
+            if let Some(text) = text {
+                cards.push(WriteHeaderCard::new(
+                    format!("{key}{number}"),
+                    HeaderValue::String(header_text(text)),
+                ));
+            }
+        }
+        if let Some(frames) = self.frames {
+            cards.push(
+                WriteHeaderCard::new(format!("FUSN{number}"), HeaderValue::Integer(frames))
+                    .with_comment("accepted input frames of this stack"),
+            );
+        }
+        cards
+    }
+}
+
+/// `text` as a FITS header can hold it: ASCII, in one card.
+fn header_text(text: &str) -> String {
+    const LONGEST: usize = 60;
+    text.chars()
+        .map(|letter| match letter {
+            '×' => 'x',
+            letter if letter.is_ascii() && !letter.is_ascii_control() => letter,
+            _ => '?',
+        })
+        .take(LONGEST)
+        .collect()
+}
+
 /// The frames in the parts' stacks, from the counts each stack's header
 /// records.
 #[derive(Default)]
@@ -566,6 +644,15 @@ mod tests {
             fused.sentence(),
             "The stack of Refractor was placed on the pixels of Refractor."
         );
+    }
+
+    #[test]
+    fn a_telescope_s_label_fits_a_header() {
+        assert_eq!(
+            header_text("Scope with Kamera №2, 6000 × 4000 pixels"),
+            "Scope with Kamera ?2, 6000 x 4000 pixels"
+        );
+        assert_eq!(header_text(&"long ".repeat(30)).len(), 60);
     }
 
     /// A record from before pictures had a canvas is still read: it gives
@@ -715,6 +802,16 @@ mod tests {
         assert_eq!(card("FUSEDN"), Some(2.0));
         assert_eq!(card("STACKCNT"), Some(20.0));
         assert_eq!(card("STACKREJ"), Some(2.0));
+        // Each source is listed with its frames and its share.
+        let text = |key: &str| {
+            read.headers
+                .iter()
+                .find(|(name, _)| name == key)
+                .and_then(|(_, value)| value.as_str().map(|text| text.trim().to_string()))
+        };
+        assert_eq!(text("FUSED2").as_deref(), Some("Refractor"));
+        assert_eq!(card("FUSN2"), Some(10.0));
+        assert!((card("FUSW1").unwrap() + card("FUSW2").unwrap() - 1.0).abs() < 1e-6);
         let alone = crate::image_io::open_linear_frame(&parts[0].path).unwrap();
         let spread = |image: &seiza_stacking::LinearImage| {
             // An empty corner of the field.

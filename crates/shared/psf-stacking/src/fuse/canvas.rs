@@ -39,7 +39,7 @@ impl Cover {
                 "The picture covers the frame of the telescope with the finest pixels. Sky that only the others show is left out."
             }
             Self::AllSky => {
-                "The picture covers every telescope's frame, at the finest pixel scale that fits in memory. Sky that one telescope shows is as sharp and as clean as that telescope's stack."
+                "The picture covers every telescope's frame, at the finest pixel scale that fits in memory. A color picture is still cropped to the sky that all of its filters cover. To show more, choose Whole for the final picture's crop."
             }
         }
     }

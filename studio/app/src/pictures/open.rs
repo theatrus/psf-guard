@@ -471,6 +471,17 @@ pub(super) struct FileChoices<'a> {
     pub cover: Option<Cover>,
 }
 
+/// The file whose name describes `stack`: the one-shot-color stack a channel
+/// was split from, the first of the files a fused stack was made from, or
+/// the stack itself.
+fn named_file(stack: &psf_studio_core::prepare::StackFile) -> &PathBuf {
+    match (&stack.osc, &stack.fused) {
+        (Some(origin), _) => &origin.file,
+        (None, Some(fused)) => fused.parts.first().map_or(&stack.path, |part| &part.file),
+        (None, None) => &stack.path,
+    }
+}
+
 /// The channel `roles` gives for `file`, listed under the path as given or
 /// under its whole path.
 pub(super) fn role_of_file(
@@ -633,14 +644,10 @@ pub(super) fn prepare_files(
         .map(|stack| stack.role)
         .collect();
     stacks.sort_by_key(|stack| {
-        let named = stack
-            .osc
-            .as_ref()
-            .map_or(&stack.path, |origin| &origin.file);
         (
             stack.stars,
             stack.comet,
-            starred.contains(&stack.role) || is_starless_file_name(named),
+            starred.contains(&stack.role) || is_starless_file_name(named_file(stack)),
         )
     });
     let Some(first) = stacks.first() else {
@@ -652,12 +659,7 @@ pub(super) fn prepare_files(
             first.label
         );
     }
-    // A channel split from a one-shot-color stack is named after the stack
-    // it came from.
-    let named = first
-        .osc
-        .as_ref()
-        .map_or(&first.path, |origin| &origin.file);
+    let named = named_file(first);
     let header = seiza_image_io::read_header(named)?;
     let title = title.map_or_else(|| picture_title(&header.cards, named), str::to_string);
     let roles: Vec<_> = stacks

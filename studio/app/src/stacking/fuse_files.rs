@@ -39,6 +39,59 @@ pub(super) fn picture_cover(folder: &Path) -> Option<Cover> {
     picture_canvas(folder).map(|canvas| canvas.cover)
 }
 
+/// What a stack's header tells about the telescope and camera it is from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Optics {
+    /// The pixel scale, in arcseconds: from the header's plate solution, or
+    /// its focal length and pixel size.
+    pub scale: Option<f64>,
+    pub camera: Option<String>,
+    /// The frame's width and height.
+    pub size: Option<(u32, u32)>,
+}
+
+impl Optics {
+    pub(super) fn of(path: &Path) -> Self {
+        let Ok(header) = seiza_image_io::read_header(path) else {
+            return Self::default();
+        };
+        let read =
+            psf_stacking::astrometry_headers::FitsAstrometryHeaders::from_headers(&header.cards);
+        Self {
+            scale: read.pixel_scale_arcsec_per_pixel.map(|scale| scale.value),
+            camera: psf_studio_core::image_io::camera_of(path),
+            size: read
+                .width
+                .zip(read.height)
+                .map(|(width, height)| (width.value, height.value)),
+        }
+    }
+
+    /// Whether two stacks may be from telescopes whose pixel scales differ:
+    /// their scales do, or when a header gives none, their cameras, or their
+    /// sizes. Registration on stars alone lines up stacks whose scales differ
+    /// by at most 8%.
+    fn differs_from(&self, other: &Self) -> bool {
+        const ONE_TELESCOPE: f64 = 1.05;
+        match (self.scale.zip(other.scale), &self.camera, &other.camera) {
+            (Some((one, two)), _, _) => one.max(two) > ONE_TELESCOPE * one.min(two),
+            (None, Some(one), Some(two)) => one != two,
+            _ => self
+                .size
+                .zip(other.size)
+                .is_some_and(|(one, two)| one != two),
+        }
+    }
+}
+
+/// Whether the stacks with `optics` may be from several telescopes.
+pub(super) fn several_telescopes(optics: &[Optics]) -> bool {
+    optics
+        .iter()
+        .enumerate()
+        .any(|(at, one)| optics[at + 1..].iter().any(|other| one.differs_from(other)))
+}
+
 /// Where the summary of a fused stack is kept: a file beside the stack.
 pub(super) fn summary_path(stack: &Path) -> PathBuf {
     stack.with_extension("fused.json")
@@ -176,7 +229,8 @@ fn lay_out(
 /// the other channels' stacks on the same canvas. Stars and stacks made on a
 /// comet are left as they are, and so is the one stack of a channel that has
 /// either, whose pixels they share. A list with one stack for each channel is
-/// left as it is, unless the picture has a canvas.
+/// left as it is, unless the picture has a canvas or the stacks may be
+/// from several telescopes.
 ///
 /// `cover` is the part of the sky the picture covers, `None` for the
 /// picture's own. The canvas is laid out once: a picture that is prepared
@@ -194,7 +248,16 @@ pub(super) fn fuse_channels(
 ) -> anyhow::Result<()> {
     let mut channels = channels_of(stacks);
     let kept = picture_canvas(folder);
-    if kept.is_none() && channels.iter().all(|channel| channel.stacks.len() < 2) {
+    if kept.is_none()
+        && channels.iter().all(|channel| channel.stacks.len() < 2)
+        && !several_telescopes(
+            &channels
+                .iter()
+                .flat_map(|channel| &channel.stacks)
+                .map(|stack| Optics::of(&stack.path))
+                .collect::<Vec<_>>(),
+        )
+    {
         return Ok(());
     }
     let stop = Stop::new();
@@ -202,7 +265,7 @@ pub(super) fn fuse_channels(
         if super::tools::is_stopped(run) {
             stop.request();
         }
-        super::tools::set_line(run, &format!("Fusing the stacks: {doing}"));
+        super::tools::set_line(run, &format!("Placing the stacks on one canvas: {doing}"));
     };
     let canvas = match kept.filter(|kept| cover.is_none_or(|cover| cover == kept.cover)) {
         Some(kept) => Some(kept),
@@ -459,6 +522,36 @@ mod tests {
             stacks.iter().map(|stack| &stack.path).collect::<Vec<_>>(),
             [&oiii.path, &wide.path, &stars.path]
         );
+    }
+
+    #[test]
+    fn stacks_are_told_apart_by_scale_then_camera_then_size() {
+        let optics = |scale: Option<f64>, camera: Option<&str>, size| Optics {
+            scale,
+            camera: camera.map(str::to_string),
+            size: Some(size),
+        };
+        let (large, small) = ((9576, 6388), (6248, 4176));
+        let one = optics(Some(1.03), Some("Mono 26"), small);
+        assert!(!several_telescopes(&[]));
+        assert!(!several_telescopes(&[one.clone(), one.clone()]));
+        // The scales settle it, whatever the camera and the size.
+        let near = optics(Some(1.04), Some("Mono 61"), large);
+        assert!(!several_telescopes(&[one.clone(), near]));
+        let far = optics(Some(1.19), Some("Mono 26"), small);
+        assert!(several_telescopes(&[one.clone(), one.clone(), far]));
+        // Without a scale the cameras do, and without a camera the size.
+        let unscaled = optics(None, Some("Mono 61"), small);
+        assert!(several_telescopes(&[one.clone(), unscaled]));
+        assert!(!several_telescopes(&[
+            one.clone(),
+            optics(None, Some("Mono 26"), large)
+        ]));
+        assert!(several_telescopes(&[
+            one.clone(),
+            optics(None, None, large)
+        ]));
+        assert!(!several_telescopes(&[one, Optics::default()]));
     }
 
     #[test]
