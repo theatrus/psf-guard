@@ -90,7 +90,9 @@ a catalog, under `catalogs/<slug>/studio/`:
 The folder has the layout of the catalog's PSF Studio folder, so a restore
 copies it back as it is. `manifest.json` lists each file with its SHA-256,
 size and source path, and gives the PSF Studio folder as `studio_folder` on
-the catalog. A catalog with no PSF Studio pictures adds nothing.
+the catalog. A catalog with no PSF Studio pictures adds nothing. The pictures
+of [fused projects](STACKING_PREVIEWS.md#fuse-projects-of-several-rigs) are under
+`catalogs/fusion/studio/`.
 
 A backup contains no image files, including a picture's image files:
 exports, previews, files saved from an external editor, and image files used by
@@ -252,7 +254,9 @@ catalog N.I.N.A. is using. To restore:
 5. For a catalog with PSF Studio pictures, copy the contents of
    `catalogs/<slug>/studio/` into the catalog's `studio_folder` in
    `manifest.json`. If you kept a copy of the PSF Studio folder's `files`
-   folder, copy it back too.
+   folder, copy it back too. Copy `catalogs/fusion/studio/`, the pictures of
+   fused projects, into `studio-documents/fusion/` beside the database
+   registry.
 6. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
 7. Start PSF Guard. Previews, stacks and masters are made again as you use

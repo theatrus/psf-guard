@@ -31,8 +31,9 @@ export const fused: FusedProjectView = {
   project: {
     ...proposal.draft,
     id: 'fused-1',
+    number: 12,
     revision: 4,
-    targets: [{ ...proposal.draft.targets[0], id: 'target-1' }],
+    targets: [{ ...proposal.draft.targets[0], id: 'target-1', number: 13 }],
   },
   members: [wide, long],
   channels: [

@@ -3,14 +3,17 @@
 //! the changes to settle and for work a person started. Both take the stack
 //! worker, so no build replaces a stack while it is read.
 
-use crate::host::{existing, FusionHost};
+use crate::catalog::FusedCatalog;
+use crate::host::{existing, projects, FusedProjects, FusionHost};
 use crate::model::{FusedProject, FusedProjectId, FusedStack, FusedStackId, FusedTargetId};
 use crate::model::{SourceFrame, StackSource};
 use crate::sources::{channels, Channel, Rigs, Source};
 use crate::store::{FusionError, FusionStore};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_guard_core::job_line::Lease;
+use psf_guard_stack_preview::catalog::StackCatalog;
 use psf_guard_stack_preview::finished::{draw_stack, lights_of, StackLights};
+use psf_guard_stack_preview::made_elsewhere::follow_new_stacks;
 use psf_guard_stack_preview::{KeptCanvas, StackActivityKind};
 use psf_stacking::concurrency::{ComputePool, Priority, Stop};
 use psf_stacking::fuse::{
@@ -19,7 +22,7 @@ use psf_stacking::fuse::{
 use psf_stacking::ids::{DatabaseId, ProjectId};
 use psf_studio_core::calibration::StackSolution;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -281,6 +284,7 @@ struct Work<'a, H: FusionHost> {
     job: &'a CatalogJob<FuseWork<H>>,
     project: &'a FusedProject,
     store: &'a FusionStore,
+    catalog: &'a Arc<FusedCatalog>,
     stop: &'a Stop,
     priority: Priority,
 }
@@ -291,7 +295,7 @@ fn run<H: FusionHost>(
     item: Item,
     stop: &Stop,
 ) -> Result<(), String> {
-    let store = existing(&**state)
+    let FusedProjects { store, catalog } = projects(&**state)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| FusionError::NotFound.to_string())?;
     let project = match store.project(item.project) {
@@ -316,6 +320,7 @@ fn run<H: FusionHost>(
         job,
         project: &project,
         store: &store,
+        catalog: &catalog,
         stop,
         priority: if item.asked {
             Priority::Interactive
@@ -462,6 +467,7 @@ impl<H: FusionHost> Work<'_, H> {
             );
         }
         let kept = self.stacks()?;
+        let mut changed = BTreeSet::new();
         while !channels.is_empty() {
             let target = channels[0].target;
             let (of_target, others): (Vec<_>, Vec<_>) = channels
@@ -471,18 +477,31 @@ impl<H: FusionHost> Work<'_, H> {
             if self.stopped() {
                 return Ok(());
             }
-            self.fuse_target(target, of_target, &kept)?;
+            if self.fuse_target(target, of_target, &kept)? {
+                changed.extend(self.project.stack_target(target));
+            }
+        }
+        // A stopped run starts no color work, as a stopped build does not.
+        if !changed.is_empty() && !self.stopped() {
+            follow_new_stacks(
+                self.state,
+                &(Arc::clone(self.catalog) as Arc<dyn StackCatalog>),
+                self.project.number,
+                &changed,
+                self.priority != Priority::Interactive,
+            );
         }
         Ok(())
     }
 
     /// Fuses the filters of one target, or of the mosaic, on one canvas.
+    /// Returns whether it has a new stack.
     fn fuse_target(
         &self,
         target: Option<FusedTargetId>,
         channels: Vec<Channel>,
         kept: &[FusedStack],
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let canvas = canvas_of(&**self.state, self.project, target);
         let now = canvas.kept();
         if channels
@@ -490,7 +509,7 @@ impl<H: FusionHost> Work<'_, H> {
             .all(|channel| !self.is_stale(channel, kept, now.as_ref()))
             && now.is_some()
         {
-            return Ok(());
+            return Ok(false);
         }
         // Every filter's stacks are placed on the sky first, so that the
         // canvas suits all of them.
@@ -498,12 +517,12 @@ impl<H: FusionHost> Work<'_, H> {
         for channel in channels {
             match self.solve(&channel) {
                 Ok(Some(parts)) => ready.push((channel, parts)),
-                Ok(None) => return Ok(()),
+                Ok(None) => return Ok(false),
                 Err(error) => self.failed(&channel, error),
             }
         }
         if ready.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let all: Vec<&StackPart> = ready
             .iter()
@@ -511,25 +530,27 @@ impl<H: FusionHost> Work<'_, H> {
             .collect();
         let at_once = ready.iter().map(|(_, parts)| parts.len()).max();
         let shared = canvas.for_stacks(&all, at_once.unwrap_or(1))?;
+        let mut fused = false;
         for (channel, parts) in &ready {
             if self.stopped() {
-                return Ok(());
+                return Ok(fused);
             }
             if !self.is_stale(channel, kept, Some(&shared)) {
                 continue;
             }
             match self.fuse_channel(channel, parts, &shared) {
                 Ok(true) => {
+                    fused = true;
                     self.job.update(|status| {
                         status.failed.remove(&self.key(channel));
                     });
                     canvas.keep(&shared)?;
                 }
-                Ok(false) => return Ok(()),
+                Ok(false) => return Ok(fused),
                 Err(error) => self.failed(channel, error),
             }
         }
-        Ok(())
+        Ok(fused)
     }
 
     fn key(&self, channel: &Channel) -> ChannelKey {
@@ -645,21 +666,17 @@ impl<H: FusionHost> Work<'_, H> {
         canvas: &SharedCanvas,
     ) -> Result<bool, String> {
         let id = FusedStackId::new();
-        let files = self.state.fusion().stack_files(self.project.id, id);
+        let files = self.catalog.files(id);
         let made = self.make_stack(channel, parts, canvas, id);
         match made {
             Ok(Some(stack)) => {
-                let replaced = self
-                    .store
+                self.store
                     .keep_stack(&stack)
                     .inspect_err(|_| files.remove())
                     .map_err(|error| error.to_string())?;
-                if let Some(replaced) = replaced {
-                    self.state
-                        .fusion()
-                        .stack_files(self.project.id, replaced)
-                        .remove();
-                }
+                // The files of the stack it replaces stay for a day, as a
+                // build's do: a color preview may be reading them.
+                self.catalog.publish(self.store, self.project.id)?;
                 Ok(true)
             }
             Ok(None) => {
@@ -680,10 +697,11 @@ impl<H: FusionHost> Work<'_, H> {
         canvas: &SharedCanvas,
         id: FusedStackId,
     ) -> Result<Option<FusedStack>, String> {
-        let files = self.state.fusion().stack_files(self.project.id, id);
-        let folder = self.state.fusion().folder(self.project.id);
-        std::fs::create_dir_all(&folder)
-            .map_err(|error| format!("Creating {}: {error}", folder.display()))?;
+        let files = self.catalog.files(id);
+        for folder in [&files.folder, &self.state.fusion().folder(self.project.id)] {
+            std::fs::create_dir_all(folder)
+                .map_err(|error| format!("Creating {}: {error}", folder.display()))?;
+        }
         let catalogs = psf_guard_stack_preview::star_folder(self.state.astrometry());
         let lease = self.lease(&parts[0].0);
         let stacks: Vec<StackPart> = parts.iter().map(|(part, _)| part.clone()).collect();
@@ -707,7 +725,7 @@ impl<H: FusionHost> Work<'_, H> {
             .image;
         ComputePool::take("fused-preview", lease.workers)
             .map_err(|error| error.to_string())?
-            .install(|| draw_stack(&image, &files.screen(), &files.original()))?;
+            .install(|| draw_stack(&image, &files.screen, &files.original))?;
         Ok(Some(FusedStack {
             id,
             project: self.project.id,
@@ -757,9 +775,7 @@ pub(crate) fn is_current<H: FusionHost>(
     is_of(stack, channel)
         && stack.inputs == channel.inputs(project.cover)
         && canvas.is_none_or(|canvas| canvas.id() == stack.canvas)
-        && state
-            .fusion()
-            .stack_files(project.id, stack.id)
+        && crate::catalog::stack_files(state.fusion().folders(), stack.id)
             .fits
             .is_file()
 }
@@ -842,15 +858,21 @@ pub fn spawn_sweep<H: FusionHost>(state: &Arc<H>) {
     );
 }
 
-/// Removes the files of projects and stacks that are no longer in the
-/// database, which a stop in the wrong moment leaves behind. Files younger
-/// than a day are left, since one may be of a stack being made.
+/// Lists every project's stacks again, in case a stop came between keeping
+/// a stack and listing it, and removes what is left of deleted projects.
+/// The files of stacks are removed by the hourly cleanup of stacks.
 pub fn sweep<H: FusionHost>(state: &H) -> Result<(), FusionError> {
     const AGE: Duration = Duration::from_secs(24 * 60 * 60);
-    let Some(store) = existing(state)? else {
+    let Some(FusedProjects { store, catalog }) = projects(state)? else {
         // No database: files may belong to one that is away. Leave them.
         return Ok(());
     };
+    let known = store.projects()?;
+    for project in &known {
+        if let Err(error) = catalog.publish(&store, project.id) {
+            tracing::warn!(project = %project.id, "Could not list the fused stacks: {error}");
+        }
+    }
     let is_old = |path: &std::path::Path| {
         std::fs::metadata(path)
             .and_then(|metadata| metadata.modified())
@@ -858,45 +880,19 @@ pub fn sweep<H: FusionHost>(state: &H) -> Result<(), FusionError> {
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age > AGE)
     };
-    let entries = |folder: &std::path::Path| -> Vec<std::path::PathBuf> {
-        std::fs::read_dir(folder)
-            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
-            .unwrap_or_default()
-    };
-    let projects: HashSet<FusedProjectId> = store
-        .projects()?
+    for folder in std::fs::read_dir(state.fusion().folders())
         .into_iter()
-        .map(|project| project.id)
-        .collect();
-    for folder in entries(state.fusion().files()) {
-        // Only folders named by a project's id are this module's.
-        let Some(id) = folder
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+    {
+        // Only folders named by a project's id are a project's.
+        let id = folder
             .file_name()
             .and_then(|name| name.to_str())
-            .and_then(|name| name.parse::<FusedProjectId>().ok())
-        else {
-            continue;
-        };
-        if !projects.contains(&id) {
-            if is_old(&folder) {
-                let _ = std::fs::remove_dir_all(&folder);
-            }
-            continue;
-        }
-        let kept: HashSet<String> = store
-            .stacks(id)?
-            .into_iter()
-            .map(|stack| stack.id.to_string())
-            .collect();
-        for file in entries(&folder) {
-            let of_stack = file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.get(..36))
-                .filter(|name| name.parse::<FusedStackId>().is_ok());
-            if of_stack.is_some_and(|stack| !kept.contains(stack)) && is_old(&file) {
-                let _ = std::fs::remove_file(&file);
-            }
+            .and_then(|name| name.parse::<FusedProjectId>().ok());
+        if id.is_some_and(|id| !known.iter().any(|project| project.id == id)) && is_old(&folder) {
+            let _ = std::fs::remove_dir_all(&folder);
         }
     }
     Ok(())

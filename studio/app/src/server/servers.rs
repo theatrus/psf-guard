@@ -567,6 +567,25 @@ pub struct Target {
     pub accepted_count: i32,
 }
 
+/// The database id a server keeps its fused projects' stacks and pictures
+/// under. Its projects and targets are read from the fused projects' own
+/// list, since no database has them.
+const FUSED_PROJECTS: &str = "fusion";
+
+/// A project fused from several databases, as the server lists it.
+#[derive(Clone, Debug, Deserialize)]
+struct FusedProject {
+    number: i32,
+    name: String,
+    targets: Vec<FusedTarget>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct FusedTarget {
+    number: i32,
+    name: String,
+}
+
 /// One channel stack of a target, as the color stack list gives it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct ChannelStack {
@@ -784,15 +803,63 @@ impl Client {
             .map(|_| ())
     }
 
+    /// The server's databases, and after them its fused projects when it
+    /// has any. A server without fused projects, or one too old for them,
+    /// lists its databases only.
     pub fn databases(&self) -> Result<Vec<Database>, Failure> {
-        self.get("/databases")
+        let mut databases: Vec<Database> = self.get("/databases")?;
+        if self.fused_projects().is_ok_and(|fused| !fused.is_empty()) {
+            databases.push(Database {
+                id: FUSED_PROJECTS.to_string(),
+                name: "Fused projects".to_string(),
+            });
+        }
+        Ok(databases)
+    }
+
+    fn fused_projects(&self) -> Result<Vec<FusedProject>, Failure> {
+        #[derive(Deserialize)]
+        struct Summary {
+            project: FusedProject,
+        }
+        Ok(self
+            .get::<Vec<Summary>>("/fusion/projects")?
+            .into_iter()
+            .map(|summary| summary.project)
+            .collect())
     }
 
     pub fn projects(&self, database: &str) -> Result<Vec<Project>, Failure> {
+        if database == FUSED_PROJECTS {
+            return Ok(self
+                .fused_projects()?
+                .into_iter()
+                .map(|project| Project {
+                    id: project.number,
+                    display_name: project.name,
+                    latest_image_date: None,
+                })
+                .collect());
+        }
         self.get(&format!("/db/{}/projects", path_part(database)))
     }
 
     pub fn targets(&self, database: &str, project: i32) -> Result<Vec<Target>, Failure> {
+        if database == FUSED_PROJECTS {
+            return Ok(self
+                .fused_projects()?
+                .into_iter()
+                .find(|fused| fused.number == project)
+                .map(|fused| fused.targets)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|target| Target {
+                    id: target.number,
+                    name: target.name,
+                    accepted_count: 0,
+                })
+                .collect());
+        }
         self.get(&format!(
             "/db/{}/projects/{project}/targets",
             path_part(database)
@@ -1624,6 +1691,81 @@ mod tests {
             }
         });
         address
+    }
+
+    /// A server that answers `/api/databases` with one database, and
+    /// `/api/fusion/projects` with `fused`, or 404 when it is too old.
+    fn server_with_fused(fused: Option<&'static str>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut asked = String::new();
+                let _ = reader.read_line(&mut asked);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    line.clear();
+                }
+                let list = match asked.split(' ').nth(1) {
+                    Some("/api/databases") => Some(r#"[{"id":"main","name":"Main rig"}]"#),
+                    Some("/api/fusion/projects") => fused,
+                    _ => None,
+                };
+                let (status, body) = match list {
+                    Some(list) => ("200 OK", format!(r#"{{"success":true,"data":{list}}}"#)),
+                    None => ("404 Not Found", r#"{"success":false}"#.to_string()),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_server_s_fused_projects_are_listed_as_a_database() {
+        let fused = r#"[{"filters":["Ha"],"project":{"id":"6f","number":4,"name":"Field",
+            "targets":[{"id":"7a","number":5,"name":"North"},{"id":"7b","number":6,"name":"South"}]}}]"#;
+        let client = Client::new(&server_with_fused(Some(fused)), None);
+        let names = |databases: Vec<Database>| {
+            databases
+                .into_iter()
+                .map(|database| database.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(client.databases().unwrap()),
+            ["Main rig", "Fused projects"]
+        );
+        let projects = client.projects("fusion").unwrap();
+        assert_eq!(projects.len(), 1);
+        assert_eq!(
+            (projects[0].id, projects[0].display_name.as_str()),
+            (4, "Field")
+        );
+        let targets: Vec<(i32, String)> = client
+            .targets("fusion", 4)
+            .unwrap()
+            .into_iter()
+            .map(|target| (target.id, target.name))
+            .collect();
+        assert_eq!(
+            targets,
+            [(5, "North".to_string()), (6, "South".to_string())]
+        );
+        assert!(client.targets("fusion", 9).unwrap().is_empty());
+
+        // A server with none, or one too old to have any, lists databases.
+        for fused in [Some("[]"), None] {
+            let client = Client::new(&server_with_fused(fused), None);
+            assert_eq!(names(client.databases().unwrap()), ["Main rig"]);
+        }
     }
 
     #[test]

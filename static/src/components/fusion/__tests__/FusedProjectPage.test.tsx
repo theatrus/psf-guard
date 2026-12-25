@@ -54,6 +54,46 @@ describe('a fused project', () => {
     expect(within(screen.getByRole('article', { name: 'Field, OIII' })).getByText('Not fused yet')).toBeInTheDocument();
   });
 
+  it('shows the color previews and pictures made of its stacks', async () => {
+    serve(fused);
+    server.use(
+      http.get('/api/db/fusion/projects/12/stack-previews/color', () => ok({
+        targets: [{
+          target_id: 13, target_name: 'Field', available_roles: ['ha', 'oiii'], ambiguous_roles: [], unmapped_filters: [],
+          rgb_available: false, lrgb_available: false, narrowband_palettes: ['hoo'],
+        }],
+        jobs: [],
+      })),
+      http.get('/api/db/fusion/studio-documents', () => ok([{
+        id: 'picture-1', name: 'My field', project_id: 12, target_id: 13, revision: 2, saved_at: 1_790_000_000,
+        saved_by: 'this computer', exports: [],
+      }])),
+    );
+    show(null, '/fused?id=fused-1');
+    expect(await screen.findByRole('button', { name: /build/i })).toBeInTheDocument();
+    const pictures = await screen.findByRole('region', { name: 'PSF Studio documents' });
+    expect(within(pictures).getByRole('heading', { name: 'Field' })).toBeInTheDocument();
+    expect(within(pictures).getByRole('link', { name: 'Open in PSF Guard' })).toHaveAttribute(
+      'href', '/studio-picture/picture-1?id=fused-1&db=fusion&project=12&revision=2',
+    );
+    expect(within(pictures).getByRole('link', { name: 'Open in PSF Studio' }).getAttribute('href'))
+      .toContain('db=fusion&project=12&target=13&document=picture-1');
+  });
+
+  it('opens from a link with its number', async () => {
+    serve(fused);
+    server.use(http.get('/api/fusion/projects', () => ok([{ project: fused.project, filters: [], exposure_seconds: 0, out_of_date: false }])));
+    show(null, '/fused?project=12');
+    expect(await screen.findByRole('heading', { name: fused.project.name })).toBeInTheDocument();
+    expect(screen.getByText('/fused?id=fused-1')).toBeInTheDocument();
+  });
+
+  it('says when no project has the number of a link', async () => {
+    server.use(http.get('/api/fusion/projects', () => ok([])));
+    show(null, '/fused?project=40');
+    expect(await screen.findByRole('heading', { name: 'Fused project not found' })).toBeInTheDocument();
+  });
+
   it('fuses, and offers Stop while it works', async () => {
     let view = fused;
     server.use(http.get('/api/fusion/projects/fused-1', () => ok(view)));

@@ -245,3 +245,41 @@ fn another_program_s_file_is_left_alone() {
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn a_number_is_never_used_again() {
+    let (_folder, store) = store();
+    let first = store.create(&draft()).unwrap();
+    store.delete(first.id).unwrap();
+    let second = store.create(&draft()).unwrap();
+    assert!(second.number.0 > first.number.0);
+    assert!(second.targets[0].number.0 > first.targets[1].number.0);
+    // An edit keeps them.
+    let edited = store
+        .update(second.id, second.revision, &edited(&second))
+        .unwrap();
+    assert_eq!(edited.number, second.number);
+    assert_eq!(edited.targets, second.targets);
+}
+
+#[test]
+fn a_database_from_before_the_numbers_gets_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("fusion.sqlite");
+    let made = {
+        let store = FusionStore::open(&path).unwrap();
+        let made = store.create(&draft()).unwrap();
+        store
+            .write(|tx| {
+                tx.execute_batch("DROP TABLE fused_number")?;
+                Ok(tx.pragma_update(None, "user_version", 1)?)
+            })
+            .unwrap();
+        made
+    };
+    let store = FusionStore::open(&path).unwrap();
+    let read = store.project(made.id).unwrap();
+    assert_eq!(read.targets.len(), 2);
+    assert_ne!(read.targets[0].number, read.targets[1].number);
+    assert_eq!(store.create(&draft()).unwrap().targets.len(), 2);
+}

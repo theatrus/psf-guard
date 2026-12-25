@@ -10,8 +10,10 @@ description = "Fused projects: one target's stacks from the catalogs of several 
 [dependencies]
 psf-guard-api = { path = "../api" }
 psf-guard-core = { path = "../core" }
+psf-guard-quality = { path = "../quality" }
 psf-guard-stack-preview = { path = "../stack-preview" }
 psf-studio-core = { path = "../../shared/psf-studio-core" }
+anyhow = "1.0"
 axum = { version = "0.8", features = ["macros"] }
 sha2 = "0.11"
 tokio = { version = "1", features = ["full"] }

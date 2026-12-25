@@ -713,7 +713,7 @@ async fn restore_stack_job<S: StackHost>(
             ..
         } => {
             let ctx = state
-                .catalog(&database_id)
+                .stacks_of(&database_id)
                 .ok_or_else(|| NotRestored::Skip(format!("database {database_id} is gone")))?;
             if let Some(job_id) = &job_id
                 && state.stack_previews().get_color(job_id).is_some()

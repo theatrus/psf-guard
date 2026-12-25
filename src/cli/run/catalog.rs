@@ -573,7 +573,7 @@ pub(super) fn run_import(args: ImportArgs) -> Result<()> {
                 std::fs::create_dir_all(&stack_root)
                     .with_context(|| format!("creating stack folder {}", stack_root.display()))?;
                 wbpp_stacks::import_planned(
-                    wbpp_stacks::StackStore {
+                    psf_guard_stack_preview::made_elsewhere::StackStore {
                         stack_root: &stack_root,
                         database_id: &database_id,
                     },

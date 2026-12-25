@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::picture::{self, Draft};
 use super::web_edit::{self, Base, EditRequest, SaveRequest, TreeQuery};
-use crate::catalog::RouteCatalog;
+use crate::catalog::RouteStacks;
 use crate::test_host::TestCatalog;
 use crate::test_host::TestHost;
 use psf_guard_api::access::RequestAccess;
@@ -106,7 +106,7 @@ impl Server {
     async fn tree(&self, id: &str, query: TreeQuery) -> Result<Value, AppError> {
         let answer = web_edit::tree_route(
             State(self.state.clone()),
-            RouteCatalog(self.ctx.clone()),
+            RouteStacks(self.ctx.clone()),
             RoutePath((DatabaseId::from("test"), id.to_string())),
             Query(query),
         )
@@ -117,7 +117,7 @@ impl Server {
     async fn edit(&self, id: &str, base: Base, commands: Vec<Value>) -> Result<Value, AppError> {
         let answer = web_edit::edit_route(
             State(self.state.clone()),
-            RouteCatalog(self.ctx.clone()),
+            RouteStacks(self.ctx.clone()),
             RoutePath((DatabaseId::from("test"), id.to_string())),
             Json(EditRequest { base, commands }),
         )
@@ -143,7 +143,7 @@ impl Server {
         });
         web_edit::save_route(
             State(self.state.clone()),
-            RouteCatalog(self.ctx.clone()),
+            RouteStacks(self.ctx.clone()),
             access,
             RoutePath((DatabaseId::from("test"), id.to_string())),
             Json(SaveRequest {

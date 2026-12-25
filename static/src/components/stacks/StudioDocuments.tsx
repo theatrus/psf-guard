@@ -148,6 +148,8 @@ interface StudioDocumentsProps {
   canWrite: boolean;
   /** The target the page is scoped to. Only its pictures are listed. */
   targetId?: number | null;
+  /** The project's targets, when the caller has them. */
+  targets?: { id: number; name: string }[];
 }
 
 /**
@@ -155,7 +157,7 @@ interface StudioDocumentsProps {
  * exports, and **Open in PSF Studio**. An editor can save a document as a
  * Color processing setup or delete it.
  */
-export default function StudioDocuments({ dbId, projectId, canWrite, targetId }: StudioDocumentsProps) {
+export default function StudioDocuments({ dbId, projectId, canWrite, targetId, targets: known }: StudioDocumentsProps) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const studio = useOpenInStudio(dbId, projectId);
@@ -163,6 +165,7 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
   const targets = useQuery({
     queryKey: ['studioDocumentTargets', dbId, projectId],
     queryFn: () => apiClient.getTargets(dbId, projectId),
+    enabled: !known,
   });
   const queryKey = ['studioDocuments', dbId, projectId];
   const documents = useQuery({
@@ -218,7 +221,11 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
     (document) => targetId == null || document.target_id === targetId,
   );
   if (list.length === 0) return null;
-  const groups = groupByTarget(list, targets.data ?? [], projectId);
+  // The picture's page is scoped by these, also when this page is not.
+  const scope = new URLSearchParams(location.search);
+  scope.set('db', dbId);
+  scope.set('project', String(projectId));
+  const groups = groupByTarget(list, known ?? targets.data ?? [], projectId);
 
   return (
     <section className="studio-documents" aria-labelledby="studio-documents-title">
@@ -333,7 +340,7 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
               <div className="studio-document-actions">
                 <Link
                   className="stack-preview-card-action"
-                  to={studioPicturePath(location.search, document.id, document.revision)}
+                  to={studioPicturePath(scope, document.id, document.revision)}
                   title={canWrite
                     ? "Opens the picture's page: its tree, the server's render of each row, and the settings that need no canvas."
                     : "Opens the picture's page: its tree and the server's render of each row."}

@@ -231,6 +231,22 @@ Links lead back too. A rig's Stacks page shows the fused projects that use its
 stacks, and a frame's **Image Information** shows the fused projects that
 contain it.
 
+#### Color pictures of a fused project
+
+Color previews are below the fused stacks. PSF Guard composes the first one
+when the stacks of enough filters are ready, as it does for a rig's own
+stacks. The controls are those of any
+[color preview](#color-previews-from-channel-stacks): choose a palette, a crop and a processing stack,
+or build another picture. The filters of a fused project are on the same
+pixels, so PSF Guard does not register them on stars. Fused stacks have no
+calibration masters of their own, so their cards have no **Masters** button;
+open a rig's stack from **Fused from** to see its masters.
+
+To work on the picture in PSF Studio, click **Open in PSF Studio**, or choose
+**Fused projects** in Studio's **PSF Guard** panel. Studio opens the fused
+stacks and can save the picture to the server. Saved pictures are listed on the
+fused project's page.
+
 #### Keep fused stacks up to date
 
 A fused stack goes out of date when a rig's stack is built again or a new
@@ -239,8 +255,9 @@ refresh stack previews** is on, PSF Guard does this itself, one minute after the
 rigs' last new stack. A person always fuses a project the first time.
 
 Click **Edit** to change the name, the sky, the targets or the rigs. Click
-**Delete** to delete the fused project and its fused stacks. The rigs' projects,
-frames and stacks are kept.
+**Delete** to delete the fused project, its fused stacks and their color
+previews. The rigs' projects, frames and stacks are kept. PSF Studio pictures
+saved with the project stay on the server but are no longer listed.
 
 If you remove a rig's database, or it cannot be opened, the fused stacks stay
 and still show where they came from. They are not fused again until the database
@@ -261,8 +278,9 @@ is back, or until you click **Edit › Change rigs** and take the rig out.
 
 Fused projects are kept in `fusion.sqlite` beside the server's registry, and
 their files in the `fusion` folder of the cache. A backup includes the
-database. The files are not in the backup, since PSF Guard can make them again
-from the rigs' stacks. Cleaning up old stack previews does not delete them.
+database and the PSF Studio pictures. The stacks and color previews are not in
+the backup, since PSF Guard can make them again from the rigs' stacks. Cleaning
+up old stack previews does not delete a fused project's current stacks.
 
 ### Stacking method
 
@@ -3975,6 +3993,12 @@ GET    /api/fusion/uses?catalog={db}&project_id={project}[&image_id={image}]
 GET    /api/fusion/stacks/{stack}/image[?size=screen|original]
 GET    /api/fusion/stacks/{stack}/fits
 ```
+
+A fused project and each of its targets have a `number`. The stack preview,
+color preview and PSF Studio picture endpoints below also work for fused
+projects: use `fusion` as the database slug and the numbers in place of the
+project and target ids. A mosaic's target is the project's number with a minus
+sign. Other endpoints answer `404` for `fusion`.
 
 The grid uses these per-database endpoints:
 

@@ -17,7 +17,9 @@ describe('the form of a fused project', () => {
 
   it("keeps the targets of a rig that cannot be read", () => {
     const away = { ...long, project_id: undefined, problem: 'Not registered', targets: [] };
-    expect(draftOf(formOf(fused.project, [wide, away])).targets).toEqual(fused.project.targets);
+    // The server gives a target its number.
+    const targets = fused.project.targets.map(({ id, name, members }) => ({ id, name, members }));
+    expect(draftOf(formOf(fused.project, [wide, away])).targets).toEqual(targets);
   });
 
   it('moves a target to the row it is chosen in', () => {

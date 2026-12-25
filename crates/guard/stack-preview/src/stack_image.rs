@@ -46,7 +46,7 @@ fn mono<S: StackHost>(
     Ok(StackImage {
         path: fits_path(context.catalog().stack_root.as_path(), job_id, group_index),
         key: format!("mono-{job_id}-{group_index}"),
-        carried: crate::sky::mono_stack_solution(context, &group),
+        carried: crate::sky::mono_stack_solution(context, job_id, &group),
         reference_image_id: group.reference_image_id,
     })
 }
@@ -71,7 +71,7 @@ fn colour(context: &dyn StackCatalog, job_id: &str) -> Result<StackImage, AppErr
 
 async fn resolve<S: StackHost>(
     state: &Arc<S>,
-    ctx: &RouteCatalog,
+    ctx: &RouteStacks,
     stack: StackRef,
 ) -> Result<StackImage, AppError> {
     let state = Arc::clone(state);
@@ -176,7 +176,7 @@ fn solve_hint(stack: &StackImage, reference: Option<&FsPath>) -> Option<PixelSol
 
 async fn astrometry<S: StackHost>(
     state: &Arc<S>,
-    ctx: &RouteCatalog,
+    ctx: &RouteStacks,
     stack: StackRef,
     solve: bool,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
@@ -234,7 +234,7 @@ pub struct StarMarksQuery {
 
 async fn star_marks<S: StackHost>(
     state: &Arc<S>,
-    ctx: &RouteCatalog,
+    ctx: &RouteStacks,
     stack: StackRef,
     query: StarMarksQuery,
     headers: &HeaderMap,
@@ -285,7 +285,7 @@ pub struct PsfQuery {
 
 async fn psf<S: StackHost>(
     state: &Arc<S>,
-    ctx: &RouteCatalog,
+    ctx: &RouteStacks,
     stack: StackRef,
     query: PsfQuery,
     headers: &HeaderMap,
@@ -373,7 +373,7 @@ fn render_atomically(
 /// header analysis, with its own pixel solve once there is one.
 pub async fn get_mono_astrometry<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
     astrometry(
@@ -392,7 +392,7 @@ pub async fn get_mono_astrometry<S: StackHost>(
 /// stack's own pixels.
 pub async fn solve_mono_astrometry<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
     astrometry(
@@ -411,7 +411,7 @@ pub async fn solve_mono_astrometry<S: StackHost>(
 /// stars marked.
 pub async fn mono_star_marks<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<StarMarksQuery>,
     headers: HeaderMap,
@@ -432,7 +432,7 @@ pub async fn mono_star_marks<S: StackHost>(
 /// GET …/stack-previews/{job}/{group}/fits/psf: the mono stack's PSF view.
 pub async fn mono_psf<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id, group_index)): Path<(DatabaseId, String, usize)>,
     Query(query): Query<PsfQuery>,
     headers: HeaderMap,
@@ -454,7 +454,7 @@ pub async fn mono_psf<S: StackHost>(
 /// header analysis, with its own pixel solve once there is one.
 pub async fn get_colour_astrometry<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
     astrometry(&state, &ctx, StackRef::Colour { job_id }, false).await
@@ -464,7 +464,7 @@ pub async fn get_colour_astrometry<S: StackHost>(
 /// stack's own pixels.
 pub async fn solve_colour_astrometry<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<AstrometryAnalysis>>, AppError> {
     astrometry(&state, &ctx, StackRef::Colour { job_id }, true).await
@@ -474,7 +474,7 @@ pub async fn solve_colour_astrometry<S: StackHost>(
 /// luminance with its stars marked.
 pub async fn colour_star_marks<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StarMarksQuery>,
     headers: HeaderMap,
@@ -486,7 +486,7 @@ pub async fn colour_star_marks<S: StackHost>(
 /// from its luminance.
 pub async fn colour_psf<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(query): Query<PsfQuery>,
     headers: HeaderMap,

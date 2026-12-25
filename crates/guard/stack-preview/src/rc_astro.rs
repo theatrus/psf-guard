@@ -190,7 +190,7 @@ pub struct RcAstroDownloadQuery {
 }
 
 pub async fn download_rc_astro_fits(
-    ctx: crate::catalog::RouteCatalog,
+    ctx: crate::catalog::RouteStacks,
     axum::extract::Path((_db_id, id)): axum::extract::Path<(DatabaseId, String)>,
     axum::extract::Query(query): axum::extract::Query<RcAstroDownloadQuery>,
 ) -> Result<axum::response::Response, AppError> {

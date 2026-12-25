@@ -32,7 +32,7 @@ use seiza_compose::{
     combine_lrgb, combine_narrowband, combine_rgb, write_color_fits_f32, ColorComposition,
     ColorNormalization, ColorOptions, ColorTransfer, ForaxxOptions,
 };
-use seiza_stacking::{resample_to_reference_with_gpu, LinearImage};
+use seiza_stacking::{FitsFrame, LinearImage};
 use seiza_stretch::{ImageShape, StretchStack, StretchStackOutput, StretchStageProgress};
 use std::collections::BTreeMap;
 use std::path::Path as FsPath;
@@ -328,19 +328,35 @@ pub(super) fn compose_color<S: StackHost>(
             "Reused registered input channels",
         );
     } else {
-        let mut others = Vec::with_capacity(job.sources.len());
-        for source in job
-            .sources
-            .iter()
-            .filter(|source| source.role != reference_role)
-        {
-            let frame = frames
-                .get(&source.role)
-                .ok_or_else(|| format!("{} source was not loaded", source.role.label()))?;
-            others.push((source.role, &frame.image));
-        }
         let phase = StackColorProgressPhase::RegisteringSources;
-        pool.install(|| {
+        let size = |frame: &FitsFrame| (frame.image.width, frame.image.height);
+        // Stacks fused on one canvas have the same sky at every pixel.
+        let (on_canvas, to_register): (Vec<_>, Vec<_>) = frames.iter().partition(|(_, frame)| {
+            psf_studio_core::shared_canvas::on_one_canvas(
+                (&reference.headers, size(&reference)),
+                (&frame.headers, size(frame)),
+            )
+        });
+        for (role, _) in &on_canvas {
+            registered_transforms.insert(**role, seiza_stacking::SimilarityTransform::IDENTITY);
+        }
+        let on_canvas = on_canvas.len();
+        state.stack_previews().update_color(&job.job_id, |current| {
+            for source in &mut current.sources {
+                source.registration_transform = registered_transforms.get(&source.role).copied();
+            }
+            current.processed_channels = 1 + on_canvas;
+        });
+        if to_register.is_empty() {
+            progress.skip(phase, "The channels share one canvas");
+        } else {
+            let others: Vec<_> = to_register
+                .iter()
+                .map(|(role, frame)| (**role, &frame.image))
+                .collect();
+            progress.begin(phase, "Registering the channels", None, None);
+            progress.advance(phase, on_canvas);
+            pool.install(|| {
             crate::color_steps::register_channels(
                 (reference_role, &reference.image),
                 &others,
@@ -357,7 +373,7 @@ pub(super) fn compose_color<S: StackHost>(
                         Event::ReferenceReady => {
                             progress.advance(phase, 1);
                             state.stack_previews().update_color(&job.job_id, |current| {
-                                current.processed_channels = 1;
+                                current.processed_channels = 1 + on_canvas;
                             });
                         }
                         Event::Registering => {
@@ -397,7 +413,8 @@ pub(super) fn compose_color<S: StackHost>(
                 },
             )
         })?;
-        progress.finish(StackColorProgressPhase::RegisteringSources);
+            progress.finish(phase);
+        }
     }
 
     // Each channel's deconvolution and RC-Astro tools run on its own stack,
@@ -570,20 +587,18 @@ pub(super) fn compose_color<S: StackHost>(
                     .get(&source.role)
                     .copied()
                     .ok_or_else(|| format!("{} was not registered", source.role.label()))?;
-                let aligned = resample_to_reference_with_gpu(
-                    &frame.image,
+                let grid = (
                     images[&reference_role].width,
                     images[&reference_role].height,
-                    transform,
-                    &gpu,
-                )
-                .map_err(|error| {
-                    format!(
-                        "Failed to resample {} onto the {} reference: {error}",
-                        source.role.label(),
-                        reference_role.label()
-                    )
-                })?;
+                );
+                let aligned = crate::color_steps::on_grid(frame.image, grid, transform, &gpu)
+                    .map_err(|error| {
+                        format!(
+                            "Failed to resample {} onto the {} reference: {error}",
+                            source.role.label(),
+                            reference_role.label()
+                        )
+                    })?;
                 images.insert(source.role, aligned);
                 progress.advance(StackColorProgressPhase::AligningSources, 1);
             }
@@ -1378,20 +1393,14 @@ fn clipped_on_reference(
         let Some(&transform) = registered.get(&source.role) else {
             continue;
         };
-        let map = if transform == seiza_stacking::SimilarityTransform::IDENTITY
-            && (map.width, map.height) == (width, height)
-        {
-            map
-        } else {
-            match resample_to_reference_with_gpu(&map, width, height, transform, gpu) {
-                Ok(map) => map,
-                Err(error) => {
-                    tracing::warn!(
-                        "Leaving out the {} channel's clipped map: {error}",
-                        source.role.label()
-                    );
-                    continue;
-                }
+        let map = match crate::color_steps::on_grid(map, (width, height), transform, gpu) {
+            Ok(map) => map,
+            Err(error) => {
+                tracing::warn!(
+                    "Leaving out the {} channel's clipped map: {error}",
+                    source.role.label()
+                );
+                continue;
             }
         };
         match &mut combined {

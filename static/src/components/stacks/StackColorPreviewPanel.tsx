@@ -44,7 +44,10 @@ interface StackColorPreviewPanelProps {
   channelBuildRunning: boolean;
   outdatedSourceKeys: ReadonlySet<string>;
   canCompute: boolean;
-  onOpenImage: (imageId: number) => void;
+  /** Opens a light of the stacks. Leave it out for stacks made from other
+   *  stacks: the full-resolution view then does not look for the lights a
+   *  mark in the picture comes from, and a card has no Masters button. */
+  onOpenImage?: (imageId: number) => void;
   /** The target chosen in the header; null shows every target's compositions. */
   targetId?: number | null;
 }
@@ -206,6 +209,7 @@ function requiredRoles(
 
 function ColorCard({
   dbId,
+  madeFromLights,
   projectId,
   channelSources,
   target,
@@ -240,6 +244,9 @@ function ColorCard({
   combination,
 }: {
   dbId: string;
+  /** Whether the stacks were made from lights, whose calibration masters
+   *  the card can then show. */
+  madeFromLights: boolean;
   projectId: number;
   /** The channel stacks the next build composes. */
   channelSources: StackColorSource[];
@@ -581,7 +588,7 @@ function ColorCard({
           )}
         </div>
       )}
-      {artifact && (
+      {artifact && madeFromLights && (
         <div className="calibration-master-entry">
           <CalibrationMasterButton
             dbId={dbId}
@@ -1047,6 +1054,7 @@ export default function StackColorPreviewPanel({
       <ColorCard
         key={key}
         dbId={dbId}
+        madeFromLights={onOpenImage != null}
         projectId={projectId}
         channelSources={usesRgbStars ? [...sources.sources, ...chosenRgb.sources] : sources.sources}
         target={target}
@@ -1265,7 +1273,7 @@ export default function StackColorPreviewPanel({
           analysisFitsUrl={apiClient.getStackColorFitsUrl(
             dbId, inspector.job_id, inspector.artifact_revision
           )}
-          artifactSource={{
+          artifactSource={onOpenImage && {
             kind: 'color',
             dbId,
             jobId: inspector.job_id,

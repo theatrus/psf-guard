@@ -87,6 +87,55 @@ fn a_combined_rgb_recipe_keeps_one_linked_stretch_without_gaia() {
     );
 }
 
+/// The stacks are a few pixels apart, which registration would undo.
+#[test]
+fn channels_fused_on_one_canvas_are_not_registered() {
+    use StackColorRole::{Blue, Green, Red};
+    let cache = tempfile::tempdir().unwrap();
+    let root = cache.path();
+    let state = Arc::new(TestHost::new_for_test(
+        rusqlite::Connection::open_in_memory().unwrap(),
+    ));
+    let (red, green, blue) = ("1".repeat(64), "2".repeat(64), "3".repeat(64));
+    star_stack_on_canvas(root, &red, (0, 0), "one");
+    star_stack_on_canvas(root, &green, (3, 2), "one");
+    star_stack_on_canvas(root, &blue, (1, 4), "another");
+    let sources = vec![
+        channel(Red, "R", &red, false),
+        channel(Green, "G", &green, false),
+        channel(Blue, "B", &blue, false),
+    ];
+    let built = compose_rgb(
+        &state,
+        root,
+        &sources,
+        StackColorProcessing::default(),
+        (&"a".repeat(64), &"b".repeat(64)),
+        &BTreeMap::new(),
+    );
+    let transform = |role| {
+        built
+            .sources
+            .iter()
+            .find(|source| source.role == role)
+            .and_then(|source| source.registration_transform)
+            .unwrap()
+    };
+    let identity = seiza_stacking::SimilarityTransform::IDENTITY;
+    assert_eq!(transform(Red), identity);
+    assert_eq!(transform(Green), identity);
+    let off_canvas = transform(Blue);
+    assert!(
+        (off_canvas.translation_x + 1.0).abs() < 0.2,
+        "{off_canvas:?}"
+    );
+    assert!(
+        (off_canvas.translation_y + 4.0).abs() < 0.2,
+        "{off_canvas:?}"
+    );
+    assert_eq!(built.processed_channels, 3);
+}
+
 #[test]
 fn registration_before_background_extraction_finds_a_shift_under_a_steep_gradient() {
     use StackColorRole::{Blue, Green, Red};

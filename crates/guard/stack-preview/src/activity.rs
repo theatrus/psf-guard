@@ -190,7 +190,7 @@ pub(super) fn name_scheduled<S: StackHost>(
     scheduled
         .into_iter()
         .filter_map(|refresh| {
-            let ctx = state.catalog(&refresh.database_id)?;
+            let ctx = state.stacks_of(&refresh.database_id)?;
             let expected = match planning {
                 RefreshPlanning::Plan => Some(automatic::expected_channels(
                     state.auto_stacks(),
@@ -216,7 +216,7 @@ pub(super) fn name_scheduled<S: StackHost>(
             (fresh > 0 || unknown).then_some((refresh, channels))
         })
         .map(|(refresh, channels)| {
-            let ctx = state.catalog(&refresh.database_id);
+            let ctx = state.stacks_of(&refresh.database_id);
             let project_name = match (&ctx, refresh.project_id) {
                 // Not waiting for a busy catalog: it leaves the name out,
                 // and the row shows the project's number.

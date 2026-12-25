@@ -65,6 +65,7 @@ pub mod release_notice;
 #[cfg(feature = "downloads")]
 pub mod run_download;
 pub mod saturated_stars;
+pub mod shared_canvas;
 pub mod short_exposures;
 pub mod signal_noise;
 pub mod sky_objects;

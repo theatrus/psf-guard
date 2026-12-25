@@ -103,7 +103,7 @@ pub(super) fn queue_preview_render<S: StackHost>(
             if state.stack_previews().line.take_preempted(&job_id)
                 && !state.shutdown().is_stopping()
                 && let Some(finished) = state.stack_previews().get(&job_id)
-                && let Some(ctx) = state.catalog(&database_id)
+                && let Some(ctx) = state.stacks_of(&database_id)
             {
                 let automatic = state.stack_previews().is_automatic(&job_id);
                 queue_preview_render(state, &ctx, &finished, automatic, None);
@@ -149,7 +149,7 @@ impl<S: StackHost> LineWork for RenderWork<S> {
 
     fn execute(spec: RenderSpec, worker: &Worker<'_, S>) {
         let state = &worker.server();
-        let Some(ctx) = state.catalog(&spec.database_id) else {
+        let Some(ctx) = state.stacks_of(&spec.database_id) else {
             return;
         };
         let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

@@ -7,6 +7,12 @@
   min-width: 0;
 }
 
+/* Apart from .fused-page, whose links and headings are its own. */
+.fused-pictures {
+  padding: 0 1rem 1rem;
+  min-width: 0;
+}
+
 .fused-page h1,
 .fused-page h2,
 .fused-page h3,

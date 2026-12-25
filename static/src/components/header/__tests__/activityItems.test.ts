@@ -59,6 +59,9 @@ describe('header items from the jobs route', () => {
     expect(jobItem(row({ key: 'l', link: { view: 'stacks', db: 'db-a', project: 3 } })).href)
       .toBe('/stacks?db=db-a&project=3');
     expect(linkPath({ view: 'fused', params: [['id', 'f-1']] })).toBe('/fused?id=f-1');
+    // Fused stacks have no database: their color previews are on the
+    // fused project's page.
+    expect(linkPath({ view: 'stacks', db: 'fusion', project: 12, target: 13 })).toBe('/fused?project=12');
     expect(jobItem(row({ key: 'f', control: { kind: 'fusion', project_id: 'f-1' } })).control)
       .toEqual({ kind: 'fusion', projectId: 'f-1' });
   });

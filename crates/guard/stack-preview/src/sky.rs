@@ -2,12 +2,14 @@
 //! from its frames' solutions through registration, cropping and any turn,
 //! for the image viewers and the sky map.
 
+use psf_guard_quality::astrometry::AstrometrySolutionResponse;
 use psf_stacking::ids::{ImageId, StackTarget};
+use psf_stacking::stacking::StackSkyOrientation;
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::catalog::StackCatalog;
+use super::{catalog::StackCatalog, LatestStackPreviewGroup};
 use psf_guard_core::sky_preview::{SkyPreview, SkyTanWcs};
 
 type Ranked<R> = HashMap<StackTarget, Vec<(R, SkyPreview)>>;
@@ -19,16 +21,17 @@ type Ranked<R> = HashMap<StackTarget, Vec<(R, SkyPreview)>>;
 pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPreview>> {
     use super::{
         color::{LatestStackColorPreviews, StackColorKind},
-        LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
+        LatestStackPreviews, StackGroupState, StackJobState,
     };
-    let mut solution_for = solution_lookup(context);
+    let mut solutions = Solutions::of(context);
 
     use psf_stacking::hosted::{stack_folder, stack_kind, stacks};
     let stacks = stacks(&context.catalog().stack_root);
-    let mono: Vec<StackGroupStatus> = super::read_latest_indices::<LatestStackPreviews>(&stacks)
-        .into_iter()
-        .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
-        .collect();
+    let mono: Vec<LatestStackPreviewGroup> =
+        super::read_latest_indices::<LatestStackPreviews>(&stacks)
+            .into_iter()
+            .flat_map(|index| index.groups)
+            .collect();
 
     // Per target and composition, the best colour stack and its rank.
     let mut colour: HashMap<(StackTarget, String), ((bool, i64), SkyPreview)> = HashMap::new();
@@ -53,7 +56,7 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPre
             if colour.get(&slot).is_some_and(|(best, _)| *best >= rank) {
                 continue;
             }
-            let (width, height, wcs) = colour_grid(&job, &mono, &mut solution_for);
+            let (width, height, wcs) = colour_grid(&job, &mono, &mut solutions);
             colour.insert(
                 slot,
                 (
@@ -75,7 +78,8 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPre
 
     // Per target and filter, the ready mono stack with the most integration.
     let mut mono_best: HashMap<(StackTarget, String), (f64, SkyPreview)> = HashMap::new();
-    for group in &mono {
+    for latest in &mono {
+        let group = &latest.group;
         let Some(url) = group.preview_url.clone() else {
             continue;
         };
@@ -89,7 +93,7 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPre
         {
             continue;
         }
-        let (width, height, wcs) = mono_grid(group, &mut solution_for);
+        let (width, height, wcs) = mono_grid(&latest.job_id, group, &mut solutions);
         mono_best.insert(
             slot,
             (
@@ -138,25 +142,79 @@ pub fn stacks_for(context: &dyn StackCatalog) -> HashMap<StackTarget, Vec<SkyPre
         .collect()
 }
 
-/// Each frame's persisted plate solution, read once per frame.
-fn solution_lookup(
-    context: &dyn StackCatalog,
-) -> impl FnMut(ImageId) -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse> + '_ {
-    let mut solutions: HashMap<
-        ImageId,
-        Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
-    > = HashMap::new();
-    move |image_id: ImageId| {
-        solutions
+/// The plate solutions a stack's grid is found from: its frames', read once
+/// per frame, and those of the canvases stacks of several telescopes are
+/// fused on.
+struct Solutions<'a> {
+    context: &'a dyn StackCatalog,
+    frames: HashMap<ImageId, Option<AstrometrySolutionResponse>>,
+}
+
+impl<'a> Solutions<'a> {
+    fn of(context: &'a dyn StackCatalog) -> Self {
+        Self {
+            context,
+            frames: HashMap::new(),
+        }
+    }
+
+    /// The solution kept of a frame's own pixels.
+    fn of_frame(&mut self, image_id: ImageId) -> Option<AstrometrySolutionResponse> {
+        self.frames
             .entry(image_id)
             .or_insert_with(|| {
                 psf_guard_quality::astrometry::persisted_pixel_analysis(
-                    context.catalog().cache_dir_path.as_path(),
+                    self.context.catalog().cache_dir_path.as_path(),
                     image_id,
                 )
                 .and_then(|analysis| analysis.solution)
             })
             .clone()
+    }
+
+    /// The solution of the canvas a stack was fused on, which its FITS file
+    /// has: no frame has that grid. `None` for any other stack.
+    fn of_canvas(
+        &self,
+        job_id: &str,
+        group_index: usize,
+        orientation: Option<&StackSkyOrientation>,
+    ) -> Option<AstrometrySolutionResponse> {
+        let orientation = orientation.filter(|orientation| orientation.is_current())?;
+        if !super::canvas_astrometry::is_mosaic(Some(orientation)) {
+            return None;
+        }
+        let path = super::fits_path(
+            self.context.catalog().stack_root.as_path(),
+            job_id,
+            group_index,
+        );
+        let wcs = psf_studio_core::shared_canvas::canvas_solution(&path)?;
+        let (width, height) = (orientation.output_width, orientation.output_height);
+        let (center_ra_deg, center_dec_deg) =
+            wcs.pixel_to_world((width as f64 - 1.0) / 2.0, (height as f64 - 1.0) / 2.0);
+        Some(AstrometrySolutionResponse {
+            center_ra_deg,
+            center_dec_deg,
+            pixel_scale_arcsec_per_pixel: wcs.scale_arcsec_per_px(),
+            matched_stars: 0,
+            rms_arcsec: 0.0,
+            image_width: u32::try_from(width).ok()?,
+            image_height: u32::try_from(height).ok()?,
+            wcs: psf_guard_quality::astrometry::WcsResponse {
+                crval: [wcs.crval.0, wcs.crval.1],
+                crpix: [wcs.crpix.0, wcs.crpix.1],
+                cd: wcs.cd,
+                ctype: ["RA---TAN".into(), "DEC--TAN".into()],
+                cunit: ["deg".into(), "deg".into()],
+                radesys: "ICRS".into(),
+                equinox: 2000.0,
+            },
+            footprint: Vec::new(),
+            objects: Vec::new(),
+            catalog_version: None,
+            capture_time: None,
+        })
     }
 }
 
@@ -202,12 +260,14 @@ impl StackSolution {
 }
 
 /// The plate solution of a mono stack's output grid, from its reference
-/// frame's solution or any integrated frame's.
+/// frame's solution or any integrated frame's, or from the canvas it was
+/// fused on.
 pub(crate) fn mono_stack_solution(
     context: &dyn StackCatalog,
+    job_id: &str,
     group: &super::StackGroupStatus,
 ) -> Option<StackSolution> {
-    let (width, height, wcs) = mono_grid(group, &mut solution_lookup(context));
+    let (width, height, wcs) = mono_grid(job_id, group, &mut Solutions::of(context));
     StackSolution::on_grid(width, height, wcs?)
 }
 
@@ -223,9 +283,9 @@ pub(crate) fn colour_stack_solution(
         context.catalog().stack_root.as_path(),
     ))
     .into_iter()
-    .flat_map(|index| index.groups.into_iter().map(|latest| latest.group))
+    .flat_map(|index| index.groups)
     .collect();
-    let (width, height, wcs) = colour_grid(job, &mono, &mut solution_lookup(context));
+    let (width, height, wcs) = colour_grid(job, &mono, &mut Solutions::of(context));
     StackSolution::on_grid(width, height, wcs?)
 }
 
@@ -266,13 +326,11 @@ fn colour_reference_source(
 /// The output grid of a mono stack and, when a solution reaches it, a TAN
 /// solution on that grid.
 fn mono_grid(
+    job_id: &str,
     group: &super::StackGroupStatus,
-    solution_for: &mut impl FnMut(
-        ImageId,
-    )
-        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
+    solutions: &mut Solutions,
 ) -> (usize, usize, Option<SkyTanWcs>) {
-    let solution = grid_solution(group, solution_for);
+    let solution = grid_solution(job_id, group, solutions);
     preview_geometry(group.sky_orientation.as_ref(), solution.as_ref())
 }
 
@@ -281,11 +339,8 @@ fn mono_grid(
 /// reaches it; see the steps below.
 fn colour_grid(
     job: &super::color::StackColorJob,
-    mono: &[super::StackGroupStatus],
-    solution_for: &mut impl FnMut(
-        ImageId,
-    )
-        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
+    mono: &[LatestStackPreviewGroup],
+    solutions: &mut Solutions,
 ) -> (usize, usize, Option<SkyTanWcs>) {
     let reference = colour_reference_source(job);
     let orientation = reference
@@ -303,10 +358,12 @@ fn colour_grid(
                 .filter(|source| Some(*source) != reference),
         )
         .find_map(|source| {
-            let group = mono.iter().find(|group| {
-                group.target_id == job.target_id && group.filter_name == source.filter_name
+            let latest = mono.iter().find(|latest| {
+                latest.group.target_id == job.target_id
+                    && latest.group.filter_name == source.filter_name
             })?;
-            let (solution, frame_to_group) = grid_solution(group, &mut *solution_for)?;
+            let (solution, frame_to_group) =
+                grid_solution(&latest.job_id, &latest.group, solutions)?;
             let to_output = source
                 .sky_orientation
                 .as_ref()
@@ -350,18 +407,18 @@ fn colour_grid(
 /// when it is solved, else any integrated frame's carried through the
 /// registration that placed it on the grid. A fused stack's frames are
 /// registered on their own telescope's reference, and are carried from
-/// there to the stack and back to the grid.
+/// there to the stack and back to the grid. A stack of several telescopes'
+/// stacks has no frames on its grid, and its canvas's own solution.
 fn grid_solution(
+    job_id: &str,
     group: &super::StackGroupStatus,
-    solution_for: &mut impl FnMut(
-        ImageId,
-    )
-        -> Option<psf_guard_quality::astrometry::AstrometrySolutionResponse>,
-) -> Option<(
-    psf_guard_quality::astrometry::AstrometrySolutionResponse,
-    seiza_stacking::AffineTransform,
-)> {
-    if let Some(solution) = group.reference_image_id.and_then(&mut *solution_for) {
+    solutions: &mut Solutions,
+) -> Option<(AstrometrySolutionResponse, seiza_stacking::AffineTransform)> {
+    let own = match group.reference_image_id {
+        Some(image_id) => solutions.of_frame(image_id),
+        None => solutions.of_canvas(job_id, group.index, group.sky_orientation.as_ref()),
+    };
+    if let Some(solution) = own {
         return Some((solution, seiza_stacking::AffineTransform::IDENTITY));
     }
     group
@@ -380,7 +437,7 @@ fn grid_solution(
                     compose(back, compose(to_stack, to_reference))
                 }
             };
-            Some((solution_for(image_id)?, to_grid))
+            Some((solutions.of_frame(image_id)?, to_grid))
         })
 }
 

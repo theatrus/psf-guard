@@ -15,7 +15,7 @@ use super::storage::{
     persist_latest_color,
 };
 use super::{emission, StackColorCatalog, StackColorJob, StackColorRequest};
-use crate::catalog::RouteCatalog;
+use crate::catalog::RouteStacks;
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 use axum::extract::{Path, Query, State};
@@ -99,7 +99,7 @@ pub(crate) fn load_persisted_color_job(
 
 pub async fn get_stack_color_catalog<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
 ) -> Result<Json<ApiResponse<StackColorCatalog>>, AppError> {
     let latest = load_latest_stacks(&ctx, project_id)?;
@@ -131,7 +131,7 @@ pub async fn get_stack_color_catalog<S: StackHost>(
 /// waits for them, then composes from their new stacks.
 pub async fn start_stack_color<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(request): Json<StackColorRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<StackColorJob>>), AppError> {
@@ -147,7 +147,7 @@ pub async fn start_stack_color<S: StackHost>(
 
 pub async fn get_stack_color_job<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, project_id, job_id)): Path<(DatabaseId, ProjectId, String)>,
 ) -> Result<Json<ApiResponse<StackColorJob>>, AppError> {
     super::super::validate_job_id(&job_id)?;
@@ -172,7 +172,7 @@ pub async fn get_stack_color_job<S: StackHost>(
 }
 
 pub async fn get_stack_color_image(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(query): Query<StackPreviewImageQuery>,
 ) -> Result<Response, AppError> {
@@ -190,14 +190,14 @@ pub async fn get_stack_color_image(
 
 pub async fn get_stack_color_continuum_artifact<S: StackHost>(
     State(state): State<Arc<S>>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db, job, role, kind)): Path<(DatabaseId, String, String, String)>,
 ) -> Result<Response, AppError> {
     emission::artifact(&state, ctx, job, role, kind).await
 }
 
 pub async fn download_stack_color_fits(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Response, AppError> {
     super::super::validate_job_id(&job_id)?;
@@ -224,7 +224,7 @@ pub async fn download_stack_color_fits(
 /// colour stack's grid, for the inspector's RA/Dec and sky overlay, or null
 /// when no channel has a solved frame.
 pub async fn get_stack_color_solution(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
 ) -> Result<Json<ApiResponse<Option<crate::sky::StackSolution>>>, AppError> {
     super::super::validate_job_id(&job_id)?;
@@ -248,7 +248,7 @@ pub async fn get_stack_color_solution(
 /// GET …/stack-previews/color/{job}/fits/window: a rectangle of the colour
 /// FITS, for the inspector's pointer readout.
 pub async fn read_stack_color_window(
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     Path((_db_id, job_id)): Path<(DatabaseId, String)>,
     Query(window): Query<psf_guard_core::pixel_window::WindowQuery>,
 ) -> Result<Json<ApiResponse<psf_guard_core::pixel_window::PixelWindowResponse>>, AppError> {

@@ -391,7 +391,7 @@ fn prepare_color_at_turn<S: StackHost>(
             job.error = Some(error);
         });
     };
-    let Some(ctx) = state.catalog(&spec.database_id) else {
+    let Some(ctx) = state.stacks_of(&spec.database_id) else {
         fail("The database was removed while the composition waited".into());
         return None;
     };

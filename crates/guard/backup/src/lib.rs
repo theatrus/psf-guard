@@ -405,6 +405,9 @@ pub fn plan(
         }
         catalogs.push(record);
     }
+    if scope == BackupScope::Full {
+        items.extend(studio::fused_plan_items(&locations.registry));
+    }
     BackupPlan {
         scope,
         include_secrets,
@@ -973,6 +976,9 @@ fn persist(
 fn describe(item: &PlanItem) -> String {
     match (&item.role, &item.catalog_id) {
         (FileRole::Catalog, Some(id)) => format!("catalog {id}"),
+        (role, Some(id)) if role.is_studio() && id == psf_guard_core::slug::FUSION => {
+            "PSF Studio pictures of fused projects".to_string()
+        }
         (role, Some(id)) if role.is_studio() => format!("PSF Studio pictures of {id}"),
         _ => item.archive_path.trim_start_matches("meta/").to_string(),
     }
@@ -1012,7 +1018,9 @@ To restore by hand:
 4. For a catalog with PSF Studio pictures, copy the contents of
    catalogs/<slug>/studio/ into that catalog's studio_folder in
    manifest.json. This puts back each picture, its revisions and its
-   history.
+   history. The pictures of fused projects are under
+   catalogs/fusion/studio/: copy them into the studio-documents/fusion
+   folder beside the database registry.
 5. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
 6. Start PSF Guard. Previews, stacks and masters are made again as needed.

@@ -99,9 +99,34 @@ pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPrevie
 pub(super) fn star_stack(
     stack_root: &FsPath,
     job_id: &str,
+    shift: (usize, usize),
+    level: f32,
+    uncovered: usize,
+) {
+    star_stack_with(stack_root, job_id, shift, level, uncovered, &[]);
+}
+
+/// [`star_stack`], on the canvas with id `canvas`, as a fused stack is.
+pub(super) fn star_stack_on_canvas(
+    stack_root: &FsPath,
+    job_id: &str,
+    shift: (usize, usize),
+    canvas: &str,
+) {
+    let card = seiza_fits::WriteHeaderCard::new(
+        psf_studio_core::shared_canvas::CANVAS_CARD,
+        seiza_fits::HeaderValue::String(canvas.into()),
+    );
+    star_stack_with(stack_root, job_id, shift, 100.0, 0, &[card]);
+}
+
+fn star_stack_with(
+    stack_root: &FsPath,
+    job_id: &str,
     (dx, dy): (usize, usize),
     level: f32,
     uncovered: usize,
+    cards: &[seiza_fits::WriteHeaderCard],
 ) {
     let (width, height) = (512usize, 384usize);
     // A little deterministic noise, so the background has a spread.
@@ -131,7 +156,7 @@ pub(super) fn star_stack(
         &path,
         &LinearImage::new(width, height, 1, data).unwrap(),
         &[],
-        &[],
+        cards,
     )
     .unwrap();
 }

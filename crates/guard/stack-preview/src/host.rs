@@ -52,13 +52,24 @@ pub trait StackCatalogs: Send + Sync + 'static {
     fn all_databases(&self) -> Vec<Arc<dyn StackCatalog>>;
     /// The open catalog with slug `id`.
     fn catalog(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>>;
+    /// The finished stacks kept under slug `id`: an open catalog's, or the
+    /// server's fused projects, whose catalog has projects and targets but
+    /// no frames.
+    fn stacks_of(&self, id: &DatabaseId) -> Option<Arc<dyn StackCatalog>> {
+        self.catalog(id)
+    }
+    /// Everything that keeps finished stacks: every open catalog, and the
+    /// server's fused projects.
+    fn all_stacks(&self) -> Vec<Arc<dyn StackCatalog>> {
+        self.all_databases()
+    }
     /// An open catalog on the file with key `key`. Contexts on one file
     /// share their store, so any of them serves.
     fn catalog_with_key(
         &self,
         key: &psf_guard_core::catalog::CatalogKey,
     ) -> Option<psf_guard_core::catalog::Catalog> {
-        self.all_databases()
+        self.all_stacks()
             .into_iter()
             .find(|ctx| ctx.catalog().key() == *key)
             .map(|ctx| ctx.catalog().clone())

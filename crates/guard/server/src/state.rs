@@ -138,6 +138,7 @@ impl AppState {
             storage_status: RwLock::new(psf_guard_settings::storage::StorageStatus::defaulting_to(
                 &storage_roots.cache,
             )),
+            fusion: psf_guard_fusion::host::Fusion::new(storage_roots.clone()),
             storage_roots,
             director: None,
             update_notices: psf_guard_web::update_notice::UpdateNoticeManager::default(),
@@ -151,7 +152,6 @@ impl AppState {
             access: psf_guard_auth::access::Access::default(),
             installs: psf_guard_installs::Installs::default(),
             studio: psf_guard_studio_pictures::StudioState::default(),
-            fusion: psf_guard_fusion::host::Fusion::new(&cache_dir),
             transfers: groups::Transfers::new(&cache_dir),
             remote: groups::RemoteClients::new(&cache_dir),
             astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::new(

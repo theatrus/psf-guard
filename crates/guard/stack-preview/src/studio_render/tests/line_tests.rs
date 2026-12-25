@@ -115,7 +115,7 @@ fn export_request(revision: Option<u32>, save_to_project: bool) -> ExportRequest
 async fn post_export(server: &Server, id: &str, request: ExportRequest) -> Response {
     routes::export_route(
         State(server.state.clone()),
-        RouteCatalog(server.ctx.clone()),
+        RouteStacks(server.ctx.clone()),
         None,
         RoutePath((DatabaseId::from("test"), id.to_string())),
         Json(request),
@@ -204,7 +204,7 @@ async fn a_readers_request_is_never_a_persons_work() {
     let ask = |studio_writes: bool| {
         routes::render_route(
             State(server.state.clone()),
-            RouteCatalog(server.ctx.clone()),
+            RouteStacks(server.ctx.clone()),
             Some(axum::extract::Extension(RequestAccess {
                 role: psf_guard_core::auth_registry::AccessRole::ReadOnly,
                 username: Some("reader".into()),
@@ -783,7 +783,7 @@ async fn a_batch_of_statuses_is_answered_in_order_and_queues_nothing() {
     let batch = |requests: Vec<StatusItem>| {
         routes::render_status_batch_route(
             State(server.state.clone()),
-            RouteCatalog(server.ctx.clone()),
+            RouteStacks(server.ctx.clone()),
             None,
             Json(StatusBatch { requests }),
         )

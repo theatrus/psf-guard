@@ -243,13 +243,7 @@ fn clipping_map(
         &source.job_id,
         source.group_index,
     ))?;
-    let aligned = if transform == seiza_stacking::SimilarityTransform::IDENTITY
-        && (image.width, image.height) == grid
-    {
-        image
-    } else {
-        resample_to_reference_with_gpu(&image, grid.0, grid.1, transform, gpu).ok()?
-    };
+    let aligned = crate::color_steps::on_grid(image, grid, transform, gpu).ok()?;
     Some(
         aligned
             .data
@@ -756,7 +750,7 @@ fn artifact_job<S: StackHost>(
 
 pub(super) async fn artifact<S: StackHost>(
     state: &Arc<S>,
-    ctx: RouteCatalog,
+    ctx: RouteStacks,
     job_id: String,
     role: String,
     kind: String,

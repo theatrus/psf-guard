@@ -1,6 +1,6 @@
 # Multi-rig views
 
-Status: **Proposed**, except §4.10, whose first four steps are built. None of the
+Status: **Proposed**, except §4.10, which is built. None of the
 views are built. The answers in §7 are proposals the user has not confirmed;
 settle them before phase 1.
 Last updated: 2026-12-24
@@ -228,8 +228,8 @@ of them.
 |---|---|
 | PSF Studio, from light frames | Stacks each telescope's lights on their own, then fuses the stacks of a filter. |
 | PSF Studio, from stack files | Fuses two or more stacks of one channel. |
-| PSF Studio, from a server target | Opens the stacks of one target in one catalog. It cannot add another rig's stacks. |
-| PSF Guard | Stacks each telescope's lights in one catalog on their own, then fuses the stacks of a filter. A fused project does the same with projects of several catalogs. |
+| PSF Studio, from a server target | Opens the stacks of one target in one catalog, or of a fused project. |
+| PSF Guard | Stacks each telescope's lights in one catalog on their own, then fuses the stacks of a filter. A fused project does the same with projects of several catalogs, and composes color pictures from its stacks. |
 | Mosaics in PSF Studio | Stacks each telescope's panels that touch, then fuses the stacks. |
 | Mosaics in PSF Guard | As in PSF Studio, inside one catalog. |
 
@@ -322,10 +322,18 @@ without the next. Mosaics are part of every step from step 2 on.
    Director divides between rigs. Each rig's own stack is built in its own
    catalog, with its own calibration frames, as today. The fused stack reads
    the finished stacks and never the frames.
-5. **Color from the fused stacks.** A color picture uses the fused stacks,
-   or Ha from one rig and RGB from another. On a shared canvas the channels
-   are already aligned, so this replaces the registration work in phase 4.
-   PSF Studio opens the result from the server like any other target.
+5. **Color from the fused stacks.** Done. A color picture uses the fused
+   stacks, or Ha from one rig and RGB from another. On a shared canvas the
+   channels are already aligned, so this replaces the registration work in
+   phase 4: each fused file's header has the canvas's id (`FUSCANV`), and
+   channels with one id are not registered on stars. PSF Studio opens the
+   result from the server like any other target.
+
+   The color and Studio code read a catalog's finished stacks, so fused stacks
+   are listed as one: a catalog with the reserved slug `fusion`, in memory,
+   whose projects and targets are rows made from the fusion database. The
+   numbers of those rows are kept in `fusion.sqlite` and never used again.
+   Only the stack, color and Studio picture routes serve this catalog.
 
 #### The fusion database
 
@@ -343,12 +351,13 @@ works with Director off, and nothing is added to any rig's catalog.
 | Stacks | The target, the filter, the canvas and the finished file |
 | Sources | For each fused stack, every stack it was made from (see "Where the data came from") |
 
-- **It is not a catalog.** It has no frames, grades or calibration files, and
-  it is not listed among the databases, imported into or synced. Frames stay
+- **It is not one of the databases.** It has no frames, grades or calibration
+  files, and it is not listed among them, imported into or synced. Frames stay
   in their rigs' catalogs, and grading one there marks the fused stack out of
   date.
-- **Files** are kept under `<cache>/fusion/<project id>/`. A catalog can no
-  longer be given the slug `fusion`. The canvas is kept there too. A new
+- **Files** are kept under `<cache>/fusion/`, laid out as any catalog's stacks
+  are, with the canvas in `<project id>/`. A catalog can no longer be given the
+  slug `fusion`. A new
   stack replaces the last one of its filter, and a sweep removes files that no
   project or stack in the database uses. The storage limit for old stack
   previews does not delete fused stacks.
@@ -358,8 +367,9 @@ works with Director off, and nothing is added to any rig's catalog.
   its finished stacks. The page shows which rig is missing, and the stacks are
   not fused again until it is back or a person takes it out.
 - **PSF Studio** opens a fused project from the server as it opens a target,
-  and saves pictures to it. Step 5 adds this.
-- **Backups** include the database, as they include Director's plans.
+  and saves pictures to it.
+- **Backups** include the database, as they include Director's plans, and the
+  Studio pictures.
 
 ##### Where the data came from
 
@@ -387,7 +397,7 @@ Pages link in both directions:
 | A fused stack | Each source stack, its project on its rig, and the frames that went into it |
 | A project's Stacks page on one rig | The fused projects that use it, and whether each is up to date |
 | A frame's details | The fused stacks it is part of |
-| A color picture or a Studio picture (step 5) | The fused stacks it uses, and from those the rigs |
+| A color picture or a Studio picture | The fused project it is listed with, whose stacks link to the rigs |
 
 A link whose catalog is missing shows the recorded names and why it cannot be
 opened. The records have what an AstroBin export needs to list every telescope

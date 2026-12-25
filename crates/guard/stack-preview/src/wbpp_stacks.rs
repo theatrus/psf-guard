@@ -18,11 +18,9 @@
 //! Either way the run's log is copied beside the stacks, so the stack keeps
 //! a record of how WBPP made it after the output folder is gone.
 
-use super::{
-    LatestStackPreviewGroup, LatestStackPreviews, StackGroupState, StackGroupStatus, StackJobState,
-    StackPreviewJob, SEIZA_STACKING_OUTPUT_VERSION, STACK_PREVIEW_CACHE_VERSION,
-};
+use super::{LatestStackPreviewGroup, LatestStackPreviews};
 use crate::catalog::StackCatalog;
+use crate::made_elsewhere::{OutsideStack, StackStore};
 use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -56,16 +54,6 @@ use psf_stacking::ids::DatabaseId;
 
 pub(super) fn wbpp_index_path(stack_root: &Path, project_id: ProjectId) -> PathBuf {
     psf_stacking::hosted::stacks(stack_root).join(format!("wbpp-project-{project_id}.json"))
-}
-
-/// Where one database's stacks are kept: what taking WBPP masters in needs,
-/// so the CLI import can do it without a running server.
-#[derive(Debug, Clone, Copy)]
-pub struct StackStore<'a> {
-    /// The database's stack folder (`Catalog::stack_root`).
-    pub stack_root: &'a Path,
-    /// The database's id, which stack URLs and indexes carry.
-    pub database_id: &'a DatabaseId,
 }
 
 impl<'a> From<&'a dyn StackCatalog> for StackStore<'a> {
@@ -431,106 +419,36 @@ pub fn import_master_files(
                 }
             }
         });
-        let group = StackGroupStatus {
-            index: 0,
-            target_id: StackTarget::from(target_id),
-            target_name: target_name.clone(),
-            filter_name: name.filter.clone(),
-            exposure_group: None,
-            state: StackGroupState::Ready,
-            phase: "ready".into(),
-            total_candidates: 0,
-            eligible_frames: 0,
-            quality_excluded: 0,
-            missing_files: 0,
-            calibration_excluded: 0,
-            processed_frames: 0,
-            accepted_frames: 0,
-            rejected_frames: 0,
-            reused_frames: 0,
-            resume_note: None,
-            output_channels: channels,
-            sky_orientation: None,
-            reference_image_id: None,
-            color_calibration: None,
-            color_calibration_basis: None,
-            color_calibration_outdated: None,
-            preview_stretch_version: None,
-            preview_revision: None,
-            live_preview: None,
-            preview_render_failed: None,
-            total_exposure_seconds: 0.0,
-            preview_url: Some(format!(
-                "/api/db/{}/stack-previews/{job_id}/0/preview?v={revision}",
-                store.database_id
-            )),
-            fits_url: Some(format!(
-                "/api/db/{}/stack-previews/{job_id}/0/fits?v={revision}",
-                store.database_id
-            )),
-            snr: None,
-            snr_url: None,
-            final_pass: None,
-            calibration_progress: None,
-            error: None,
-            calibration: psf_stacking::calibration::AppliedCalibration::default(),
-            input_images: Vec::new(),
-            frames: Vec::new(),
-            comet: None,
-            fusion: None,
-        };
-        let job = StackPreviewJob {
-            schema_version: 2,
-            job_id: job_id.clone(),
-            database_id: store.database_id.clone(),
-            project_id,
-            state: StackJobState::Completed,
-            accepted_only: false,
-            created_unix_seconds: now,
-            artifact_revision: revision.clone(),
-            cache_version: STACK_PREVIEW_CACHE_VERSION,
-            stacking_version: SEIZA_STACKING_OUTPUT_VERSION.into(),
-            order: Default::default(),
-            scoring: Default::default(),
-            method: None,
-            groups: vec![group.clone()],
-            error: None,
-            automatic: false,
-            color_defaults: None,
-            preparing: None,
-            replaced_by: Vec::new(),
-        };
-        if let Err(error) =
-            super::stretch::write_json_atomic(&super::manifest_path(stack_root, &job_id), &job)
-        {
-            outcome.skipped.push(format!("{label}: {error}"));
-            continue;
-        }
-        let entry = LatestStackPreviewGroup {
-            job_id: job_id.clone(),
+        let stack = OutsideStack {
+            job_id,
             artifact_revision: revision,
-            accepted_only: false,
+            target: StackTarget::from(target_id),
+            target_name: target_name.clone(),
+            filter: name.filter.clone(),
+            channels,
             created_unix_seconds: now,
-            cache_version: STACK_PREVIEW_CACHE_VERSION,
-            order: Default::default(),
-            scoring: Default::default(),
-            method: None,
-            osc: None,
-            wbpp: Some(WbppStackSource {
-                master_file: label.clone(),
-                output_dir: output_dir.display().to_string(),
-                exposure_seconds: name.exposure_seconds,
-                drizzle: name.drizzle,
-                autocrop: name.autocrop,
-                imported_unix_seconds: now,
-                frames: log
-                    .as_ref()
-                    .and_then(|(_, log)| log.frames_for(&label))
-                    .map(<[String]>::len),
-                log_name,
-            }),
-            group,
+            ..OutsideStack::default()
         };
+        let mut entry = match stack.keep(store, project_id) {
+            Ok(entry) => entry,
+            Err(error) => {
+                outcome.skipped.push(format!("{label}: {error}"));
+                continue;
+            }
+        };
+        entry.wbpp = Some(WbppStackSource {
+            master_file: label.clone(),
+            output_dir: output_dir.display().to_string(),
+            exposure_seconds: name.exposure_seconds,
+            drizzle: name.drizzle,
+            autocrop: name.autocrop,
+            imported_unix_seconds: now,
+            frames: log
+                .as_ref()
+                .and_then(|(_, log)| log.frames_for(&label))
+                .map(<[String]>::len),
+            log_name,
+        });
         entries.push(entry);
         outcome.imported.push(label);
     }
