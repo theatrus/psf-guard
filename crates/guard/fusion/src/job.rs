@@ -240,28 +240,62 @@ pub fn stop<H: FusionHost>(state: &H, project: FusedProjectId) {
     });
 }
 
-/// A project's finished stacks changed on its rig. Fused projects that use
-/// them are fused again once the changes settle, if a person fused them
-/// before and stacks are kept up to date automatically.
+/// A project's finished stacks changed on its rig: fused projects that use
+/// them are looked at again.
 pub fn stacks_changed<H: FusionHost>(state: &Arc<H>, catalog: &DatabaseId, project: ProjectId) {
-    if !psf_guard_stack_preview::automatic::policy().enabled {
-        return;
-    }
-    let refresh = || -> Result<(), String> {
-        let Some(store) = existing(&**state).map_err(|error| error.to_string())? else {
-            return Ok(());
-        };
+    look_again(state, |store| {
         let Some(ctx) = state.catalog(catalog) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let guid = crate::sources::project_guid(&*ctx, project).map_err(|error| error.message())?;
         let Some(guid) = guid else {
+            return Ok(Vec::new());
+        };
+        store
+            .projects_with(catalog, &guid)
+            .map_err(|error| error.to_string())
+    });
+}
+
+/// A rig's database was opened while the server runs: its stacks may have
+/// changed while it was away.
+pub fn rig_opened<H: FusionHost>(state: &Arc<H>, catalog: &DatabaseId) {
+    look_again(state, |store| {
+        let mut projects = store.projects().map_err(|error| error.to_string())?;
+        projects.retain(|project| {
+            project
+                .members
+                .iter()
+                .any(|member| member.catalog == *catalog)
+        });
+        Ok(projects)
+    });
+}
+
+/// The server started: a refresh that waited when it stopped is lost, and
+/// this version may fuse in another way than the last. Blocks while it reads
+/// the fusion database.
+pub fn server_started<H: FusionHost>(state: &Arc<H>) {
+    look_again(state, |store| {
+        store.projects().map_err(|error| error.to_string())
+    });
+}
+
+/// Queues the projects that `find` returns. Each is fused again once changes
+/// settle, if it is out of date then, a person fused it before, and stacks
+/// are kept up to date automatically.
+fn look_again<H: FusionHost>(
+    state: &Arc<H>,
+    find: impl FnOnce(&FusionStore) -> Result<Vec<FusedProject>, String>,
+) {
+    if !psf_guard_stack_preview::automatic::policy().enabled {
+        return;
+    }
+    let queue = || -> Result<(), String> {
+        let Some(store) = existing(&**state).map_err(|error| error.to_string())? else {
             return Ok(());
         };
-        for project in store
-            .projects_with(catalog, &guid)
-            .map_err(|error| error.to_string())?
-        {
+        for project in find(&store)? {
             let stacks = store
                 .stacks(project.id)
                 .map_err(|error| error.to_string())?;
@@ -273,7 +307,7 @@ pub fn stacks_changed<H: FusionHost>(state: &Arc<H>, catalog: &DatabaseId, proje
         }
         Ok(())
     };
-    if let Err(error) = refresh() {
+    if let Err(error) = queue() {
         tracing::warn!("Could not look for fused projects to refresh: {error}");
     }
 }

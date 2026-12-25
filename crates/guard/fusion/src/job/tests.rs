@@ -336,3 +336,74 @@ fn only_old_folders_of_deleted_projects_are_swept() {
     assert!(!gone.exists());
     assert!(fresh.exists() && kept.exists() && other.exists());
 }
+
+#[test]
+fn a_fused_project_is_looked_at_again_when_its_rigs_may_have_other_stacks() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let fused = projects.create(&draft()).unwrap().id;
+    stacked(&state, "long", "a", &["Ha"]);
+    stacked(&state, "short", "b", &["Ha"]);
+    fuse(&state, fused, true);
+    // A person has not fused this one yet, so nothing refreshes it.
+    let never_fused = projects.create(&draft()).unwrap().id;
+
+    // A paused job starts no runner, so what is queued stays to be seen.
+    let job = state.fusion().jobs.job(RUNNER);
+    job.pause();
+    let queued = || {
+        let mut queue = job.queue();
+        std::mem::take(&mut queue.changed)
+            .into_keys()
+            .collect::<Vec<_>>()
+    };
+    let rig = |name: &str| DatabaseId::from(name);
+
+    // Stacks are not kept up to date automatically.
+    server_started(&state);
+    assert_eq!(queued(), []);
+
+    let policy = psf_guard_stack_preview::automatic::AutomationPolicy::default();
+    psf_guard_stack_preview::automatic::configure(
+        psf_guard_stack_preview::automatic::AutomationPolicy {
+            enabled: true,
+            ..policy
+        },
+    );
+    server_started(&state);
+    assert_eq!(queued(), [fused]);
+    rig_opened(&state, &rig("short"));
+    assert_eq!(queued(), [fused]);
+    rig_opened(&state, &rig("another"));
+    assert_eq!(queued(), []);
+    stacks_changed(&state, &rig("long"), ProjectId(1));
+    assert_eq!(queued(), [fused]);
+    stacks_changed(&state, &rig("long"), ProjectId(2));
+    assert_eq!(queued(), []);
+    psf_guard_stack_preview::automatic::configure(policy);
+
+    assert_ne!(never_fused, fused);
+}
+
+#[test]
+fn a_rig_that_goes_back_to_an_earlier_stack_is_fused_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let projects = crate::host::projects_to_change(&*state).unwrap();
+    let project = projects.create(&draft()).unwrap().id;
+    let build_of_short = || {
+        let stacks = projects.store.stacks(project).unwrap();
+        let source = stacks[0]
+            .sources
+            .iter()
+            .find(|source| source.catalog.as_str() == "short");
+        source.unwrap().job.clone()
+    };
+    stacked(&state, "long", "a", &["Ha"]);
+    for build in ["b", "c", "b"] {
+        stacked(&state, "short", build, &["Ha"]);
+        fuse(&state, project, false);
+        assert_eq!(build_of_short(), format!("{build}-0"));
+    }
+}

@@ -343,6 +343,7 @@ impl AppState {
         self.databases.write().unwrap().insert(id.clone(), ctx);
         psf_guard_catalog::catalog_upkeep::start(self, &key);
         psf_guard_catalog::alerts::note_database(self, &id);
+        psf_guard_fusion::job::rig_opened(self, &id);
     }
 
     /// Link every context of `catalog` to this server, so a

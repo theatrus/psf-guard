@@ -1660,13 +1660,12 @@ impl<S: StackHost> StackPreviewManager<S> {
         true
     }
 
-    /// Point the cards at a finished build's channels. Returns each card
-    /// that moved, with the entry it showed before.
+    /// Point the cards at a finished build's channels.
     fn persist_latest(
         &self,
         ctx: &dyn StackCatalog,
         job: &StackPreviewJob,
-    ) -> Result<Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>, String> {
+    ) -> Result<CardChanges, String> {
         let mosaic = job
             .groups
             .iter()
@@ -1881,7 +1880,8 @@ fn group_in_flight(group: &StackGroupStatus) -> bool {
 
 /// Point the cards at a finished build, and carry the processing each card
 /// showed to the new stack it shows. `personal` when a person asked for the
-/// build, so the processing is theirs to run next.
+/// build, so the processing is theirs to run next. When the project's stacks
+/// are others than before, [`StackUpkeep::stacks_changed`] is called.
 pub(crate) fn persist_latest_and_reapply<S: StackHost>(
     state: &Arc<S>,
     ctx: &dyn StackCatalog,
@@ -1894,7 +1894,10 @@ pub(crate) fn persist_latest_and_reapply<S: StackHost>(
         .stack_previews()
         .osc_splits
         .begin_publishing(&ctx.catalog().id, job.project_id);
-    let moved = state.stack_previews().persist_latest(ctx, job)?;
+    let CardChanges {
+        moved,
+        other_stacks,
+    } = state.stack_previews().persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
     // for a project with no such stack.
@@ -1908,6 +1911,9 @@ pub(crate) fn persist_latest_and_reapply<S: StackHost>(
     }
     if !moved.is_empty() {
         reapply::after_build(state, ctx, job.project_id, moved, personal);
+    }
+    if other_stacks {
+        state.stacks_changed(&ctx.catalog().id, job.project_id);
     }
     Ok(())
 }
@@ -2747,11 +2753,21 @@ fn persist_manifest(stack_root: &FsPath, job: &StackPreviewJob) -> Result<(), St
     std::fs::rename(&temporary, path).map_err(|error| error.to_string())
 }
 
+/// Each card that shows another stack, with the entry it showed before.
 type MovedCards = Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>;
+
+/// What pointing a project's cards at a build changed.
+#[derive(Default)]
+struct CardChanges {
+    moved: MovedCards,
+    /// Whether the cards show other stacks than before: a card moved, or one
+    /// was added or removed.
+    other_stacks: bool,
+}
 
 #[cfg(test)]
 fn persist_latest_groups(stack_root: &FsPath, job: &StackPreviewJob) -> Result<MovedCards, String> {
-    persist_latest_groups_with_exposures(stack_root, job, None)
+    persist_latest_groups_with_exposures(stack_root, job, None).map(|changes| changes.moved)
 }
 
 /// Whether a skipped channel can no longer be stacked from its frames, so
@@ -2768,13 +2784,12 @@ fn skipped_for_grades(group: &StackGroupStatus) -> bool {
 
 /// Point the cards at a build's ready channels, and remove the card of a
 /// channel the build skipped because fewer than two of its frames are still
-/// eligible. Returns each card that now shows another stack, with the entry
-/// it showed before.
+/// eligible.
 fn persist_latest_groups_with_exposures(
     stack_root: &FsPath,
     job: &StackPreviewJob,
     current: Option<&ProjectExposureGroups>,
-) -> Result<MovedCards, String> {
+) -> Result<CardChanges, String> {
     with_index_lock(stack_root, || {
         persist_latest_groups_locked(stack_root, job, current)
     })
@@ -2784,7 +2799,7 @@ fn persist_latest_groups_locked(
     stack_root: &FsPath,
     job: &StackPreviewJob,
     current: Option<&ProjectExposureGroups>,
-) -> Result<MovedCards, String> {
+) -> Result<CardChanges, String> {
     let in_project = |group: &&StackGroupStatus| {
         current.is_none_or(|current| group_matches_project_exposures(group, current))
     };
@@ -2802,7 +2817,7 @@ fn persist_latest_groups_locked(
         .filter(in_project)
         .collect::<Vec<_>>();
     if ready.is_empty() && retired.is_empty() {
-        return Ok(Vec::new());
+        return Ok(CardChanges::default());
     }
 
     let path = latest_path(stack_root, job.project_id);
@@ -2818,6 +2833,7 @@ fn persist_latest_groups_locked(
             updated_unix_seconds: 0,
             groups: Vec::new(),
         });
+    let shown_before = stacks_shown(&latest);
 
     // Only successful current split builds retire obsolete split identities.
     // A toggle, failed build, or cached old request never discards another
@@ -2850,7 +2866,7 @@ fn persist_latest_groups_locked(
     // An automatic refresh finds the same skipped channel each time; once
     // its card is gone there is nothing to write.
     if ready.is_empty() && latest.groups.len() == before {
-        return Ok(Vec::new());
+        return Ok(CardChanges::default());
     }
 
     let mut moved = Vec::new();
@@ -2902,7 +2918,26 @@ fn persist_latest_groups_locked(
     let bytes = serde_json::to_vec_pretty(&latest).map_err(|error| error.to_string())?;
     std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
     std::fs::rename(&temporary, path).map_err(|error| error.to_string())?;
-    Ok(moved)
+    Ok(CardChanges {
+        moved,
+        other_stacks: stacks_shown(&latest) != shown_before,
+    })
+}
+
+/// The stacks a project's cards show: each one's build, its revision and its
+/// place in the build.
+fn stacks_shown(latest: &LatestStackPreviews) -> HashSet<(String, String, usize)> {
+    latest
+        .groups
+        .iter()
+        .map(|entry| {
+            (
+                entry.job_id.clone(),
+                entry.artifact_revision.clone(),
+                entry.group.index,
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn current_latest_stacks(mut latest: LatestStackPreviews) -> LatestStackPreviews {

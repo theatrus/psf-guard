@@ -31,7 +31,7 @@ use crate::catalog::StackCatalog;
 use crate::host::{StackCatalogs, StackHost, StackUpkeep};
 use crate::StackPreviewManager;
 use psf_guard_studio_pictures::host::StudioHost;
-use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::{DatabaseId, ProjectId};
 
 /// The jobs a test server keeps.
 #[derive(Default)]
@@ -79,6 +79,8 @@ pub struct TestHost {
             psf_guard_core::preview_generation::GenerationStatus,
         )>,
     >,
+    /// The projects whose finished stacks changed, in order.
+    pub stacks_changed: Mutex<Vec<(DatabaseId, ProjectId)>>,
     studio_documents: Mutex<()>,
 }
 
@@ -97,6 +99,7 @@ impl TestHost {
             quality_paused: AtomicBool::new(false),
             database_management: AtomicBool::new(true),
             master_previews: Mutex::default(),
+            stacks_changed: Mutex::default(),
             studio_documents: Mutex::new(()),
         }
     }
@@ -352,6 +355,13 @@ impl StackUpkeep for TestHost {
             both_engines: false,
             download: Default::default(),
         }
+    }
+
+    fn stacks_changed(self: &Arc<Self>, catalog: &DatabaseId, project: ProjectId) {
+        self.stacks_changed
+            .lock()
+            .unwrap()
+            .push((catalog.clone(), project));
     }
 }
 

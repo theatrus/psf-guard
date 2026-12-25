@@ -4592,6 +4592,60 @@ async fn a_failed_render_says_why_and_the_next_build_reuses_the_stack() {
     assert!(next.cached.is_some(), "the next Build reuses the stack");
 }
 
+/// What the server is told of a project's stacks since the last look.
+fn told_of_stacks(state: &TestHost) -> usize {
+    let told = std::mem::take(&mut *state.stacks_changed.lock().unwrap());
+    let project = (DatabaseId::from("test"), ProjectId(7));
+    assert!(told.iter().all(|changed| *changed == project), "{told:?}");
+    told.len()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_server_is_told_when_a_projects_cards_show_other_stacks() {
+    let cache = tempfile::tempdir().unwrap();
+    let state = state_with_project(cache.path());
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
+    let catalog = ctx.stack_catalog();
+    let show = |job: &StackPreviewJob| {
+        persist_latest_and_reapply(&state, &*catalog, job, false).unwrap();
+        told_of_stacks(&state)
+    };
+    let first = stack_on_disk(cache.path(), &"1".repeat(64), "rev-1");
+    let second = stack_on_disk(cache.path(), &"2".repeat(64), "rev-2");
+    assert_eq!(show(&first), 1, "a first stack");
+    assert_eq!(show(&first), 0, "the same stack");
+    assert_eq!(show(&second), 1, "a new stack");
+    assert_eq!(show(&first), 1, "the earlier stack again");
+
+    // Too few frames are left for the channel, so its card goes.
+    let mut skipped = second.clone();
+    skipped.groups[0].state = StackGroupState::Skipped;
+    assert_eq!(show(&skipped), 1, "a removed card");
+    assert_eq!(show(&skipped), 0, "no card to remove");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_persons_stopped_build_tells_the_server_of_the_channels_it_finished() {
+    let cache = tempfile::tempdir().unwrap();
+    let state = state_with_project(cache.path());
+    let stop = |digit: &str, automatic: bool| {
+        let mut job = stack_on_disk(cache.path(), &digit.repeat(64), "rev");
+        job.state = StackJobState::Cancelled;
+        job.automatic = automatic;
+        let output = BuildOutput {
+            job_id: job.job_id.clone(),
+            database_id: job.database_id.clone(),
+            stack_root: cache.path().to_path_buf(),
+        };
+        assert!(state.jobs.stack_previews.insert(job));
+        mono_build::publish_build(&state, output);
+        told_of_stacks(&state)
+    };
+    assert_eq!(stop("1", false), 1);
+    // An automatic build that made room for a person's leaves the cards.
+    assert_eq!(stop("2", true), 0);
+}
+
 /// Target 42's R, G and B, stacked and shown on their cards.
 fn rgb_channels_on_disk(cache: &FsPath) -> Vec<StackPreviewJob> {
     [('1', "R"), ('2', "G"), ('3', "B")]
