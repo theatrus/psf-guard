@@ -683,8 +683,8 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
   const hasStacks = stackChoices.length > 0 || fusedChoices.length > 0;
   // The fused stacks of the kind picked, one per fused target; none when a
   // panel's own stack is picked.
-  const fusedShown = useMemo(() => (mosaic.data?.fused ?? []).flatMap(fused => fused.stacks.filter(stack => fusedKey(stack) === stackChoice)
-    .map(stack => ({ id: `${fused.fused_project}-${fused.name}`, fused, stack }))), [mosaic.data, stackChoice]);
+  const fusedShown = useMemo(() => (mosaic.data?.fused ?? []).flatMap((fused, at) => fused.stacks.filter(stack => fusedKey(stack) === stackChoice)
+    .map(stack => ({ id: `${fused.fused_project}-${at}`, fused, stack }))), [mosaic.data, stackChoice]);
   const viewFov = state?.viewFov;
   const placedStacks = useMemo(() => {
     if (!showStacks || viewFov === undefined || !stageView || !mosaic.data) return [];
