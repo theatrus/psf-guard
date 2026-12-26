@@ -112,4 +112,28 @@ describe('plans in the project picker', () => {
     expect(within(waiting).queryByRole('button', { name: /Propeller Nebula/ })).not.toBeInTheDocument();
     expect(within(waiting).queryByRole('button', { name: /Sh2 86/ })).not.toBeInTheDocument();
   }, 20_000);
+  it('lists fused projects, finds them by a rig, and shows the one that is open', async () => {
+    const member = (catalog: string, catalog_name: string) => ({ catalog, catalog_name, project: catalog, project_name: 'x' });
+    server.use(
+      http.get('/api/databases', () => ok([])),
+      http.get('/api/fusion/projects', () => ok([{
+        project: { id: 'f1', number: 1, revision: 1, name: 'Fused veil', cover: 'one_frame', mosaic: false, targets: [], members: [member('wide', 'Wide rig'), member('long', 'Long rig')] },
+        filters: ['Ha'], exposure_seconds: 60, shown: 'stack', out_of_date: false,
+      }])),
+    );
+    renderAt('/fused?id=f1');
+    const trigger = document.querySelector<HTMLButtonElement>('#scope-select')!;
+    await vi.waitFor(() => expect(trigger).toHaveTextContent('Fused veil'));
+    expect(trigger).toHaveTextContent('Fused · 2 rigs');
+    await userEvent.click(trigger);
+    const section = await screen.findByRole('region', { name: 'Fused projects' });
+    expect(within(section).getByRole('button', { name: /Fused veil/ })).toHaveAttribute('aria-current', 'true');
+    const search = screen.getByRole('searchbox');
+    await userEvent.type(search, 'long rig');
+    expect(screen.getByRole('button', { name: /Fused veil/ })).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'nothing here');
+    expect(screen.queryByRole('button', { name: /Fused veil/ })).toBeNull();
+    expect(screen.getByText(/No projects or targets match/)).toBeInTheDocument();
+  });
 });

@@ -1966,6 +1966,10 @@ export type DirectorMosaicPreview = {
   framing_stale: boolean;
   panels: Array<DirectorMosaicPanel>;
   /**
+   * The stacks fused from those of the plan's rigs.
+   */
+  fused: Array<DirectorFusedStacks>;
+  /**
    * Each framing panel with frames, where they were shot. A panel more
    * than one rig shot is measured from the rig with the best evidence.
    */
@@ -2029,6 +2033,24 @@ export type DirectorMosaicPanel = {
   preview: SkyPreview | null;
   /**
    * Every finished stack of the panel's target, best first.
+   */
+  stacks: Array<SkyPreview>;
+};
+
+/**
+ * Stacks fused from those of several rigs, as the sky views draw them.
+ */
+export type DirectorFusedStacks = {
+  /**
+   * The fused project they belong to.
+   */
+  fused_project: string;
+  /**
+   * The fused project's name, with its target's when that has another.
+   */
+  name: string;
+  /**
+   * One for each color composition and each filter, best first.
    */
   stacks: Array<SkyPreview>;
 };

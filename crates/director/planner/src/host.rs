@@ -77,6 +77,18 @@ pub struct StackOutput {
     pub path: PathBuf,
 }
 
+/// Stacks fused from those of several rigs, as the sky views draw them.
+#[derive(Clone, serde::Serialize, ts_rs::TS)]
+#[ts(rename = "DirectorFusedStacks")]
+pub struct FusedStacks {
+    /// The fused project they belong to.
+    pub fused_project: uuid::Uuid,
+    /// The fused project's name, with its target's when that has another.
+    pub name: String,
+    /// One for each color composition and each filter, best first.
+    pub stacks: Vec<psf_guard_core::sky_preview::SkyPreview>,
+}
+
 /// A shared catalog is a catalog, so `&Arc<dyn Catalog>` passes where
 /// `&dyn Catalog` is wanted.
 impl<C: Catalog + ?Sized> Catalog for Arc<C> {
@@ -188,6 +200,9 @@ pub trait Host:
     /// Every database the server serves. The list is read even after a
     /// thread panicked while changing it.
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>>;
+    /// The stacks fused from any of these projects with other rigs': each a
+    /// database and the GUID of a project in it.
+    fn fused_stacks(&self, projects: &[(DatabaseId, uuid::Uuid)]) -> Vec<FusedStacks>;
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots;
     /// Whether a caller without a session is trusted, as the desktop app is.
     fn anonymous_trusted(&self) -> bool;
@@ -302,6 +317,9 @@ impl<H: Host> Host for Arc<H> {
     }
     fn all_databases(&self) -> Vec<Arc<dyn Catalog>> {
         (**self).all_databases()
+    }
+    fn fused_stacks(&self, projects: &[(DatabaseId, uuid::Uuid)]) -> Vec<FusedStacks> {
+        (**self).fused_stacks(projects)
     }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         (**self).storage_roots()

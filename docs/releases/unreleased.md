@@ -49,6 +49,13 @@
   previews from the fused stacks, and PSF Studio opens them from the server's
   **Fused projects** and saves pictures to the server. See
   [Fuse projects of several rigs](../STACKING_PREVIEWS.md#fuse-projects-of-several-rigs).
+- Fused projects are now part of your plans and the Library. When several rigs
+  shoot a plan, click **Fuse these rigs…** on its **Rigs** tab. If the plan
+  later gets a rig or a panel that the fused project does not have, the tab
+  shows what is missing and a button to add it. Framing can show the fused
+  stacks under **Stack shown**, a fused project's rows in the Library link to
+  it, and the project picker lists fused projects. See
+  [Fuse a plan's rigs](../STACKING_PREVIEWS.md#fuse-a-plans-rigs).
 - The FITS header of a fused stack lists the name, telescope, camera, frames,
   exposure and share of each stack it was made from, as far as they are known.
 - When you apply processing to a stack just as PSF Guard starts to repeat the

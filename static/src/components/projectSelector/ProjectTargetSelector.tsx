@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { isMergedPath, keepScoringInScope, useDbProjectTarget, withoutPlanningParams } from '../../hooks/useUrlState';
+import { isFusedPath, isMergedPath, keepScoringInScope, useDbProjectTarget, withoutPlanningParams } from '../../hooks/useUrlState';
 import { useMergedProjects, useMergedTargets } from '../../hooks/useDatabases';
 import {
   buildProjectTargetNavigation,
@@ -17,6 +17,8 @@ import { plansWaitingForFrames } from '../director/waitingPlans';
 import { listNames } from '../director/listNames';
 import NewPlanDialog from '../director/NewPlanDialog';
 import { useAccess } from '../../auth/access';
+import { fusedMatches, fusedStateOf, rigNames, useFusedProjects } from '../fusion/fusedProjects';
+import { fusedProjectHref } from '../fusion/fusionKeys';
 
 export default function ProjectTargetSelector() {
   const {
@@ -29,6 +31,11 @@ export default function ProjectTargetSelector() {
   const navigate = useNavigate();
   const location = useLocation();
   const plans = usePlans();
+  const { data: fused } = useFusedProjects();
+  // A fused project belongs to no database, so its page has its own address.
+  const openFused = isFusedPath(location.pathname)
+    ? fused?.find(({ project }) => project.id === new URLSearchParams(location.search).get('id')) ?? null
+    : null;
   const currentPlan = useCurrentPlan();
   // Only a live Planning answers a workspace; with it off the page says so.
   const onPlan = location.pathname === '/plan' && plans.enabled;
@@ -215,11 +222,14 @@ export default function ProjectTargetSelector() {
   const workspacePlan = onPlan ? currentPlan.current : null;
   const scopeLabel = projectsLoading
     ? 'Loading projects…'
-    : workspacePlan?.project.name ??
+    : openFused?.project.name ??
+      workspacePlan?.project.name ??
       selectedProject?.display_name ??
       (selectedDatabase ? 'All projects' : 'Choose project or target');
   const scopeDatabase = projectsLoading
     ? null
+    : openFused
+      ? `Fused · ${openFused.project.members.length} rigs`
     : workspacePlan
       ? (() => {
           // Count the rigs the switcher can show: links with a project row.
@@ -235,6 +245,8 @@ export default function ProjectTargetSelector() {
     const listed = new Set(projects.map((project) => `${project.db_id}:${project.id}`));
     return plansWaitingForFrames(plans.rows, listed, projectsIncomplete, search);
   }, [projects, plans.rows, projectsIncomplete, search]);
+
+  const shownFused = (fused ?? []).filter((summary) => fusedMatches(summary, search));
 
   const renderProject = (project: NavigationProject) => {
     const family = navigation.familyOf(project);
@@ -362,6 +374,27 @@ export default function ProjectTargetSelector() {
                 </button>
               ))}
 
+              {shownFused.length > 0 && (
+                <section className="selector-option-group" aria-label="Fused projects">
+                  <div className="selector-group-heading">
+                    <span>Fused projects</span>
+                    <span>{shownFused.length}</span>
+                  </div>
+                  {shownFused.map((summary) => (
+                    <button
+                      key={summary.project.id}
+                      type="button"
+                      className="selector-option"
+                      aria-current={openFused === summary ? 'true' : undefined}
+                      onClick={() => { setPickerOpen(false); setSearch(''); navigate(fusedProjectHref(summary.project.id)); }}
+                    >
+                      <span>{summary.project.name}</span>
+                      <small>{rigNames(summary.project).join(' + ')} · {fusedStateOf(summary).label}</small>
+                    </button>
+                  ))}
+                </section>
+              )}
+
               {navigation.projectGroups.map((group) => (
                 <section
                   key={group.id}
@@ -410,7 +443,7 @@ export default function ProjectTargetSelector() {
                 </section>
               )}
 
-              {navigation.projectGroups.length === 0 && waiting.length === 0 &&
+              {navigation.projectGroups.length === 0 && waiting.length === 0 && shownFused.length === 0 &&
                 navigation.archivedProjects.length === 0 &&
                 navigation.matchingDatabases.length === 0 && (
                   <p className="selector-empty">No projects or targets match.</p>

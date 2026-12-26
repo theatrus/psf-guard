@@ -81,7 +81,9 @@ import PreviewImage from '../images/PreviewImage';
 import { useColorPreview } from '../../hooks/useColorPreview';
 import { flatWarningNote, uncalibratedNote, withoutFlatsNote } from '../../utils/uncalibratedNote';
 import { useNavigateNow } from '../../hooks/useNavigateNow';
+import FusedPill from '../fusion/FusedPill';
 import FusedProjectsSection from '../fusion/FusedProjectsSection';
+import { fusedWith, useFusedProjects } from '../fusion/fusedProjects';
 import '../shared/projectCard.css';
 import './Overview.css';
 
@@ -509,6 +511,7 @@ function LibraryPage() {
     });
   }, [dbFilter, projectSearch, projects, targetsByProject]);
 
+  const { data: fused } = useFusedProjects();
   // Show narrows by family: a plan shot by several rigs stays whole, and
   // matches a state when any rig has it (Closed and Done need every rig).
   const filteredProjects = useMemo(() => {
@@ -1122,6 +1125,7 @@ function LibraryPage() {
                         {!project.has_files && <span className="no-files-badge">No Files</span>}
                         {project.files_missing > 0 && <span className="library-pill files-missing">{project.files_missing} missing</span>}
                         {plans.enabled && !inFamily && plan && <NeedsActivationPill row={plan} />}
+                        {!inFamily && <FusedPill fused={fusedWith(fused, [project])} />}
                       </>,
                       db: <DbPill name={project.db_name} title={`Database ID: ${project.db_id}`} />,
                       state: <StateControl state={project.state} name={project.display_name} dbName={project.db_name} editable={organizeAllowed} pending={pendingStates[key] ?? null} onChange={(state) => void changeState(project, state)} />,
@@ -1184,6 +1188,7 @@ function LibraryPage() {
                       </span>
                     </button>
                     <div className="project-header-actions">
+                      {!inFamily && <FusedPill fused={fusedWith(fused, [project])} />}
                       {!project.has_files && <span className="no-files-badge">No Files</span>}
                       <button
                         type="button"
@@ -1792,6 +1797,7 @@ function LibraryPage() {
                     name: <>
                       <FamilyPill rigs={family.members.length} />
                       <strong className="library-family-name" title={family.name}>{family.name}</strong>
+                      <FusedPill fused={fusedWith(fused, family.members)} />
                     </>,
                     db: <DbPill name={rigNames} title={rigNames} />,
                     state: familyPlan?.activation_due

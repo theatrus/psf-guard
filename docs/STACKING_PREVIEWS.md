@@ -215,10 +215,28 @@ star catalog under **Settings › Storage & backups › Reference catalogs**.
 The fused project's page opens and shows the progress. Click **Stop** to stop
 the work; the stacks that are finished stay.
 
+#### Fuse a plan's rigs
+
+When several rigs shoot a plan, you can fuse their projects from the plan:
+
+1. Open the plan and go to **Rigs**.
+2. Click **Fuse these rigs…**. The button is there when two or more of the
+   plan's rigs have frames and no fused project uses them yet.
+3. Check the rows as above. When the plan has several panels, **One mosaic**
+   is already selected.
+4. Click **Create and fuse**.
+
+The **Rigs** tab and the plan's summary then show the fused project and
+whether it is up to date. If you add a rig or a panel to the plan later, the
+**Rigs** tab lists what the fused project does not have. Click **Add to fused
+project…**, check the new targets, then click **Save and fuse**. PSF Guard does
+not add them for you.
+
 #### The fused project's page
 
-The Library lists fused projects above the other projects. On the page, each
-filter's card shows:
+The Library lists fused projects above the other projects, and the project
+picker in the header lists them too. In the Library, a project that is fused
+has a **Fused** link in its row. On the page, each filter's card shows:
 
 - the fused stack. Click it to open it at full size, or click **FITS** to
   download the linear file;
@@ -3997,10 +4015,18 @@ POST   /api/fusion/projects/{id}/fuse
 POST   /api/fusion/projects/{id}/stop
 GET    /api/fusion/candidates?catalog={db}&project_id={project}
 POST   /api/fusion/match                  (matches targets; saves nothing)
+GET    /api/fusion/together?projects={db}:{project},{db}:{project}
 GET    /api/fusion/uses?catalog={db}&project_id={project}[&image_id={image}]
 GET    /api/fusion/stacks/{stack}/image[?size=screen|original]
 GET    /api/fusion/stacks/{stack}/fits
 ```
+
+`match` takes `projects` and, optionally, `mosaic`: `true` matches the targets
+as the panels of one mosaic. `together` is for projects that belong together,
+such as a plan's on each rig. It returns the `fused` projects that use them,
+the one with the most of them first; `left_out`, the projects that no fused
+project has; and `left_out_targets`, the targets that the first fused
+project's rigs have and it does not.
 
 A fused project and each of its targets have a `number`. The stack preview,
 color preview and PSF Studio picture endpoints below also work for fused

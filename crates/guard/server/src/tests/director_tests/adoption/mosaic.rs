@@ -102,6 +102,7 @@ async fn mosaic_places_each_panels_stack_by_its_solve_and_names_the_rest() {
     assert_eq!(status, StatusCode::OK, "{empty}");
     assert_eq!(empty["data"]["activation_revision"], Value::Null);
     assert_eq!(empty["data"]["panels"], json!([]));
+    assert_eq!(empty["data"]["fused"], json!([]));
     assert!(empty["data"]["warnings"][0]
         .as_str()
         .unwrap()

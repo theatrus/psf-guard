@@ -396,6 +396,9 @@ Pages link in both directions:
 |---|---|
 | A fused stack | Each source stack, its project on its rig, and the frames that went into it |
 | A project's Stacks page on one rig | The fused projects that use it, and whether each is up to date |
+| A project's row in the Library | Each fused project that uses it; a family of rows has one link |
+| A plan's **Rigs** tab and summary | The fused projects of its rigs' projects, and what they lack |
+| Framing's **Stack shown** | The fused stacks, drawn where their plate solves put them |
 | A frame's details | The fused stacks it is part of |
 | A color picture or a Studio picture | The fused project it is listed with, whose stacks link to the rigs |
 
@@ -413,9 +416,12 @@ project joined or left. A fused project's id does not change.
 - **Which projects belong together:** a shared Target Scheduler GUID or a
   shared Director plan (§4.1). Never a name.
   Step 4 suggests projects with the same GUID, and those with a target within
-  1° of the project's. It does not read Director plans yet: a plan's rig
-  projects point at the same sky, so they are suggested for that. A person
-  chooses, and the choice is kept in the fused project.
+  1° of the project's. A plan's page starts from the plan's own rig
+  projects, and says whether the plan has several panels. The plan and the
+  fused project stay separate: neither stores the other's id, and the pages
+  match them by the rigs' project GUIDs. A person chooses, and the choice is
+  kept in the fused project. When a plan gains a rig or a panel, its page
+  offers to add it, and nothing is added without a person.
 - **Which targets belong together:** the same Director panel or the same
   target GUID. Otherwise PSF Guard matches the targets that point nearest to
   each other, within 1°, and a person confirms the match once.

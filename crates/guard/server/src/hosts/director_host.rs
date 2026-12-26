@@ -11,7 +11,7 @@ use crate::databases::database_context::DatabaseContext;
 use crate::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
 use psf_guard_director::host::{
-    Catalog, FlatExchange, Host, PlanningPush, StackOutput, UploadAnswer,
+    Catalog, FlatExchange, FusedStacks, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
 use psf_guard_quality::star_detection::plugin_snapshot::{
@@ -105,6 +105,26 @@ impl Host for AppState {
             .values()
             .map(|catalog| catalog.clone() as Arc<dyn Catalog>)
             .collect()
+    }
+    fn fused_stacks(&self, projects: &[(DatabaseId, uuid::Uuid)]) -> Vec<FusedStacks> {
+        let members: Vec<_> = projects
+            .iter()
+            .map(|(catalog, project)| (catalog.clone(), project.to_string()))
+            .collect();
+        match psf_guard_fusion::sky::on_sky(self, &members) {
+            Ok(found) => found
+                .into_iter()
+                .map(|fused| FusedStacks {
+                    fused_project: fused.project.0,
+                    name: fused.name,
+                    stacks: fused.stacks,
+                })
+                .collect(),
+            Err(error) => {
+                tracing::warn!("The fused stacks could not be listed: {error}");
+                Vec::new()
+            }
+        }
     }
     fn storage_roots(&self) -> &psf_guard_core::config::StorageRoots {
         &self.storage_roots
