@@ -461,6 +461,7 @@ async fn run_server_internal(
     // from here on. Frames that arrived while the server was down reach
     // remembered previews through one check of every database, after the
     // usual settling delay; a check that finds nothing new starts nothing.
+    // Fused projects are checked the same way.
     {
         let state = Arc::clone(&state);
         tokio::spawn(async move {
@@ -474,6 +475,10 @@ async fn run_server_internal(
                     );
                 }
             }
+            let _ = tokio::task::spawn_blocking(move || {
+                psf_guard_fusion::job::server_started(&state);
+            })
+            .await;
         });
     }
 

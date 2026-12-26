@@ -249,10 +249,18 @@ fused project's page.
 
 #### Keep fused stacks up to date
 
-A fused stack goes out of date when a rig's stack is built again or a new
-filter is added. Click **Fuse** to fuse what changed. If **Automatically
-refresh stack previews** is on, PSF Guard does this itself, one minute after the
-rigs' last new stack. A person always fuses a project the first time.
+A fused stack goes out of date when a rig's stacks change:
+
+- a stack is built again, or a filter gets its first stack;
+- a rig goes back to a stack it built before, as when you undo a grade;
+- you stop a build after some of its filters are finished;
+- a filter has too few frames left, so its stack is removed.
+
+Click **Fuse** to fuse what changed. If **Automatically refresh stack
+previews** is on, PSF Guard does this itself, one minute after the rigs' last
+change. It also checks every fused project when the server starts, and a rig's
+fused projects when you add its database again. You always fuse a project the
+first time yourself.
 
 Click **Edit** to change the name, the sky, the targets or the rigs. Click
 **Delete** to delete the fused project, its fused stacks and their color

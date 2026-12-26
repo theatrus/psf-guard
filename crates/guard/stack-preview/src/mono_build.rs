@@ -371,7 +371,6 @@ pub(super) fn publish_build<S: StackHost>(state: &Arc<S>, output: BuildOutput) {
         // The project's Studio pictures the server has rendered are
         // rendered again from the new stacks, as background work.
         super::studio_render::after_stacks_changed(state, &ctx, job.project_id);
-        state.stacks_changed(&database_id, job.project_id);
     }
     state.stack_previews().prune_cache(&stack_root);
 }

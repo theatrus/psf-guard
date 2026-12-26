@@ -106,7 +106,9 @@ pub trait StackUpkeep: Send + Sync + 'static {
     fn quality_paused(&self, ctx: &dyn StackCatalog) -> bool;
     /// Whether the Seiza noise model is installed, and its state.
     fn noise_model_install(&self) -> psf_guard_workers::seiza_install::SeizaInstall;
-    /// A project's finished stacks changed: work that is made from them
-    /// outside their catalog may be out of date.
+    /// A project's cards show other finished stacks than before: from a new
+    /// build, a stopped one or an earlier one used again, or because a card
+    /// was removed. Work that is made from them outside their catalog may be
+    /// out of date.
     fn stacks_changed(self: &Arc<Self>, _catalog: &DatabaseId, _project: ProjectId) {}
 }
