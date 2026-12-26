@@ -52,6 +52,26 @@ describe('the form of a fused project', () => {
     expect(added.rows).toEqual([expect.objectContaining({ id: 'target-1', picks: ['w-2', 'l-1', 't-1'] })]);
   });
 
+  it('adds the targets no row has only when it is asked to', () => {
+    const matched = (mosaic: boolean) => ({
+      draft: {
+        ...proposal.draft,
+        mosaic,
+        targets: [
+          proposal.draft.targets[0],
+          { name: 'Field east', members: [{ catalog: 'wide', target: 'w-2' }] },
+        ],
+      },
+      members: [wide, long],
+    });
+    const picks = (mosaic: boolean, leftOut?: boolean) =>
+      withRigs({ ...form(), mosaic }, matched(mosaic), leftOut).rows.map((row) => row.picks);
+    expect(picks(true)).toEqual([['w-1', 'l-1']]);
+    expect(picks(true, true)).toEqual([['w-1', 'l-1'], ['w-2', null]]);
+    // One rig's target has nothing to be fused with outside a mosaic.
+    expect(picks(false, true)).toEqual([['w-1', 'l-1']]);
+  });
+
   it('drops the targets of a rig that is taken out', () => {
     const left = withRigs(form(), { draft: { ...proposal.draft, members: [long.member], targets: [] }, members: [long] });
     expect(left.rows.map((row) => row.picks)).toEqual([['l-1']]);

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
+import { Link } from 'react-router-dom';
 import { Check, Crosshair, Eye, Globe, Grid3x3, Images, Layers, LocateFixed, Magnet, Move, Orbit, RefreshCw, RotateCw, Sparkles, SquareDashedMousePointer, Sun, Telescope, Undo2 } from 'lucide-react';
 import NumberInput from '../shared/NumberInput';
 import { useDraftSection } from './pageDraftsState';
 import { describeFramingChanges } from './draftChanges';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
+import { fusedProjectHref } from '../fusion/fusionKeys';
 import OfflineMapOffer from './OfflineMapOffer';
 import type { SkyPreview } from '../../api/types';
 import type { DirectorCutoutRequest, DirectorFramingDraftView, DirectorFramingPreview, DirectorLayout, DirectorMosaicPanel, DirectorPanelSize, DirectorRigFraming, DirectorRigProfileSummary, DirectorSkyMarks, DirectorSkyPosition } from '../../api/types';
@@ -134,6 +136,11 @@ function remember(key: string, value: string) {
  *  catalogs know, or coordinates typed in. */
 /** How the picker names a stack. */
 const stackName = (stack: SkyPreview) => stack.kind === 'color' ? `Color ${stack.label}` : stack.label;
+/** The picker's key for a stack fused from several rigs, apart from a
+ *  panel's own of the same filter. */
+const fusedKey = (stack: SkyPreview) => `fused:${stack.key}`;
+const fusedName = (stack: SkyPreview) => `${stack.kind === 'color' ? 'color ' : ''}${stack.label}`;
+const placedText = (stack: SkyPreview) => stack.wcs ? 'stack placed by its plate solve' : 'stack is not plate-solved yet';
 /** The stack a panel shows: the one picked, or its best. */
 const shownStack = (panel: DirectorMosaicPanel, choice: string): SkyPreview | null =>
   choice ? panel.stacks.find(stack => stack.key === choice) ?? null : panel.stacks[0] ?? panel.preview;
@@ -141,11 +148,13 @@ const shownStack = (panel: DirectorMosaicPanel, choice: string): SkyPreview | nu
  *  shows can be placed. Before an activation a panel is a linked project's
  *  target, so it goes by the target's name; after one, by what the plan
  *  calls it (`called`), or its id. */
-function describeStack(panel: DirectorMosaicPanel, choice: string, choiceName: string, activated = true, called = panel.panel_id): string {
+function describeStack(panel: DirectorMosaicPanel, choice: string, choiceName: string, fused: boolean, activated = true, called = panel.panel_id): string {
   const who = `${!activated && panel.target_name ? panel.target_name : called}, ${panel.catalog_name || panel.rig.name}`;
   const done = panel.progress ? `${panel.progress.accepted}/${panel.progress.desired} frames accepted` : 'no exposure plans';
   if (panel.status === 'missing_target') return `${who}: target no longer in the database.`;
   if (panel.status === 'missing_catalog') return `${who}: database no longer registered.`;
+  // A fused stack is the rigs' together, so the panel's own is not drawn.
+  if (fused) return `${who}: ${done}.`;
   const stack = shownStack(panel, choice);
   if (!stack) return choice && panel.stacks.length > 0 ? `${who}: ${done}; no ${choiceName} stack.` : `${who}: ${done}; no stack yet.`;
   return stack.wcs ? `${who}: ${done}; ${stackName(stack)} stack placed by its plate solve.` : `${who}: ${done}; the ${stackName(stack)} stack is not plate-solved yet.`;
@@ -664,15 +673,29 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
     for (const panel of mosaic.data?.panels ?? []) for (const stack of panel.stacks ?? []) if (!found.has(stack.key)) found.set(stack.key, stack);
     return [...found.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'color' ? -1 : 1) || a.label.localeCompare(b.label));
   }, [mosaic.data]);
+  // Every kind of stack the plan's rigs are fused into, each once.
+  const fusedChoices = useMemo(() => [...new Map((mosaic.data?.fused ?? []).flatMap(fused => fused.stacks).map(stack => [fusedKey(stack), stack])).entries()]
+    .map(([key, stack]) => ({ key, stack }))
+    .sort((a, b) => (a.stack.kind === b.stack.kind ? 0 : a.stack.kind === 'color' ? -1 : 1) || a.stack.label.localeCompare(b.stack.label)), [mosaic.data]);
   // A stack picked before that no panel has now falls back to each panel's best.
-  const stackChoice = stackChoices.some(stack => stack.key === stackPick) ? stackPick : '';
+  const stackChoice = stackChoices.some(stack => stack.key === stackPick) || fusedChoices.some(({ key }) => key === stackPick) ? stackPick : '';
   const stackChoiceName = stackChoices.find(stack => stack.key === stackChoice);
+  const hasStacks = stackChoices.length > 0 || fusedChoices.length > 0;
+  // The fused stacks of the kind picked, one per fused target; none when a
+  // panel's own stack is picked.
+  const fusedShown = useMemo(() => (mosaic.data?.fused ?? []).flatMap(fused => fused.stacks.filter(stack => fusedKey(stack) === stackChoice)
+    .map(stack => ({ id: `${fused.fused_project}-${fused.name}`, fused, stack }))), [mosaic.data, stackChoice]);
   const viewFov = state?.viewFov;
-  const placedStacks = useMemo(() => !showStacks || viewFov === undefined || !stageView || !mosaic.data ? [] : mosaic.data.panels.flatMap(panel => {
-    const preview = shownStack(panel, stackChoice);
-    const matrix = preview ? stackMatrix(preview, stageView, viewFov, stageSize) : null;
-    return preview && matrix ? [{ panel, preview, matrix }] : [];
-  }), [showStacks, viewFov, stageView, mosaic.data, stageSize, stackChoice]);
+  const placedStacks = useMemo(() => {
+    if (!showStacks || viewFov === undefined || !stageView || !mosaic.data) return [];
+    const wanted = fusedShown.length > 0
+      ? fusedShown.map(({ id, stack }) => ({ id, preview: stack as SkyPreview | null }))
+      : mosaic.data.panels.map(panel => ({ id: `${panel.rig.id}-${panel.panel_id}`, preview: shownStack(panel, stackChoice) }));
+    return wanted.flatMap(({ id, preview }) => {
+      const matrix = preview ? stackMatrix(preview, stageView, viewFov, stageSize) : null;
+      return preview && matrix ? [{ id, preview, matrix }] : [];
+    });
+  }, [showStacks, viewFov, stageView, mosaic.data, stageSize, stackChoice, fusedShown]);
   // The active framing's panels: which one is chosen, what each has shot,
   // and which are locked, by hand or by their frames. A panel with frames
   // is where those frames were taken, so it never moves.
@@ -1512,7 +1535,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
           {backdrop && !pictureUp && backdrop.stars.length > 0 && <g className="framing-stars" data-testid="framing-stars">{backdrop.stars.map((star, i) => <circle key={i} cx={star.x} cy={star.y} r={star.r} />)}</g>}
           {backdrop && backdrop.names.length > 0 && <g className="framing-names" data-testid="framing-names">{backdrop.names.map(name => <text key={name.text} x={name.x} y={name.y}>{name.text}</text>)}</g>}
           {marks.data && marksWanted && <SkyMarks marks={marks.data} view={view} viewFov={state.viewFov} stage={stageSize} objects={showObjects} bodies={showBodies} solar={showSolar} />}
-          {placedStacks.map(({ panel, preview, matrix }) => <image key={`${panel.rig.id}-${panel.panel_id}`} className="framing-stack" data-testid="framing-stack" href={preview.url} x={0} y={0} width={preview.width} height={preview.height} preserveAspectRatio="none" transform={matrix} />)}
+          {placedStacks.map(({ id, preview, matrix }) => <image key={id} className="framing-stack" data-testid="framing-stack" href={preview.url} x={0} y={0} width={preview.width} height={preview.height} preserveAspectRatio="none" transform={matrix} />)}
           {[...(geometry?.overlays.filter(overlay => !lockedShown.some(outline => outline.rigId === overlay.id)).map(overlay => ({ id: overlay.id, sky: overlay.corners })) ?? []),
             ...lockedShown.filter(outline => !hiddenOutlines.includes(outline.rigId)).map(outline => ({ id: outline.rigId, sky: outline.corners }))].map(({ id, sky }) => { const corners = stageCorners(sky, view); return corners && <g key={id} className="framing-overlay-group">
             <polygon className="framing-overlay" points={polygonPoints(corners, state.viewFov, stageSize)} />
@@ -1587,7 +1610,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
             <button type="button" aria-pressed={showBodies} aria-label="Comets and asteroids" title="Comets and asteroids where they are now" onClick={() => chooseMarks('bodies', !showBodies)}><Orbit size={15} /></button>
             <button type="button" aria-pressed={showSolar} aria-label="Sun, Moon and planets" title="Sun, Moon and planets where they are now" onClick={() => chooseMarks('solar', !showSolar)}><Sun size={15} /></button>
             <button type="button" aria-pressed={showSkyInView} aria-label="Sky in view" title="Sky in view: cover the sky the rig cannot shoot" onClick={() => chooseShowSkyInView(!showSkyInView)}><Eye size={15} /></button>
-            {stackChoices.length > 0 && <button type="button" aria-pressed={showStacks} aria-label="Finished stacks" title="Finished stacks, placed by their plate solves" onClick={() => chooseShowStacks(!showStacks)}><Images size={15} /></button>}
+            {hasStacks && <button type="button" aria-pressed={showStacks} aria-label="Finished stacks" title="Finished stacks, placed by their plate solves" onClick={() => chooseShowStacks(!showStacks)}><Images size={15} /></button>}
           </div>
         </div>
         <div className="framing-stage-status">
@@ -1621,16 +1644,18 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       </p>
       </div>
       {mosaic.data && mosaic.data.panels.length > 0 && <div className="framing-stacks" data-testid="framing-stacks">
-        {stackChoices.length > 0 && <div className="framing-stacks-pick">
+        {hasStacks && <div className="framing-stacks-pick">
           <label className="framing-check"><input type="checkbox" checked={showStacks} onChange={event => chooseShowStacks(event.target.checked)} />Stacks</label>
           <select aria-label="Stack shown" value={stackChoice} disabled={!showStacks} onChange={event => chooseStack(event.target.value)}>
             <option value="">Best per panel</option>
             {stackChoices.map(stack => <option key={stack.key} value={stack.key}>{stackName(stack)}</option>)}
+            {fusedChoices.map(({ key, stack }) => <option key={key} value={key}>Fused {fusedName(stack)}</option>)}
           </select>
         </div>}
         {mosaic.data.framing_stale && <p className="director-muted">The framing changed since the last activation, so stacks may not line up with the panels.</p>}
         {mosaic.data.warnings.map(warning => <p key={warning} className="director-muted">{warning}</p>)}
-        <ul>{mosaic.data.panels.map(panel => <li key={`${panel.rig.id}-${panel.panel_id}`}>{describeStack(panel, stackChoice, stackChoiceName ? stackName(stackChoiceName) : '', mosaic.data!.activation_revision !== null, labelOf(state.rigFramings.find(own => own.rig_id === panel.rig.id)?.layout ?? state.layout, panel.panel_id))}</li>)}</ul>
+        <ul>{fusedShown.map(({ id, fused, stack }) => <li key={id}><Link to={fusedProjectHref(fused.fused_project)}>{fused.name}</Link>: fused {fusedName(stack)} {placedText(stack)}.</li>)}
+          {mosaic.data.panels.map(panel => <li key={`${panel.rig.id}-${panel.panel_id}`}>{describeStack(panel, stackChoice, stackChoiceName ? stackName(stackChoiceName) : '', fusedShown.length > 0, mosaic.data!.activation_revision !== null, labelOf(state.rigFramings.find(own => own.rig_id === panel.rig.id)?.layout ?? state.layout, panel.panel_id))}</li>)}</ul>
       </div>}
       <p className="director-muted framing-attribution">{survey ? `${survey.name}: ${survey.bandpass}. ${survey.attribution}.` : 'Choose a survey.'}</p>
       <OfflineMapOffer surveys={surveys.data} canWrite={canWrite} />

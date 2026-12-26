@@ -161,6 +161,11 @@ export type ProjectChoice = {
  */
 export type MatchProjectsRequest = {
   projects: Array<ProjectChoice>;
+  /**
+   * Their targets are the panels of one mosaic, even if no project is
+   * marked as one: a rig that shoots a single panel has no mark.
+   */
+  mosaic?: boolean;
 };
 
 /**
@@ -375,4 +380,46 @@ export type FusionUse = {
    * Its stacks that use the project's, or the frame asked about.
    */
   stacks: Array<FusedStackUse>;
+};
+
+/**
+ * A project that no fused project uses.
+ */
+export type LeftOutProject = {
+  catalog: string;
+  catalog_name: string;
+  project_id: number;
+};
+
+/**
+ * A target that a fused project does not have from some of its rigs.
+ */
+export type LeftOutTarget = {
+  name: string;
+  /**
+   * The rigs it would come from.
+   */
+  rigs: Array<string>;
+};
+
+/**
+ * Projects that belong together, and the fused projects that use them.
+ */
+export type ProjectsTogether = {
+  /**
+   * The fused projects that use any of the projects, the one that uses
+   * the most of them first.
+   */
+  fused: Array<FusedProjectSummary>;
+  /**
+   * The projects with frames that no fused project uses. When there is no
+   * fused project, these are the ones to fuse, and there are at least
+   * two.
+   */
+  left_out: Array<LeftOutProject>;
+  /**
+   * The targets with frames that the first fused project could take from
+   * its rigs, and that no fused project here has.
+   */
+  left_out_targets: Array<LeftOutTarget>;
 };

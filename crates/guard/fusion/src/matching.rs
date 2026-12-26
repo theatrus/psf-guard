@@ -246,12 +246,11 @@ fn separation(from: (f64, f64), to: (f64, f64)) -> f64 {
     (2.0 * chord.sqrt().min(1.0).asin()).to_degrees()
 }
 
-/// A fused project of these rigs, with their targets matched: those with
-/// the same GUID, then those that point nearest to each other. In a mosaic
-/// a target that matches none is a panel of its own; otherwise it is left
-/// out, since there is nothing to fuse it with.
-pub(crate) fn propose(rigs: &[Rig]) -> FusedProjectDraft {
-    let mosaic = rigs.iter().any(|rig| rig.mosaic);
+/// The rigs' targets that have frames, matched: those with the same GUID,
+/// then those that point nearest to each other. Each target has its rig's
+/// place in `rigs`. In a mosaic a target that matches none is a panel of its
+/// own; otherwise it is left out, since there is nothing to fuse it with.
+pub(crate) fn matched(rigs: &[Rig], mosaic: bool) -> Vec<Vec<(usize, RigTarget)>> {
     let mut groups: Vec<Vec<(usize, RigTarget)>> = Vec::new();
     for (at, rig) in rigs.iter().enumerate() {
         let mut left: Vec<RigTarget> = rig
@@ -301,6 +300,13 @@ pub(crate) fn propose(rigs: &[Rig]) -> FusedProjectDraft {
     if !mosaic {
         groups.retain(|group| group.len() > 1);
     }
+    groups
+}
+
+/// A fused project of these rigs, with their targets [`matched`]. It is a
+/// mosaic when `mosaic` says so or a rig's project is marked as one.
+pub(crate) fn propose(rigs: &[Rig], mosaic: bool) -> FusedProjectDraft {
+    let mosaic = mosaic || rigs.iter().any(|rig| rig.mosaic);
     FusedProjectDraft {
         name: rigs
             .first()
@@ -313,7 +319,7 @@ pub(crate) fn propose(rigs: &[Rig]) -> FusedProjectDraft {
         },
         mosaic,
         members: rigs.iter().map(|rig| rig.member.clone()).collect(),
-        targets: groups
+        targets: matched(rigs, mosaic)
             .into_iter()
             .zip(1..)
             .map(|(group, number)| FusedTargetDraft {

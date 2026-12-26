@@ -7,6 +7,7 @@ import { useAccess } from '../../auth/access';
 import FramingView from './FramingView';
 import PlanEditor, { type PlanRigControls, type PlanRigState } from './PlanEditor';
 import PlanRigs from './PlanRigs';
+import PlanFusion, { PlanFusionPill } from '../fusion/PlanFusion';
 import PlanScheduling from './PlanScheduling';
 import ObservingPreferences from './ObservingPreferences';
 import ActivationBar from './ActivationBar';
@@ -123,6 +124,8 @@ export default function ProjectWorkspace({ instanceId, projectId }: { instanceId
     ...row.links.map(link => [link.rig.id, { id: link.rig.id, name: link.catalog_name, off: planRigs.ready && !planRigs.rigIds.includes(link.rig.id) }] as const),
     ...planRigs.rigIds.map(id => [id, { id, name: profiles.data?.find(rig => rig.rig.id === id)?.catalog_name ?? 'A rig', off: false }] as const),
   ]).values()];
+  // The plan's project on each rig that has one, whose stacks may be fused.
+  const rigProjects = row.links.flatMap(link => link.source_row_id === null ? [] : [{ catalog: link.catalog_slug, project_id: link.source_row_id }]);
   const panel = (id: TabId) => ({ role: 'tabpanel' as const, id: `workspace-panel-${id}`, 'aria-labelledby': `workspace-tab-${id}`, hidden: tab !== id, className: 'workspace-panel' });
   const closeActivation = () => {
     setActivating(false);
@@ -146,7 +149,8 @@ export default function ProjectWorkspace({ instanceId, projectId }: { instanceId
   const addFirstObjective = needsObjective ? () => { planControls.current?.addObjective(); chooseTab('exposures'); } : undefined;
   return <DraftProvider drafts={drafts}><section aria-label="Project planning" className="director-workspace" ref={section}>
     <div className="workspace-top" ref={measureTop}>
-      <WorkspaceSummary projectId={projectId} projectName={row.project.name} back={back.toString()} rigs={summaryRigs} onActivation={() => setActivating(true)} hideActivation={activationDue}>
+      <WorkspaceSummary projectId={projectId} projectName={row.project.name} back={back.toString()} rigs={summaryRigs} onActivation={() => setActivating(true)} hideActivation={activationDue}
+        fusion={<PlanFusionPill projects={rigProjects} onRigs={() => chooseTab('rigs')} />}>
         <SaveBar drafts={drafts} canWrite={canWrite} pageKeys={PAGE_KEYS} />
         <ActivationBar projectId={projectId} drafts={drafts} canWrite={canWrite} open={activating} onOpen={() => setActivating(true)} onClose={closeActivation}
           onFraming={() => { setActivating(false); chooseTab('framing'); }} />
@@ -168,6 +172,7 @@ export default function ProjectWorkspace({ instanceId, projectId }: { instanceId
     </div>
     <div {...panel('rigs')}>
       <PlanRigs row={row} rows={plans.data?.rows ?? []} joined={planRigs.rigIds} objectives={planRigs.objectives} ready={planRigs.ready} controls={planControls} cameFrom={cameFrom} load={visited.has('rigs')} onAddObjective={addFirstObjective} />
+      <PlanFusion projects={rigProjects} name={row.project.name} mosaic={(row.framing?.panels ?? 1) > 1} />
       <h3 className="director-section-heading">Scheduling limits for every rig<EditedMark drafts={drafts} id="scheduling" /></h3>
       <PlanScheduling projectId={projectId} rigs={summaryRigs} />
     </div>

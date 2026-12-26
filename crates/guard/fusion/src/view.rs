@@ -297,7 +297,7 @@ pub(crate) fn list<H: FusionHost>(state: &H) -> Result<Vec<FusedProjectSummary>,
         .collect()
 }
 
-fn summary<H: FusionHost>(
+pub(crate) fn summary<H: FusionHost>(
     state: &H,
     store: &FusionStore,
     project: FusedProject,
