@@ -136,7 +136,7 @@ All releases now include both CLI binaries and desktop applications:
    - Ensure frontend builds successfully
    - Verify Tauri CLI is the correct version
 
-   - Verify the two `TAURI_SIGNING_*` secrets described in `docs/UPDATES.md`
+   - Verify the two `TAURI_SIGNING_*` secrets in the `release` environment, described in `docs/UPDATES.md`
 
 2. **Bundle generation fails**:
    - Ensure all required system dependencies are installed
