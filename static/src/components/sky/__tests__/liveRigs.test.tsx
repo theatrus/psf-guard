@@ -10,7 +10,7 @@ const view = (name: string, slug: string, state: DirectorRigStatusView['connecti
   status: payload ? { rig_id: `id-${name}`, session_id: 's', reported_at_ms: 1_700_000_000_000, received_at_ms: 1_700_000_000_001, payload } : null,
   status_age_ms: 5000, status_stale: stale,
   connectivity: { state, last_contact_ms: 1_700_000_000_001, age_ms: 5000 },
-  report: payload ? 'director' : null, sync: null,
+  report: payload ? 'director' : null, sync: null, running: !stale && !!payload,
   exposing: !stale && typeof payload?.phase === 'string' && ['exposing', 'imaging', 'capturing'].includes(payload.phase.trim().toLowerCase()),
 });
 const rig = { id: 'r', name: 'r', revision: 1 };

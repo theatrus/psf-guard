@@ -112,6 +112,12 @@ PSF Studio comes first.
 | 43 | Fused projects across catalogs, kept in a `fusion.sqlite` of their own, with a fused stack for each filter, a record of the rig, frames and share behind each, and links both ways; includes mosaics whose panels Director divides between rigs | Done (2026-12-24) |
 | 44 | Color pictures from fused stacks: color previews on the fused project's page, and fused projects in PSF Studio's server panel | Done (2026-12-24). Catalogued nebulae are not protected during background extraction on a fused stack or a mosaic yet, because no frame has the picture's pixels |
 
+Asked for on 2026-12-27:
+
+| # | Item | Status |
+|---|---|---|
+| 45 | [Show a finished picture on the Sky](#show-a-finished-picture-on-the-sky) | Not started |
+
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
 
@@ -1802,6 +1808,28 @@ with a Firefox test.
 doing, its guiding, camera and frame numbers, a small trend chart and its
 problems, with the table kept as a second view. First find which values
 the plugins report today; a card shows only the values PSF Guard has.
+
+### Show a finished picture on the Sky
+
+Zoomed in, the **Sky** draws each target's stack preview inside its field.
+Someone who has processed a picture elsewhere, such as a mosaic of six
+panels, wants the project to show that picture instead.
+
+- Add a finished picture to a project: a JPEG, PNG or TIFF file, or a
+  picture saved from PSF Studio.
+- Find its place on the sky by solving its stars, because a finished picture
+  is often cropped, turned, resized or mirrored. When it cannot be solved,
+  offer to place it by hand against the project's fields.
+- Draw it once for the whole project, over the panels' stack previews, with
+  a switch to go back to the stacks.
+- Keep the original file, and let the user replace or remove the picture.
+- Count nothing from it: hours, frames and sky area still come from the
+  catalog.
+
+To settle first: where the files are kept and backed up, whether a fused
+project can have a finished picture too, whether the Library shows it as the
+project's picture, and what the Sky shows when the timeline stands at a night
+before the picture was finished.
 
 ### Show whether changes reached each rig
 

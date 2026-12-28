@@ -98,7 +98,7 @@ split it chose.
 With Director on, the **Live** chip in the controls (or **Show the rigs on
 the sky** on the Rigs page) draws each rig reporting to Director at its current
 pointing on the map: a green ring while exposing, gold for other activity,
-dashed red with "(quiet)" when it stops reporting, or "(old report)" when it is
+dashed gray with "(quiet)" when it stops reporting, or "(old report)" when it is
 connected but its last status is over ten minutes old. A dotted ring labeled
 "at target" sits on the rig's target rather than a reported mount position.
 Saved pictures omit live rigs. A list beside the map shows each rig, whether it

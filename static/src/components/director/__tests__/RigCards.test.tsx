@@ -21,12 +21,13 @@ const base = (id: string, name: string, slug: string | null): DirectorRigStatusV
   contacts: { program_pull: null, check_in: null, status: null }, connectivity: { state: 'online', last_contact_ms: NOW - 20_000, age_ms: 20_000 },
   assignments: [], pending_receipts: 0, active_projects: 2, weather: noWeather(id), recent_operations: [], sync: null,
   reach: { planning_pulled_ms: null, grades_pulled_ms: null, merged_ms: null, scheduling_applied_ms: null, changes_waiting: false, problems: [] },
+  report: null, exposing: false, running: false,
 });
 const north: DirectorRigStatusView = {
   ...base('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'North dome', 'north-dome'),
   status: { rig_id: 'a', session_id: 's1', reported_at_ms: NOW - 20_000, received_at_ms: NOW - 20_000,
     payload: { phase: 'exposing', target_name: 'Test nebula', pointing: { ra_degrees: 83.82, dec_degrees: -5.39 }, errors: ['guide star lost once'] } },
-  status_age_ms: 20_000,
+  status_age_ms: 20_000, report: 'director', exposing: true, running: true,
 };
 const south: DirectorRigStatusView = {
   ...base('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'South roof', 'south-roof'),
@@ -96,6 +97,16 @@ describe('Rig cards on Rigs › Live', () => {
     expect(within(other).getByTestId('sync-sequence')).toHaveTextContent('Test galaxy');
     expect(within(other).getByText('Meridian flip', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1 h ago');
     expect(within(other).queryByText(/problem/)).toBeNull();
+  });
+
+  it('puts the running rigs first, apart from the others', async () => {
+    const off = { ...base('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'East pier', null), connectivity: { state: 'offline' as const, last_contact_ms: NOW - 9_000_000, age_ms: 9_000_000 } };
+    mount([off, { ...south, report: 'sync', exposing: true, running: true }]);
+    const running = await screen.findByRole('region', { name: 'Running (1)' });
+    expect(within(running).getByRole('article', { name: 'South roof' })).toBeInTheDocument();
+    const others = screen.getByRole('region', { name: 'Not running (1)' });
+    expect(within(others).getByRole('article', { name: 'East pier' })).toBeInTheDocument();
+    expect(running.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('switches to the table and keeps the choice in the URL', async () => {
