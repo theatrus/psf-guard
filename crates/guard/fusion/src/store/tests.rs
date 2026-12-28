@@ -271,7 +271,7 @@ fn a_database_from_before_the_numbers_gets_them() {
         let made = store.create(&draft()).unwrap();
         store
             .write(|tx| {
-                tx.execute_batch("DROP TABLE fused_number")?;
+                tx.execute_batch("DROP TABLE fused_number; DROP TABLE fused_dismissed")?;
                 Ok(tx.pragma_update(None, "user_version", 1)?)
             })
             .unwrap();
@@ -282,4 +282,43 @@ fn a_database_from_before_the_numbers_gets_them() {
     assert_eq!(read.targets.len(), 2);
     assert_ne!(read.targets[0].number, read.targets[1].number);
     assert_eq!(store.create(&draft()).unwrap().targets.len(), 2);
+    assert!(store.dismissed(made.id).unwrap().is_empty());
+}
+
+#[test]
+fn what_was_left_out_on_purpose_is_kept_with_the_project() {
+    let (_folder, store) = store();
+    let project = store.create(&draft()).unwrap();
+    let source = |catalog: &str, guid: &str| LeftOutSource {
+        catalog: catalog.into(),
+        guid: guid.into(),
+    };
+    store
+        .dismiss(
+            project.id,
+            &[source("long", "East"), source("long", "EAST")],
+        )
+        .unwrap();
+    assert_eq!(
+        store.dismissed(project.id).unwrap(),
+        [source("long", "East")]
+    );
+    // An edit that was open when it was dismissed can still be saved.
+    store
+        .update(project.id, project.revision, &edited(&project))
+        .unwrap();
+    store
+        .catalog_renamed(&"long".into(), &"far".into(), "Far rig")
+        .unwrap();
+    assert_eq!(
+        store.dismissed(project.id).unwrap(),
+        [source("far", "East")]
+    );
+
+    store.delete(project.id).unwrap();
+    assert!(store.dismissed(project.id).unwrap().is_empty());
+    assert!(matches!(
+        store.dismiss(project.id, &[source("far", "East")]),
+        Err(FusionError::NotFound)
+    ));
 }

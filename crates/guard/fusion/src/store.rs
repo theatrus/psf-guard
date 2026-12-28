@@ -5,7 +5,7 @@
 
 use crate::model::{
     FusedProject, FusedProjectDraft, FusedProjectId, FusedStack, FusedStackId, FusedTarget,
-    FusedTargetId, Member, StackSource, TargetMember,
+    FusedTargetId, LeftOutSource, Member, StackSource, TargetMember,
 };
 use psf_stacking::fuse::Cover;
 use psf_stacking::ids::DatabaseId;
@@ -22,7 +22,7 @@ mod tests;
 
 /// Marks the file as a fusion database: "PGFU".
 const APPLICATION_ID: i32 = 0x5047_4655;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 /// How long a statement waits for another process, such as a backup.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -86,6 +86,16 @@ CREATE TABLE fused_number(
     owner TEXT NOT NULL UNIQUE);
 INSERT INTO fused_number(owner) SELECT id FROM fused_project ORDER BY rowid;
 INSERT INTO fused_number(owner) SELECT id FROM fused_target ORDER BY rowid;
+";
+
+/// Schema 3: the projects and targets that a person left out of a fused
+/// project on purpose, by GUID.
+const DISMISSED: &str = "
+CREATE TABLE fused_dismissed(
+    project TEXT NOT NULL REFERENCES fused_project(id) ON DELETE CASCADE,
+    catalog TEXT NOT NULL,
+    source TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY(project, catalog, source));
 ";
 
 /// Why the fusion database could not do what was asked.
@@ -204,6 +214,9 @@ impl FusionStore {
         }
         if made || version < 2 {
             tx.execute_batch(NUMBERS)?;
+        }
+        if made || version < 3 {
+            tx.execute_batch(DISMISSED)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
@@ -330,6 +343,37 @@ impl FusionStore {
         )
     }
 
+    /// Records that these were left out of a project on purpose. The project
+    /// keeps its revision, since nothing that is fused changes.
+    pub fn dismiss(&self, id: FusedProjectId, sources: &[LeftOutSource]) -> Result<()> {
+        self.write(|tx| {
+            project(tx, id)?;
+            for source in sources {
+                tx.execute(
+                    "INSERT OR IGNORE INTO fused_dismissed(project, catalog, source)
+                     VALUES(?1, ?2, ?3)",
+                    params![id, source.catalog, source.guid],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What was left out of a project on purpose.
+    pub fn dismissed(&self, id: FusedProjectId) -> Result<Vec<LeftOutSource>> {
+        self.read(|conn| {
+            Ok(conn
+                .prepare("SELECT catalog, source FROM fused_dismissed WHERE project = ?1")?
+                .query_map([id], |row| {
+                    Ok(LeftOutSource {
+                        catalog: row.get(0)?,
+                        guid: row.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
     /// Follows a catalog whose registry id or name changed. What a fused
     /// stack recorded of its sources stays as it was written, apart from
     /// the id that its links use.
@@ -350,6 +394,10 @@ impl FusionStore {
             )?;
             tx.execute(
                 "UPDATE fused_source SET catalog = ?2 WHERE catalog = ?1",
+                [before, after],
+            )?;
+            tx.execute(
+                "UPDATE fused_dismissed SET catalog = ?2 WHERE catalog = ?1",
                 [before, after],
             )?;
             Ok(())

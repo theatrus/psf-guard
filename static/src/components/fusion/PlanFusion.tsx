@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
-import type { FusedProjectView, LeftOutTarget, ProjectChoice } from '../../api/types';
+import type { FusedProjectView, LeftOutTarget, ProjectChoice, ProjectsTogether } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { listNames } from '../director/listNames';
 import { formatIntegration } from '../stacks/integrationTime';
@@ -10,7 +10,7 @@ import FusedPill from './FusedPill';
 import FusedProjectDialog from './FusedProjectDialog';
 import { fusedStateOf, rigNames } from './fusedProjects';
 import { formOf, withRigs, type FusionForm } from './fusionDraft';
-import { choiceKey, FUSION_KEY, fusedProjectHref } from './fusionKeys';
+import { choiceKey, FUSION_KEY, fusedProjectHref, refreshFusion } from './fusionKeys';
 import './fusion.css';
 
 const WORKING_MS = 2_000;
@@ -25,12 +25,24 @@ function useTogether(projects: ProjectChoice[]) {
   });
 }
 
+/** What the fused project lacks: what a person left out of it on purpose,
+ *  or what they did not. */
+function lackingOf({ left_out: leftOut, left_out_targets: targets }: ProjectsTogether, dismissed: boolean) {
+  return {
+    rigs: leftOut.filter((rig) => rig.dismissed === dismissed),
+    targets: targets.filter((target) => target.dismissed === dismissed),
+  };
+}
+type Lacking = ReturnType<typeof lackingOf>;
+
+const isEmpty = ({ rigs, targets }: Lacking) => rigs.length === 0 && targets.length === 0;
+
 /** In the plan's summary: its fused projects, or a button to the rigs when
- *  a fused project lacks something of the plan. */
+ *  a fused project lacks something that nobody left out on purpose. */
 export function PlanFusionPill({ projects, onRigs }: { projects: ProjectChoice[]; onRigs: () => void }) {
   const { data } = useTogether(projects);
   if (!data || data.fused.length === 0) return null;
-  if (data.left_out.length === 0 && data.left_out_targets.length === 0) return <FusedPill fused={data.fused} />;
+  if (isEmpty(lackingOf(data, false))) return <FusedPill fused={data.fused} />;
   return (
     <button
       type="button"
@@ -45,6 +57,8 @@ export function PlanFusionPill({ projects, onRigs }: { projects: ProjectChoice[]
 }
 
 const targetText = (target: LeftOutTarget) => `${target.name} (${listNames(target.rigs)})`;
+const lackingText = ({ rigs, targets }: Lacking) =>
+  listNames([...rigs.map((rig) => rig.catalog_name), ...targets.map(targetText)]);
 
 type Opened = { of: { fused: FusedProjectView } | { start: ProjectChoice; name: string }; matched: FusionForm };
 
@@ -58,12 +72,16 @@ export default function PlanFusion({ projects, name, mosaic }: {
   mosaic: boolean;
 }) {
   const { canWrite } = useAccess();
+  const client = useQueryClient();
   const { data } = useTogether(projects);
   const [opened, setOpened] = useState<Opened | null>(null);
   const open = useMutation({
-    mutationFn: async (): Promise<Opened> => {
-      const { fused, left_out: leftOut } = data!;
-      const added = leftOut.map(({ catalog, project_id }) => ({ catalog, project_id }));
+    // Adds what was left out on purpose, or what was not. The others stay
+    // unselected in the form.
+    mutationFn: async (dismissed: boolean): Promise<Opened> => {
+      const { fused } = data!;
+      const others = lackingOf(data!, !dismissed).targets.flatMap((target) => target.sources);
+      const added = lackingOf(data!, dismissed).rigs.map(({ catalog, project_id }) => ({ catalog, project_id }));
       if (fused.length === 0) {
         const proposal = await apiClient.matchProjects(added, mosaic);
         return {
@@ -78,15 +96,35 @@ export default function PlanFusion({ projects, name, mosaic }: {
       const proposal = await apiClient.matchProjects([...reached, ...added], view.project.mosaic);
       return {
         of: { fused: view },
-        matched: withRigs(formOf(view.project, view.members), proposal, true),
+        matched: withRigs(
+          formOf(view.project, view.members), proposal, new Set(others.map((source) => source.guid))),
       };
     },
     onSuccess: setOpened,
   });
+  const dismiss = useMutation({
+    mutationFn: ({ rigs, targets }: Lacking) => apiClient.dismissLeftOut(data!.fused[0].project.id, [
+      ...rigs.map(({ catalog, guid }) => ({ catalog, guid })),
+      ...targets.flatMap((target) => target.sources),
+    ]),
+    onSuccess: () => refreshFusion(client),
+  });
   if (!data) return null;
-  const { fused, left_out: leftOut, left_out_targets: targets } = data;
-  const lacking = [...leftOut.map((rig) => rig.catalog_name), ...targets.map(targetText)];
-  if (fused.length === 0 && (!canWrite || leftOut.length === 0)) return null;
+  const { fused } = data;
+  const lacking = lackingOf(data, false);
+  const dismissed = lackingOf(data, true);
+  if (fused.length === 0 && (!canWrite || lacking.rigs.length === 0)) return null;
+  const busy = open.isPending || dismiss.isPending;
+  const error = open.error ?? dismiss.error;
+  const add = (which: boolean) => {
+    dismiss.reset();
+    open.mutate(which);
+  };
+  const addButton = (which: boolean) => (
+    <button type="button" className="header-button" disabled={busy} onClick={() => add(which)}>
+      {open.isPending && open.variables === which ? 'Matching targets…' : 'Add to fused project…'}
+    </button>
+  );
   return (
     <section className="plan-fusion" aria-labelledby="plan-fusion-heading">
       <h3 id="plan-fusion-heading" className="director-section-heading">
@@ -107,25 +145,41 @@ export default function PlanFusion({ projects, name, mosaic }: {
           })}
         </ul>
       )}
-      {fused.length > 0 && lacking.length > 0 && (
+      {fused.length > 0 && !isEmpty(lacking) && (
         <p className="plan-fusion-lacking" role="status">
-          {fused.length > 1 ? fused[0].project.name : 'The fused project'} does not have {listNames(lacking)} yet.
+          {fused.length > 1 ? fused[0].project.name : 'The fused project'} does not have {lackingText(lacking)} yet.
+          {canWrite && addButton(false)}
           {canWrite && (
-            <button type="button" className="header-button" disabled={open.isPending} onClick={() => open.mutate()}>
-              {open.isPending ? 'Matching targets…' : 'Add to fused project…'}
+            <button
+              type="button"
+              className="header-button"
+              title="Leave these out of the fused project"
+              disabled={busy}
+              onClick={() => {
+                open.reset();
+                dismiss.mutate(lacking);
+              }}
+            >
+              Dismiss
             </button>
           )}
         </p>
       )}
+      {fused.length > 0 && !isEmpty(dismissed) && (
+        <p>
+          Left out on purpose: {lackingText(dismissed)}.
+          {canWrite && addButton(true)}
+        </p>
+      )}
       {fused.length === 0 && (
         <p>
-          Combine each filter&apos;s stacks from {listNames(lacking)} into one.
-          <button type="button" className="header-button" disabled={open.isPending} onClick={() => open.mutate()}>
+          Combine each filter&apos;s stacks from {lackingText(lacking)} into one.
+          <button type="button" className="header-button" disabled={busy} onClick={() => add(false)}>
             {open.isPending ? 'Matching targets…' : 'Fuse these rigs…'}
           </button>
         </p>
       )}
-      {open.error && <p className="fusion-error" role="alert">{open.error.message}</p>}
+      {error && <p className="fusion-error" role="alert">{error.message}</p>}
       {opened && (
         <FusedProjectDialog
           of={opened.of}

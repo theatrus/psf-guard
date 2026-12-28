@@ -383,12 +383,39 @@ export type FusionUse = {
 };
 
 /**
+ * A project or a target of a catalog that a fused project does not have.
+ */
+export type LeftOutSource = {
+  catalog: string;
+  /**
+   * The GUID of the project or target in that catalog.
+   */
+  guid: string;
+};
+
+/**
+ * The projects and targets that a person leaves out of a fused project on
+ * purpose.
+ */
+export type DismissLeftOutRequest = {
+  sources: Array<LeftOutSource>;
+};
+
+/**
  * A project that no fused project uses.
  */
 export type LeftOutProject = {
   catalog: string;
   catalog_name: string;
   project_id: number;
+  /**
+   * The project's GUID in that catalog.
+   */
+  guid: string;
+  /**
+   * Whether a person left it out of the first fused project on purpose.
+   */
+  dismissed: boolean;
 };
 
 /**
@@ -400,6 +427,14 @@ export type LeftOutTarget = {
    * The rigs it would come from.
    */
   rigs: Array<string>;
+  /**
+   * The target on each of those rigs.
+   */
+  sources: Array<LeftOutSource>;
+  /**
+   * Whether a person left it out on purpose, from each of those rigs.
+   */
+  dismissed: boolean;
 };
 
 /**
