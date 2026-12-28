@@ -53,7 +53,6 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
     ],
     "components/sky/SkyMap.css": [
       "box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.6)",
-      "fill: #ffb3b3",
       "fill: #ffe6a8",
       "fill: rgba(140, 190, 255, 0.75)",
       "filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.6))",

@@ -350,6 +350,14 @@ pub struct RigStatusView {
     /// When the rig's plugins last pulled planning, grades or the program,
     /// and the problems that keep the server's changes from the rig.
     reach: super::rig_reach::RigReach,
+    /// `director` or `sync`: the plugin whose report says what the rig is
+    /// doing now; `None` before either reports.
+    report: Option<&'static str>,
+    /// A fresh report from either plugin says the rig is exposing.
+    exposing: bool,
+    /// A fresh report from either plugin says a session or sequence is
+    /// running, including one that waits.
+    running: bool,
 }
 
 /// How long a database's count of Active projects is kept. The count
@@ -518,17 +526,53 @@ fn status_is_stale(status: Option<&RigStatus>, now: u64) -> bool {
 /// The Director plugin's phases that count as exposing.
 const EXPOSING_PHASES: [&str; 3] = ["exposing", "imaging", "capturing"];
 
-/// The plugin whose report says what a rig is doing now, and whether that
-/// rig is exposing. A rig may run the Director plugin, the Sync plugin or
-/// both. The Director plugin's report speaks while it is fresh; otherwise a
-/// fresh Sync sequence report does; with neither fresh, the Director report
-/// stands, then the Sync one. A rig is exposing when a fresh report from
-/// either plugin says so.
+/// Whole phases the Director plugin reports once nothing is running.
+const ENDED_PHASES: [&str; 4] = [
+    "completed",
+    "idle",
+    "n.i.n.a. sequence stopped",
+    "no sequence running",
+];
+
+/// How the Director plugin's phases start once its session is over. The
+/// plugin adds the reason and the state of the mount after these words.
+const ENDED_PHASE_STARTS: [&str; 4] = [
+    "stopped",
+    "session ended",
+    "session stopped",
+    "session canceled",
+];
+
+/// Whether a Director phase describes a session that is over.
+fn phase_has_ended(phase: &str) -> bool {
+    let phase = phase.trim_end_matches('.');
+    ENDED_PHASES.contains(&phase)
+        || ENDED_PHASE_STARTS
+            .iter()
+            .any(|start| phase.starts_with(start))
+}
+
+/// What a rig is doing now, from its plugins' reports.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RigNow {
+    /// The plugin whose report describes the rig.
+    report: Option<&'static str>,
+    exposing: bool,
+    running: bool,
+}
+
+/// What a rig is doing now. A rig may run the Director plugin, the Sync
+/// plugin or both. The Director plugin's report describes the rig while it
+/// is fresh; otherwise a fresh Sync sequence report does; with neither
+/// fresh, the Director report stands, then the Sync one. A rig is exposing,
+/// or running, when a fresh report from either plugin says so. Any fresh
+/// Director phase that does not end the session counts as running, so a
+/// rig that waits for darkness or safe weather is running.
 fn rig_now(
     status: Option<&RigStatus>,
     status_stale: bool,
     sync: Option<&psf_guard_sync::sync_sequence::SyncLive>,
-) -> (Option<&'static str>, bool) {
+) -> RigNow {
     let sequence = sync.and_then(|sync| sync.sequence.as_ref().map(|s| (s, sync.sequence_stale)));
     let report = match (status, sequence) {
         (Some(_), Some((_, false))) if status_stale => Some("sync"),
@@ -536,23 +580,28 @@ fn rig_now(
         (None, Some(_)) => Some("sync"),
         (None, None) => None,
     };
-    let director_exposing = status.is_some_and(|status| {
+    let phase = status.filter(|_| !status_stale).and_then(|status| {
         let payload = &status.payload;
-        let phase = payload["phase"]
+        payload["phase"]
             .as_str()
             .or_else(|| payload["state"].as_str())
-            .unwrap_or("");
-        !status_stale && EXPOSING_PHASES.contains(&phase.trim().to_lowercase().as_str())
+            .map(|phase| phase.trim().to_lowercase())
+            .filter(|phase| !phase.is_empty())
     });
-    let sync_exposing = sequence.is_some_and(|(sequence, stale)| {
-        !stale
-            && sequence.running
-            && sequence
-                .activity
-                .as_ref()
-                .is_some_and(|activity| activity.kind == "exposing")
-    });
-    (report, director_exposing || sync_exposing)
+    let sequence = sequence
+        .filter(|(sequence, stale)| !stale && sequence.running)
+        .map(|(sequence, _)| sequence);
+    let director_exposing = phase
+        .as_deref()
+        .is_some_and(|phase| EXPOSING_PHASES.contains(&phase));
+    let sync_exposing = sequence
+        .and_then(|sequence| sequence.activity.as_ref())
+        .is_some_and(|activity| activity.kind == "exposing");
+    RigNow {
+        report,
+        exposing: director_exposing || sync_exposing,
+        running: sequence.is_some() || phase.is_some_and(|phase| !phase_has_ended(&phase)),
+    }
 }
 
 /// A rig's link state, counting a Sync call or a Director upload as contact.
@@ -738,12 +787,14 @@ pub async fn statuses<S: Host>(
             now,
         );
         let status = entry.status.clone();
+        let status_stale = status_is_stale(status.as_ref(), now);
+        let rig_now = rig_now(status.as_ref(), status_stale, sync.as_ref());
         views.push(RigStatusView {
             weather: extra.weather,
             rig: entry.rig.clone(),
             catalog_slug: entry.catalog_slug.clone(),
             catalog_name: entry.catalog_name.clone(),
-            status_stale: status_is_stale(status.as_ref(), now),
+            status_stale,
             status_age_ms: status
                 .as_ref()
                 .map(|s| now.saturating_sub(s.received_at_ms)),
@@ -757,6 +808,9 @@ pub async fn statuses<S: Host>(
             sync,
             active_projects,
             reach,
+            report: rig_now.report,
+            exposing: rig_now.exposing,
+            running: rig_now.running,
         });
     }
     Ok(Json(ApiResponse::success(views)))
@@ -835,6 +889,9 @@ pub struct RigSummaryView {
     report: Option<&'static str>,
     /// A fresh report from either plugin says the rig is exposing.
     exposing: bool,
+    /// A fresh report from either plugin says a session or sequence is
+    /// running, including one that waits.
+    running: bool,
 }
 
 pub async fn summary<S: Host>(
@@ -854,7 +911,7 @@ pub async fn summary<S: Host>(
                 .and_then(|slug| sync.remove(slug));
             let (_, connectivity) = rig_connectivity(entry, sync.as_ref(), &uploads, now);
             let status_stale = status_is_stale(entry.status.as_ref(), now);
-            let (report, exposing) = rig_now(entry.status.as_ref(), status_stale, sync.as_ref());
+            let rig_now = rig_now(entry.status.as_ref(), status_stale, sync.as_ref());
             RigSummaryView {
                 rig: entry.rig.clone(),
                 catalog_slug: entry.catalog_slug.clone(),
@@ -867,8 +924,9 @@ pub async fn summary<S: Host>(
                 status_stale,
                 connectivity,
                 sync,
-                report,
-                exposing,
+                report: rig_now.report,
+                exposing: rig_now.exposing,
+                running: rig_now.running,
             }
         })
         .collect();
@@ -974,37 +1032,46 @@ mod rig_now_tests {
         }
     }
 
+    fn exposing(
+        status: Option<&RigStatus>,
+        status_stale: bool,
+        sync: Option<&SyncLive>,
+    ) -> (Option<&'static str>, bool) {
+        let now = rig_now(status, status_stale, sync);
+        (now.report, now.exposing)
+    }
+
     #[test]
     fn either_plugins_fresh_report_counts_as_exposing() {
         // Director alone.
         assert_eq!(
-            rig_now(Some(&status(" Exposing ")), false, None),
+            exposing(Some(&status(" Exposing ")), false, None),
             (Some("director"), true)
         );
         assert_eq!(
-            rig_now(Some(&status("capturing")), true, None),
+            exposing(Some(&status("capturing")), true, None),
             (Some("director"), false)
         );
         assert_eq!(
-            rig_now(Some(&status("slewing")), false, None),
+            exposing(Some(&status("slewing")), false, None),
             (Some("director"), false)
         );
         // Sync alone.
         assert_eq!(
-            rig_now(None, false, Some(&sync("exposing", false))),
+            exposing(None, false, Some(&sync("exposing", false))),
             (Some("sync"), true)
         );
         assert_eq!(
-            rig_now(None, false, Some(&sync("exposing", true))),
+            exposing(None, false, Some(&sync("exposing", true))),
             (Some("sync"), false)
         );
         assert_eq!(
-            rig_now(None, false, Some(&sync("autofocus", false))),
+            exposing(None, false, Some(&sync("autofocus", false))),
             (Some("sync"), false)
         );
         // Both: a fresh Director report speaks; either may say exposing.
         assert_eq!(
-            rig_now(
+            exposing(
                 Some(&status("Stopped")),
                 false,
                 Some(&sync("exposing", false))
@@ -1013,7 +1080,7 @@ mod rig_now_tests {
         );
         // A stale Director report gives way to a fresh Sync one.
         assert_eq!(
-            rig_now(
+            exposing(
                 Some(&status("exposing")),
                 true,
                 Some(&sync("exposing", false))
@@ -1022,14 +1089,58 @@ mod rig_now_tests {
         );
         // Neither fresh: the Director report stands.
         assert_eq!(
-            rig_now(
+            exposing(
                 Some(&status("exposing")),
                 true,
                 Some(&sync("exposing", true))
             ),
             (Some("director"), false)
         );
-        assert_eq!(rig_now(None, false, None), (None, false));
+        assert_eq!(exposing(None, false, None), (None, false));
+    }
+
+    #[test]
+    fn a_session_or_sequence_under_way_counts_as_running() {
+        let director = |phase: &str, stale| rig_now(Some(&status(phase)), stale, None).running;
+        for phase in [
+            "exposing",
+            "Acquiring",
+            "N.I.N.A. sequence running",
+            "Waiting for the Moon to clear",
+            "Idle weather hold; stable Safe/Open in 40 s",
+        ] {
+            assert!(director(phase, false), "{phase}");
+            assert!(!director(phase, true), "stale {phase}");
+        }
+        for phase in [
+            "Session ended; mount parked",
+            "Stopped; parked; rig constraints changed; review required",
+            "Session stopped. The camera is not connected.",
+            "Session canceled",
+            "N.I.N.A. sequence stopped",
+            "completed",
+            "Idle.",
+            "",
+        ] {
+            assert!(!director(phase, false), "{phase}");
+        }
+        // A Sync sequence runs whatever its instruction is, while fresh.
+        assert!(rig_now(None, false, Some(&sync("autofocus", false))).running);
+        assert!(!rig_now(None, false, Some(&sync("autofocus", true))).running);
+        let mut stopped = sync("exposing", false);
+        stopped.sequence.as_mut().unwrap().running = false;
+        let now = rig_now(None, false, Some(&stopped));
+        assert!(!now.running && !now.exposing);
+        // Either plugin is enough.
+        assert!(
+            rig_now(
+                Some(&status("Stopped")),
+                false,
+                Some(&sync("dithering", false))
+            )
+            .running
+        );
+        assert_eq!(rig_now(None, false, None), RigNow::default());
     }
 }
 

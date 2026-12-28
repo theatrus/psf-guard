@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DirectorRigSummary, SyncLive, SyncSequenceActivity } from '../../../api/types';
-import { describeRigNow, rigIsExposing, rigReportIsStale, rigTargetName } from '../rigNow';
+import { describeRigNow, rigIsExposing, rigIsRunning, rigReportIsStale, rigTargetName } from '../rigNow';
 
 const now = 1_700_000_100_000;
 const sync = (activity: SyncSequenceActivity | undefined, { age = 5000, stale = false } = {}): SyncLive => ({
@@ -12,7 +12,7 @@ const view = (report: DirectorRigSummary['report'], exposing: boolean, phase: st
   rig: { id: 'r', name: 'Askar', revision: 1 }, catalog_slug: 'askar', catalog_name: 'Askar',
   status: phase ? { rig_id: 'r', session_id: 's', reported_at_ms: now - 5000, received_at_ms: now - 5000, payload: { phase, target_name: 'M 31' } } : null,
   status_age_ms: 5000, status_stale: statusStale,
-  connectivity: { state: 'online', last_contact_ms: now - 5000, age_ms: 5000 }, sync: syncLive, report, exposing,
+  connectivity: { state: 'online', last_contact_ms: now - 5000, age_ms: 5000 }, sync: syncLive, report, exposing, running: exposing,
 });
 const exposing: SyncSequenceActivity = { kind: 'exposing', target_name: 'Propeller Nebula', filter: 'Ha', exposure_seconds: 300, completed: 3, total: 30 };
 
@@ -32,6 +32,8 @@ describe("what a rig is doing, as the server decides it", () => {
     // The page kept an answer while the server could not be reached.
     const later = now + 200_000;
     expect(rigIsExposing(view('sync', true, null, sync(exposing)), later)).toBe(false);
+    expect(rigIsRunning(view('sync', true, null, sync(exposing)), now)).toBe(true);
+    expect(rigIsRunning(view('sync', true, null, sync(exposing)), later)).toBe(false);
     expect(rigReportIsStale(view('sync', true, null, sync(exposing)), later)).toBe(true);
     expect(rigIsExposing(view('director', true, 'exposing', null, true), now)).toBe(false);
     expect(rigIsExposing(view('director', false, 'slewing'), now)).toBe(false);

@@ -13,8 +13,8 @@ interface RigsTabProps {
 }
 
 /**
- * The Rigs view in the header, carrying the fleet's status: a dot, red when
- * a rig that used to talk has gone quiet, and each rig's state in the
+ * The Rigs view in the header, with the rigs' status: a dot, green while
+ * every rig is running and gray otherwise, and each rig's state in the
  * tooltip. Like every view tab it folds to its icon, and the dot, when it is
  * not the current view; the count ("2 rigs · 1 exposing") appears on
  * hover or focus and stays while Rigs is open. Before the first rig it is a
@@ -32,7 +32,7 @@ export default function RigsTab({ current, onClick }: RigsTabProps) {
     <button
       type="button"
       onClick={onClick}
-      className={`header-button view-tab rigs-tab${summary?.alert ? ' is-alert' : ''}`}
+      className={`header-button view-tab rigs-tab${summary?.allRunning ? ' is-running' : ''}`}
       data-view="rigs"
       aria-current={current ? 'page' : undefined}
       aria-label={summary ? `Rigs: ${summary.label}` : 'Rigs'}
