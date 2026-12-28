@@ -1703,6 +1703,9 @@ impl Studio {
         if let Some(shows) = self.document.step_key_shows_next(key.shows, later) {
             self.edit_step_key(|key| {
                 key.shows = shows;
+                if key.view == KeyView::Compare {
+                    key.view = KeyView::Edited;
+                }
                 key.mask = false;
             });
         }
@@ -2900,6 +2903,7 @@ impl Studio {
                     "shows_name": steps.shown_name(&self.document, at),
                     "view": key.view.key(),
                     "mask": key.mask,
+                    "can_compare": self.document.can_compare(key.shows),
                     "can_show_mask": self.document.step_key_mask(key.shows).is_some(),
                     // What the key frame follows: one input or one layer,
                     // as the canvas shows it. Null is the whole picture.
@@ -2964,6 +2968,7 @@ impl Studio {
                             picture => (picture, false),
                         };
                         let name = match picture {
+                            KeyPicture::Comparison(_) => "Comparison".into(),
                             KeyPicture::Stars { layer, .. } => {
                                 Place::Layer { layer, alone: true }.name(&self.document)
                             }
@@ -3001,6 +3006,7 @@ impl Studio {
             .map(|point| {
                 json!({
                     "step": point.last(),
+                    "can_compare": self.document.can_compare(ShownUpTo::Step(point.last())),
                     "can_show_mask": self.document.step_key_mask(ShownUpTo::Step(point.last())).is_some(),
                     "name": point.name,
                     "steps": point.steps,
@@ -3335,8 +3341,11 @@ impl Studio {
                     }
                     if let Some(view) = given.get("view").and_then(Value::as_str) {
                         key.view = KeyView::from_key(view).ok_or_else(|| {
-                            format!("`{view}` is no view of a key frame: give edited or picture")
+                            format!("`{view}` is no view of a key frame: give edited, picture or compare")
                         })?;
+                    }
+                    if key.view == KeyView::Compare && !self.document.can_compare(key.shows) {
+                        return Err("Choose Stacked, RGB color calibration or background extraction for a comparison".into());
                     }
                     let number = |name: &str| given[name].as_f64().map(|value| value as f32);
                     if let Some(mask) = given.get("mask") {

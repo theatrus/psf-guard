@@ -6,6 +6,10 @@
 
 ## Changes
 
+- In PSF Studio Steps videos, start with the default channel colors or
+  your own. Show RGB calibration and background extraction side by side
+  with a magnified view of the difference.
+
 - Add a finished picture to a project, as a JPEG, PNG or TIFF file or from PSF
   Studio, and the [Sky](../SKY_COVERAGE.md#show-a-finished-picture) shows it over
   the project's stacks. PSF Guard finds its place from its stars, or you place it

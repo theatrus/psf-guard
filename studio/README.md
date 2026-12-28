@@ -3442,6 +3442,25 @@ turn on **Show mask**. On the second, leave **Show mask** off and set
 **Before s** above zero. Keep the same zoom and center on both frames
 so viewers can compare the mask, the original picture and the result.
 
+### Compare calibration and background extraction
+
+In **Video → Steps**, select **Stacked** and choose **New picture defaults**
+to see how Studio combines these channels in a new picture. Choose
+**Current layer colors** to show the stacks with your layer colors instead.
+Both views use the prepared stacks.
+
+Select a **Color calibration** or **Background extraction** key frame and
+choose **Show difference**. If the steps are grouped, plan the video with
+individual steps first. Studio draws the card in the preview and the export.
+It uses one stretch for both views. The third panel shows the absolute
+change in each channel at six times its display strength.
+
+Calibration compares a central sample of the first RGB set. Studio uses
+isolated stars when available. For older pictures, run the tools again
+to record the samples. Background extraction compares H-alpha when available, or the first affected
+channel at zero strength and at your chosen strength. The card identifies
+the channel. A comparison needs a measured correction.
+
 ### See a step's picture before and after
 
 A key frame can show the picture before its step first. The video

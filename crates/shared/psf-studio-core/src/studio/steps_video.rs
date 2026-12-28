@@ -49,16 +49,19 @@ pub enum KeyView {
     Edited,
     /// The whole picture.
     Picture,
+    /// The default combination or a measured comparison of a linear step.
+    Compare,
 }
 
 impl KeyView {
-    pub const ALL: [KeyView; 2] = [KeyView::Edited, KeyView::Picture];
+    pub const ALL: [KeyView; 3] = [KeyView::Edited, KeyView::Picture, KeyView::Compare];
 
     /// The name PSF Studio shows.
     pub fn label(self) -> &'static str {
         match self {
             KeyView::Edited => "What the step edits",
             KeyView::Picture => "Whole picture",
+            KeyView::Compare => "Show difference",
         }
     }
 
@@ -67,6 +70,7 @@ impl KeyView {
         match self {
             KeyView::Edited => "edited",
             KeyView::Picture => "picture",
+            KeyView::Compare => "compare",
         }
     }
 
@@ -82,6 +86,8 @@ pub enum KeyPicture {
     /// the last of its point's, and a step that is gone reads as the
     /// finished picture, so two key frames of one picture are equal.
     Whole(ShownUpTo),
+    /// Studio defaults at the stacks, or a comparison card for a prepared step.
+    Comparison(ShownUpTo),
     /// The group that combines the stretched star inputs, in isolation.
     Stars { layer: Uuid, up_to: ShownUpTo },
     /// What a canvas pane shows at this place: one input in gray, or one
@@ -483,7 +489,7 @@ impl StepKey {
     /// [`Self::before`] for a key frame of a step, and none for the
     /// stacks and the finished picture.
     pub fn before_seconds(&self) -> f32 {
-        if self.mask {
+        if self.mask || self.view == KeyView::Compare {
             return 0.0;
         }
         match self.shows {
@@ -505,6 +511,12 @@ impl StepKey {
     /// The key frame with every value inside its limits.
     pub fn within_limits(mut self) -> Self {
         let number = |value: f32, otherwise: f32| if value.is_finite() { value } else { otherwise };
+        if self.view == KeyView::Compare {
+            self.zoom = 1.;
+            self.aim = None;
+            self.before = 0.;
+            self.settings_made = None;
+        }
         self.zoom = number(self.zoom, 1.0).clamp(Self::ZOOMS[0], Self::ZOOMS[1]);
         self.travel = number(self.travel, 1.0).clamp(Self::TRAVELS[0], Self::TRAVELS[1]);
         self.hold = number(self.hold, 0.0).clamp(0.0, Self::LONGEST_HOLD);
@@ -1010,6 +1022,9 @@ fn key_settings(
     key: &StepKey,
     shown: SettingsShown,
 ) -> Vec<KeySetting> {
+    if key.view == KeyView::Compare {
+        return Vec::new();
+    }
     if key.mask && shown != SettingsShown::Off {
         let Some(id) = document.step_key_mask(key.shows) else {
             return Vec::new();
@@ -1130,6 +1145,9 @@ fn key_settings(
 /// picture it is drawn from when every change to its steps' settings is
 /// made.
 fn key_view(document: &Document, points: &[StepPoint], key: &StepKey) -> KeyPicture {
+    if key.view == KeyView::Compare && document.can_compare(key.shows) {
+        return KeyPicture::Comparison(key.shows);
+    }
     let ShownUpTo::Step(step) = key.shows else {
         return KeyPicture::Whole(key.shows);
     };
@@ -1353,6 +1371,7 @@ fn keys_befores(
                 .unwrap_or_default(),
             KeyPicture::Place(place) => drawn_with_the_view_stretch(&plan(document, &place.view())),
             KeyPicture::Stars { .. }
+            | KeyPicture::Comparison(_)
             | KeyPicture::Unstretched(_)
             | KeyPicture::SettingsMade { .. } => Vec::new(),
         }
@@ -1625,6 +1644,24 @@ impl Document {
                 }
             })
             .collect()
+    }
+
+    /// Comparisons use the first RGB set or a stored background correction.
+    pub fn can_compare(&self, shows: ShownUpTo) -> bool {
+        match shows {
+            ShownUpTo::Stacks => true,
+            ShownUpTo::Finished => false,
+            ShownUpTo::Step(id) => self.step(id).is_some_and(|(_, step)| {
+                step.enabled
+                    && match step.kind.name() {
+                        op::BACKGROUND => true,
+                        op::COLOR_CALIBRATION => ["red", "green", "blue"]
+                            .iter()
+                            .all(|c| self.channels().iter().any(|n| n == c)),
+                        _ => false,
+                    }
+            }),
+        }
     }
 
     /// What the canvas shows while a person edits the step a key frame
@@ -1952,6 +1989,27 @@ mod tests {
             Some(band) => step.for_band(band),
             None => step,
         }
+    }
+
+    #[test]
+    fn comparison_is_a_saved_view_with_its_own_before_and_after() {
+        let (doc, ids) = picture();
+        for shows in [ShownUpTo::Stacks, ShownUpTo::Step(ids[0])] {
+            let mut key = StepKey::of(shows);
+            key.view = KeyView::Compare;
+            key.before = 3.;
+            key.zoom = 4.;
+            let mut video = doc.steps_video_now();
+            video.keys = vec![key.within_limits()];
+            let saved: StepsVideo =
+                serde_json::from_str(&serde_json::to_string(&video).unwrap()).unwrap();
+            let shown = saved.keys_shown(&doc);
+            assert_eq!(shown.pictures, [KeyPicture::Comparison(shows)]);
+            assert_eq!(shown.befores, [None]);
+            assert_eq!(saved.keys[0].zoom, 1.);
+            assert!(shown.settings[0].is_empty());
+        }
+        assert!(!doc.can_compare(ShownUpTo::Finished));
     }
 
     /// A picture of two inputs with steps of every kind a video shows.

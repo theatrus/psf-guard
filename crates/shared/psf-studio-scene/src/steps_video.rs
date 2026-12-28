@@ -52,6 +52,7 @@
 //! ([`VideoFormat::Hdr`]). Every other file, and the preview, is SDR in
 //! sRGB with the highlights rolled off.
 
+mod comparison;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -509,6 +510,7 @@ fn shown<S: Sample>(
 /// One picture a video shows, as the document and the view that render
 /// it.
 struct Variant {
+    comparison: Option<ShownUpTo>,
     document: Document,
     /// What of the document the picture shows: the final picture, or a
     /// place of the canvas.
@@ -532,6 +534,9 @@ impl Variant {
         options: &RenderDocument,
     ) -> Result<Rendered, String> {
         use crate::studio_model::Subject;
+        if let Some(shows) = self.comparison {
+            return comparison::render(&self.document, shows, opened, options);
+        }
         let stretch = self.unstretched.view_stretch();
         let layers = self.document.layers();
         if let Subject::LayerMask(id) = self.view.subject
@@ -562,6 +567,7 @@ impl Variant {
 fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<usize>) {
     let finished = Place::Final.view();
     let mut pictures = vec![Variant {
+        comparison: None,
         document: document.clone(),
         view: finished.clone(),
         name: "the finished picture".to_string(),
@@ -600,6 +606,16 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                 KeyPicture::Whole(ShownUpTo::Finished)
                 | KeyPicture::Unstretched(_)
                 | KeyPicture::SettingsMade { .. } => return 0,
+                KeyPicture::Comparison(shows) => (
+                    Variant {
+                        comparison: Some(*shows),
+                        document: document.clone(),
+                        view: finished.clone(),
+                        name: "Comparison".into(),
+                        unstretched,
+                    },
+                    serde_json::json!({"comparison":shows}),
+                ),
                 KeyPicture::Stars { layer, up_to } => {
                     let earlier = document.shown_up_to(*up_to);
                     let pixels = pixel_document(&earlier);
@@ -609,6 +625,7 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                     };
                     (
                         Variant {
+                            comparison: None,
                             document: earlier,
                             view: place.view(),
                             name: place.name(document),
@@ -629,6 +646,7 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                     let pixels = pixel_document(&earlier);
                     (
                         Variant {
+                            comparison: None,
                             document: earlier,
                             view: finished.clone(),
                             name,
@@ -641,6 +659,7 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                 // out the steps after it.
                 KeyPicture::Place(place) => (
                     Variant {
+                        comparison: None,
                         document: document.clone(),
                         view: place.view(),
                         name: place.name(document),
@@ -1332,7 +1351,9 @@ pub fn prepare_steps(
                 ([left, top], (width, height), rendered.peak.max(1.0))
             });
             // A crop is not a step, so every picture keeps the same part.
-            rendered.kept = [origin[0], origin[1], picture.0, picture.1];
+            if !matches!(variant.comparison, Some(ShownUpTo::Step(_))) {
+                rendered.kept = [origin[0], origin[1], picture.0, picture.1];
+            }
             let target = target_of(at, picture);
             // Down to a size no preview is smaller than.
             let levels = (target.0.max(target.1) as f64 / 128.0)
@@ -1912,7 +1933,9 @@ pub fn write_steps_video(
             let mut rendered = variant.render(&mut opened, &options)?;
             with_new(&mut written.not_drawn, &rendered.not_drawn);
             // A crop is not a step, so every picture keeps the same part.
-            rendered.kept = part;
+            if !matches!(variant.comparison, Some(ShownUpTo::Step(_))) {
+                rendered.kept = part;
+            }
             let (target, levels) = kept_as(at);
             kept[at] = Some(shown(&rendered, target, light, levels)?);
         }

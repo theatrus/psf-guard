@@ -161,6 +161,12 @@ fn store_version(store: &Path) -> String {
 fn upstream(document: &Document, step: &StepRecord, on: LateOn, paths: bool) -> Value {
     let mut value: Value = serde_json::from_str(&document.to_json()).unwrap_or(Value::Null);
     value["name"] = Value::Null;
+    // A timeline cannot change the pixels a tool reads. In particular a
+    // Steps render turns off later operations in a copy of the document.
+    if let Some(map) = value.as_object_mut() {
+        map.remove("steps_video");
+        map.remove("video");
+    }
     if !paths {
         without_machine_paths(&mut value);
     }
@@ -1124,6 +1130,8 @@ mod tests {
         let after_id = after.id;
         document.add_picture_step(after);
         let first = identity(&document, noise_id);
+        document.steps_video_or_start().keys[0].title = Some("A new title".into());
+        assert_eq!(identity(&document, noise_id), first);
         // A step after it does not change what it ran on.
         document.set_step_settings(after_id, serde_json::json!({ "amount": 0.9 }));
         assert_eq!(identity(&document, noise_id), first);

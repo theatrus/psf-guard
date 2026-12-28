@@ -963,7 +963,7 @@ fn rendered_by(
 /// Opening a store reads the whole image, which takes seconds for a large
 /// picture. The planes worked out for one render are kept for the next.
 pub struct OpenedStore {
-    bands: Bands,
+    pub(crate) bands: Bands,
     planes: Vec<Arc<DerivedPlane>>,
     /// What of the document's files and tool results could not be read.
     not_drawn: Vec<String>,
