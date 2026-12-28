@@ -1776,6 +1776,20 @@ export type DirectorRigStatusView = {
    * and the problems that keep the server's changes from the rig.
    */
   reach: DirectorRigReach;
+  /**
+   * `director` or `sync`: the plugin whose report says what the rig is
+   * doing now; `None` before either reports.
+   */
+  report: string | null;
+  /**
+   * A fresh report from either plugin says the rig is exposing.
+   */
+  exposing: boolean;
+  /**
+   * A fresh report from either plugin says a session or sequence is
+   * running, including one that waits.
+   */
+  running: boolean;
 };
 
 /**
@@ -1802,6 +1816,11 @@ export type DirectorRigSummary = {
    * A fresh report from either plugin says the rig is exposing.
    */
   exposing: boolean;
+  /**
+   * A fresh report from either plugin says a session or sequence is
+   * running, including one that waits.
+   */
+  running: boolean;
 };
 
 export type AssignmentView = {

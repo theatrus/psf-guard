@@ -12,3 +12,8 @@
   by hand. (#1408)
 - **Save PNG** on the Sky now includes the stacks and finished pictures that the
   map shows. (#1408)
+- **Rigs › Live** shows the running rigs first, on larger cards. The other
+  rigs follow on smaller cards under **Not running**.
+- A rig that is offline is shown in gray instead of red, on **Rigs › Live**
+  and on the Sky. The dot on the **Rigs** tab is green while every rig is
+  running and gray otherwise, so it no longer turns red when a rig is off.

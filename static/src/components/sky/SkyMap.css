@@ -272,10 +272,10 @@
 
 .sky-rig.is-stale circle,
 .sky-rig.is-stale path {
-  stroke: var(--color-status-bad);
+  stroke: var(--color-text-secondary);
   stroke-dasharray: 3 3;
 }
 
 .sky-rig.is-stale text {
-  fill: #ffb3b3;
+  fill: var(--color-text-secondary);
 }

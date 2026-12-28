@@ -581,11 +581,13 @@ nothing to choose. Used on
 a workspace, the picker opens the chosen project's workspace; it also lists
 plans no database takes yet, which open straight into theirs. Every view
 button shows the page you are on the same way, filled. **Rigs**, beside
-**Sky**, carries the fleet's status: a dot, red when a rig that used to
-talk has gone quiet, with each rig's state in its tooltip. Like the other
+**Sky**, shows the rigs' status: a dot, green while every rig is running and
+gray otherwise, with each rig's state in its tooltip. Rigs that never
+called are left out of that check. Like the other
 views it folds to its icon, here with the dot, when it is not the current
 view. Hover over the icon or focus it with the keyboard to see the
-count, such as `2 rigs · 1 exposing`, below it. The count stays beside
+count, such as `2 rigs · 1 exposing`, below it. The count shows the rigs
+running when none is exposing, and the rigs online when none is running. The count stays beside
 the icon while Rigs is open. It opens the **Rigs** page on its
 **Live** tab from any view. The page holds every rig in one place: **Live**, the table of what each rig is doing and plans tonight, and
 **[Nights](#nights)**, what each would shoot over the coming nights. **Show
@@ -2651,7 +2653,7 @@ Live** also reads Sync reports for regular Target Scheduler monitoring.
 | POST | `/rigs/{rig}/operations` | Same envelope and acknowledgement as check-in, with up to 32 schema-1 preparation events. Independent contiguous cursor; gaps return `409`, changed duplicates report conflicts. Uses the paired client's existing `checkin:write` scope. Does not change capture credit or live status. |
 | POST | `/rigs/{rig}/status` | `coordinator_instance_id`, `catalog_id`, `session_id`, `reported_at_ms`, optional `program_revision`, and `status`: the plugin's coalesced live report (phase, goal and target IDs, elapsed time, wait reason, safety, connectivity, queue depth), stored verbatim. `accepted: false` means a newer report was already held for that session, or a newer session exists. |
 | GET | `/rigs/status` | Operator view, one row per bound rig (and any rig that reported and lost its binding): `catalog_slug` and `catalog_name`; `status` (or `null`) with `status_age_ms` and `status_stale`; capture `checkins` cursors; `contacts` (`program_pull`, `check_in`, `status`, each `{at_ms, detail}` or `null`, server receipt times); `connectivity` (`state` of `online`, `stale`, `offline` or `never`, `last_contact_ms`, `age_ms`); `assignments`; `pending_receipts`; up to 20 `recent_operations` (completed preparation events with their first server receipt time); and `sync` (or `null` when the database neither accepts Sync nor has heard from it): `last_contact_ms` and `plugin_version` of the newest Sync call, `latest_action` (the newest Sync audit entry other than a capabilities call, a flat-history poll or an unchanged star-detection snapshot: `at_ms`, `action`, `outcome`, `operation`, `detail`, `summary`), `problems` (for each kind of action whose newest attempt was refused or failed and with no later success of the same work, that entry, newest first), `sequence` (the newest [sequence report](design/data-transfer.md#sequence-status), or `null`) and `sequence_stale`. `active_projects` counts the database's projects in the Active state, or is `null` when the database could not be read. `GET /api/db/{id}/plugin-history?limit=` lists the database's recent notable Sync audit entries, newest first, up to 200 (default 50). A Sync call counts toward `connectivity`. |
-| GET | `/rigs/summary` | What each rig is doing now, for the header's **Rigs** tab, the Sky and Night details. Each row has `rig`, `catalog_slug`, `catalog_name`, `status`, `status_age_ms`, `status_stale`, `connectivity` and `sync` as in `/rigs/status`, and two more fields. `report` is `director` or `sync`: the plugin whose report says what the rig is doing now, or `null` before either reports. `exposing` is true when a fresh report from either plugin says the rig is exposing. The server answers from memory; it reads the planning store again only after that store changes, and opens a rig database only to read its catalog identity again. |
+| GET | `/rigs/summary` | What each rig is doing now, for the header's **Rigs** tab, the Sky and Night details. Each row has `rig`, `catalog_slug`, `catalog_name`, `status`, `status_age_ms`, `status_stale`, `connectivity` and `sync` as in `/rigs/status`, and three more fields, which `/rigs/status` also has. `report` is `director` or `sync`: the plugin whose report says what the rig is doing now, or `null` before either reports. `exposing` is true when a fresh report from either plugin says the rig is exposing, and `running` when one says a session or sequence is under way, including one that waits. The server answers from memory; it reads the planning store again only after that store changes, and opens a rig database only to read its catalog identity again. |
 
 A receipt is stored once by ledger and sequence and never rewritten: a replay
 is acknowledged again, a replay with different content is reported as a
@@ -3260,6 +3262,13 @@ server's configuration file; see the [README](../README.md).
 **Rigs › Live** shows each rig as a card. Click **Table** to see the rigs
 as rows instead; the URL stores the choice (`liveView=table`). The table
 also lists each rig's completed operations and its plugin history.
+
+The running rigs come first, on larger cards. The others follow on smaller
+cards under **Not running**. A rig is running while a fresh report from the
+Director or Sync plugin says a session or sequence is under way, even when
+it waits for darkness or safe weather. **Offline** is gray, because a rig
+that is switched off is not a problem; **Quiet**, for a rig last heard from
+3 to 30 minutes ago, is yellow.
 
 Each card shows:
 
