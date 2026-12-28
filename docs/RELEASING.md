@@ -24,9 +24,11 @@ Between releases, `main` carries the next minor version; see
    a minor release for compatible features, and a major release for breaking
    user-facing or data-format changes.
 4. Check open pull requests for a change that must ship with the release.
-5. Confirm that GitHub Actions lists the Apple signing secrets and the two
-   updater secrets: `TAURI_SIGNING_PRIVATE_KEY` and
+5. Confirm that `gh secret list --env release` lists the six Apple signing
+   secrets and the two updater secrets: `TAURI_SIGNING_PRIVATE_KEY` and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Check names only; never print values.
+   These secrets belong to the `release` environment, not the repository, so
+   that only an approved release run can read them.
 
 ## 2. Prepare the release pull request
 
@@ -234,10 +236,10 @@ failed jobs:
 gh run rerun RUN_ID --failed
 ```
 
-Verify that notarization reports `Accepted` and that stapling succeeds. An
-unsigned pull-request build cannot prove this; check the signed macOS job on
-the merged commit and the release job. The 0.14 failure needed agreement
-acceptance, not new signing credentials.
+Verify that notarization reports `Accepted` and that stapling succeeds. A CI
+build cannot prove this, because CI signs the macOS app ad hoc; check the
+release job. The 0.14 failure needed agreement acceptance, not new signing
+credentials.
 
 ## 6. Verify public artifacts
 
