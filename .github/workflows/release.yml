@@ -710,6 +710,9 @@ jobs:
     # default, but the signing material should not wait for it.
     - name: Remove signing material (self-hosted macOS)
       if: always() && runner.environment == 'self-hosted' && matrix.os == 'macos-latest'
+      # The release is published by now: a cleanup that fails must not fail
+      # the build, which would skip the update feeds.
+      continue-on-error: true
       run: |
         security delete-keychain build.keychain 2>/dev/null || true
         security list-keychains -d user -s "$HOME/Library/Keychains/login.keychain-db"
@@ -721,11 +724,25 @@ jobs:
     # does not touch it, so sign out here.
     - name: Sign out of Azure (self-hosted Windows)
       if: always() && runner.environment == 'self-hosted' && matrix.os == 'windows-latest'
+      # As above: a failed cleanup must not skip the update feeds.
+      continue-on-error: true
       shell: bash
+      env:
+        # Each `az` command starts a process that sends telemetry and keeps
+        # .azure/logs/telemetry.log open, and Windows does not delete an open
+        # file.
+        AZURE_CORE_COLLECT_TELEMETRY: 'false'
       run: |
         az logout 2>/dev/null || true
         az account clear 2>/dev/null || true
-        rm -rf "$HOME/.azure"
+        for attempt in 1 2 3 4 5; do
+          if rm -rf "$HOME/.azure"; then
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "::warning::Part of the Azure CLI's folder is still on the runner:"
+        find "$HOME/.azure" -type f
 
   publish-update-feeds:
     name: Publish updater and server notice feeds
