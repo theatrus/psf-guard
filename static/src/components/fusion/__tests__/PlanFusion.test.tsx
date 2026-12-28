@@ -15,6 +15,9 @@ const summary: FusedProjectSummary = {
 };
 const none: ProjectsTogether = { fused: [], left_out: [], left_out_targets: [] };
 
+const thirdRig = { catalog: 'third', catalog_name: 'Third rig', project_id: 3, guid: 'p-3', dismissed: false };
+const east = { name: 'Field east', rigs: ['Wide rig'], sources: [{ catalog: 'wide', guid: 'w-2' }], dismissed: false };
+
 function serve(together: ProjectsTogether) {
   const asked = vi.fn();
   server.use(http.get('/api/fusion/together', ({ request }) => {
@@ -34,8 +37,8 @@ describe('the fused project of a plan', () => {
     const asked = serve({
       ...none,
       left_out: [
-        { catalog: 'wide', catalog_name: 'Wide rig', project_id: 1 },
-        { catalog: 'long', catalog_name: 'Long rig', project_id: 7 },
+        { catalog: 'wide', catalog_name: 'Wide rig', project_id: 1, guid: 'p-1', dismissed: false },
+        { catalog: 'long', catalog_name: 'Long rig', project_id: 7, guid: 'p-2', dismissed: false },
       ],
     });
     const matched = vi.fn();
@@ -62,7 +65,7 @@ describe('the fused project of a plan', () => {
   });
 
   it('adds a rig that the fused project does not have', async () => {
-    serve({ fused: [summary], left_out: [{ catalog: 'third', catalog_name: 'Third rig', project_id: 3 }], left_out_targets: [] });
+    serve({ fused: [summary], left_out: [thirdRig], left_out_targets: [] });
     const saved = vi.fn();
     server.use(
       http.get('/api/fusion/projects/fused-1', () => ok(fused)),
@@ -95,7 +98,7 @@ describe('the fused project of a plan', () => {
   });
 
   it('adds nothing while a rig of the fused project cannot be read', async () => {
-    serve({ fused: [summary], left_out: [], left_out_targets: [{ name: 'Field east', rigs: ['Wide rig'] }] });
+    serve({ fused: [summary], left_out: [], left_out_targets: [east] });
     server.use(http.get('/api/fusion/projects/fused-1', () => ok({
       ...fused, members: [wide, { ...long, project_id: undefined, targets: [], problem: 'Not registered' }],
     })));
@@ -104,6 +107,42 @@ describe('the fused project of a plan', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to fused project…' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Long rig cannot be read now, so nothing can be added.');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stops asking for what a person dismisses, and can still add it', async () => {
+    let dismissed = false;
+    const sent = vi.fn();
+    server.use(
+      http.get('/api/fusion/together', () => ok({
+        fused: [summary], left_out: [{ ...thirdRig, dismissed }], left_out_targets: [{ ...east, dismissed }],
+      })),
+      http.post('/api/fusion/projects/fused-1/dismiss', async ({ request }) => {
+        sent(await request.json());
+        dismissed = true;
+        return ok(null);
+      }),
+      http.get('/api/fusion/projects/fused-1', () => ok(fused)),
+      http.post('/api/fusion/match', () => ok({ ...proposal, members: [wide, long, third] })),
+    );
+    show(<><PlanFusionPill projects={projects} onRigs={() => {}} /><PlanFusion projects={projects} name="My plan" mosaic /></>);
+    expect(await screen.findByText(/does not have Third rig and Field east \(Wide rig\) yet\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByText(/Left out on purpose: Third rig and Field east \(Wide rig\)\./)).toBeInTheDocument();
+    expect(sent).toHaveBeenCalledWith({ sources: [{ catalog: 'third', guid: 'p-3' }, { catalog: 'wide', guid: 'w-2' }] });
+    expect(screen.queryByText(/does not have/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Fused project North field: Up to date' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to fused project…' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('shows why a notice could not be dismissed', async () => {
+    serve({ fused: [summary], left_out: [thirdRig], left_out_targets: [] });
+    server.use(http.post('/api/fusion/projects/fused-1/dismiss', () => HttpResponse.json(
+      { success: false, data: null, error: 'That fused project or stack is no longer there' }, { status: 404 })));
+    show(<PlanFusion projects={projects} name="My plan" mosaic={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no longer there');
+    expect(screen.getByText(/does not have Third rig yet\./)).toBeInTheDocument();
   });
 
   it('links to a complete fused project, and shows nothing for one rig', async () => {
@@ -121,7 +160,7 @@ describe('the fused project of a plan', () => {
   });
 
   it('leads from the summary to the rigs when something is left out', async () => {
-    serve({ fused: [summary], left_out: [{ catalog: 'third', catalog_name: 'Third rig', project_id: 3 }], left_out_targets: [] });
+    serve({ fused: [summary], left_out: [thirdRig], left_out_targets: [] });
     const onRigs = vi.fn();
     show(<PlanFusionPill projects={projects} onRigs={onRigs} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Fused · Incomplete' }));

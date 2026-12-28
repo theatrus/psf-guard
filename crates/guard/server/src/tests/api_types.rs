@@ -892,6 +892,8 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_guard_fusion::view::FusedProjectView>(),
             declaration::<psf_guard_fusion::view::FusedStackUse>(),
             declaration::<psf_guard_fusion::view::FusionUse>(),
+            declaration::<psf_guard_fusion::model::LeftOutSource>(),
+            declaration::<psf_guard_fusion::routes::DismissLeftOutRequest>(),
             declaration::<psf_guard_fusion::together::LeftOutProject>(),
             declaration::<psf_guard_fusion::together::LeftOutTarget>(),
             declaration::<psf_guard_fusion::together::ProjectsTogether>(),

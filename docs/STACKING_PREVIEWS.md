@@ -232,6 +232,11 @@ whether it is up to date. If you add a rig or a panel to the plan later, the
 project…**, check the new targets, then click **Save and fuse**. PSF Guard does
 not add them for you.
 
+To leave them out, click **Dismiss**. The tab then lists them under **Left out
+on purpose**, with a button to add them after all, and the plan's summary shows
+the fused project's state again. This applies to everyone who uses the server.
+A rig or panel that you add to the plan after that is listed as missing again.
+
 #### The fused project's page
 
 The Library lists fused projects above the other projects, and the project
@@ -4013,6 +4018,7 @@ PUT    /api/fusion/projects/{id}          (with the revision that was read)
 DELETE /api/fusion/projects/{id}
 POST   /api/fusion/projects/{id}/fuse
 POST   /api/fusion/projects/{id}/stop
+POST   /api/fusion/projects/{id}/dismiss  (leaves projects and targets out on purpose)
 GET    /api/fusion/candidates?catalog={db}&project_id={project}
 POST   /api/fusion/match                  (matches targets; saves nothing)
 GET    /api/fusion/together?projects={db}:{project},{db}:{project}

@@ -11,3 +11,8 @@
 - A rig that is offline is shown in gray instead of red, on **Rigs › Live**
   and on the Sky. The dot on the **Rigs** tab is green while every rig is
   running and gray otherwise, so it no longer turns red when a rig is off.
+- When a plan gets a rig or a panel that its fused project does not have,
+  the plan's **Rigs** tab still offers to add it. Now you can also click
+  **Dismiss** to leave it out. The notice returns only for rigs and panels
+  you add later. See
+  [Fuse a plan's rigs](../STACKING_PREVIEWS.md#fuse-a-plans-rigs).

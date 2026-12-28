@@ -2,7 +2,9 @@
 
 use crate::host::{existing, projects, projects_to_change, FusionHost};
 use crate::matching::{candidates, propose, refuse_copies, Candidate};
-use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, Member};
+use crate::model::{
+    FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, LeftOutSource, Member,
+};
 use crate::sources::{find, project_guid};
 use crate::store::FusionError;
 use crate::together::{together, ProjectsTogether};
@@ -248,6 +250,28 @@ async fn fuse<H: FusionHost>(
     .await
 }
 
+/// The projects and targets that a person leaves out of a fused project on
+/// purpose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+pub struct DismissLeftOutRequest {
+    pub sources: Vec<LeftOutSource>,
+}
+
+async fn dismiss<H: FusionHost>(
+    State(state): State<Arc<H>>,
+    Path(id): Path<FusedProjectId>,
+    Json(request): Json<DismissLeftOutRequest>,
+) -> Answer<()> {
+    blocking(move || {
+        existing(&*state)?
+            .ok_or(FusionError::NotFound)?
+            .dismiss(id, &request.sources)?;
+        Ok(())
+    })
+    .await
+}
+
 async fn stop<H: FusionHost>(
     State(state): State<Arc<H>>,
     Path(id): Path<FusedProjectId>,
@@ -338,6 +362,7 @@ pub fn routes<H: FusionHost>() -> Router<Arc<H>> {
         )
         .route("/fusion/projects/{id}/fuse", post(fuse::<H>))
         .route("/fusion/projects/{id}/stop", post(stop::<H>))
+        .route("/fusion/projects/{id}/dismiss", post(dismiss::<H>))
         .route("/fusion/candidates", get(list_candidates::<H>))
         .route("/fusion/together", get(show_together::<H>))
         .route("/fusion/match", post(match_projects::<H>))
