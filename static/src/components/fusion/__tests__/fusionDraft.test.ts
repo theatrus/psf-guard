@@ -64,12 +64,13 @@ describe('the form of a fused project', () => {
       },
       members: [wide, long],
     });
-    const picks = (mosaic: boolean, leftOut?: boolean) =>
-      withRigs({ ...form(), mosaic }, matched(mosaic), leftOut).rows.map((row) => row.picks);
+    const picks = (mosaic: boolean, except?: ReadonlySet<string>) =>
+      withRigs({ ...form(), mosaic }, matched(mosaic), except).rows.map((row) => row.picks);
     expect(picks(true)).toEqual([['w-1', 'l-1']]);
-    expect(picks(true, true)).toEqual([['w-1', 'l-1'], ['w-2', null]]);
+    expect(picks(true, new Set())).toEqual([['w-1', 'l-1'], ['w-2', null]]);
+    expect(picks(true, new Set(['w-2']))).toEqual([['w-1', 'l-1']]);
     // One rig's target has nothing to be fused with outside a mosaic.
-    expect(picks(false, true)).toEqual([['w-1', 'l-1']]);
+    expect(picks(false, new Set())).toEqual([['w-1', 'l-1']]);
   });
 
   it('drops the targets of a rig that is taken out', () => {

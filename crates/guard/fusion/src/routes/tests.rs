@@ -169,6 +169,30 @@ async fn projects_are_asked_about_by_database_and_row() {
 }
 
 #[tokio::test]
+async fn a_fused_project_has_to_exist_to_leave_something_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let leave_out = |id| {
+        let request = DismissLeftOutRequest {
+            sources: vec![LeftOutSource {
+                catalog: DatabaseId::from("short"),
+                guid: "SHORT-other".into(),
+            }],
+        };
+        dismiss(State(Arc::clone(&state)), Path(id), Json(request))
+    };
+    // No fusion database yet, then one without this project.
+    let unknown = FusedProjectId::new();
+    assert!(leave_out(unknown).await.is_err());
+    let made = answer(create(State(Arc::clone(&state)), Json(draft())).await);
+    assert!(leave_out(unknown).await.is_err());
+
+    answer(leave_out(made.id).await);
+    let kept = existing(&*state).unwrap().unwrap();
+    assert_eq!(kept.dismissed(made.id).unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_project_without_a_guid_says_what_to_do() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());

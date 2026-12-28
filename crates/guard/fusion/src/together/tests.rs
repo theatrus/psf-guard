@@ -55,6 +55,25 @@ fn create(state: &TestHost, change: impl FnOnce(&mut FusedProjectDraft)) -> Fuse
     projects_to_change(state).unwrap().create(&made).unwrap()
 }
 
+/// A target that nobody dismissed.
+fn left_out_target(name: &str, sources: &[(&str, &str)]) -> LeftOutTarget {
+    LeftOutTarget {
+        name: name.into(),
+        rigs: sources
+            .iter()
+            .map(|(rig, _)| format!("{rig} rig"))
+            .collect(),
+        sources: sources
+            .iter()
+            .map(|(rig, guid)| LeftOutSource {
+                catalog: DatabaseId::from(*rig),
+                guid: (*guid).into(),
+            })
+            .collect(),
+        dismissed: false,
+    }
+}
+
 /// The long rig's project fused with one that is not of the plan.
 fn with_another_rig(draft: &mut FusedProjectDraft) {
     draft.mosaic = true;
@@ -128,10 +147,7 @@ fn a_new_target_is_left_out_once_two_rigs_have_it() {
     // One rig's target has nothing to be fused with.
     assert!(seen(&state).left_out_targets.is_empty());
     another_target(&state, "short", "Panel 2", 25.1);
-    let both = LeftOutTarget {
-        name: "East".into(),
-        rigs: vec!["long rig".into(), "short rig".into()],
-    };
+    let both = left_out_target("East", &[("long", "long-East"), ("short", "short-Panel 2")]);
     assert_eq!(seen(&state).left_out_targets, [both]);
 
     // Another fused project of the same rigs may have it.
@@ -152,10 +168,7 @@ fn a_new_panel_of_a_mosaic_is_left_out_with_one_rig() {
     let state = server(folder.path());
     create(&state, |draft| draft.mosaic = true);
     another_target(&state, "short", "Panel 2", 25.0);
-    let panel = LeftOutTarget {
-        name: "Panel 2".into(),
-        rigs: vec!["short rig".into()],
-    };
+    let panel = left_out_target("Panel 2", &[("short", "short-Panel 2")]);
     assert_eq!(seen(&state).left_out_targets, [panel]);
 }
 
@@ -168,11 +181,48 @@ fn a_target_takes_the_place_its_rig_has_none_in() {
         draft.targets[0].members.truncate(1);
         draft.targets[0].name = "North".into();
     });
-    let place = LeftOutTarget {
-        name: "North".into(),
-        rigs: vec!["short rig".into()],
-    };
+    let place = left_out_target("North", &[("short", "short-target")]);
     assert_eq!(seen(&state).left_out_targets, [place]);
+}
+
+#[test]
+fn what_a_person_dismissed_stays_marked_until_another_rig_has_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let project = create(&state, |draft| draft.mosaic = true);
+    another_target(&state, "short", "Panel 2", 25.0);
+    let dismiss = |sources: &[LeftOutSource]| {
+        let store = existing(&*state).unwrap().unwrap();
+        store.dismiss(project.id, sources).unwrap();
+    };
+    dismiss(&seen(&state).left_out_targets[0].sources);
+    assert!(seen(&state).left_out_targets[0].dismissed);
+
+    another_target(&state, "long", "East", 25.1);
+    let both = &seen(&state).left_out_targets[0];
+    assert_eq!(both.rigs.len(), 2);
+    assert!(!both.dismissed);
+}
+
+#[test]
+fn a_rig_can_be_dismissed() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let project = create(&state, with_another_rig);
+    let rig = seen(&state).left_out.remove(0);
+    assert!(!rig.dismissed);
+    existing(&*state)
+        .unwrap()
+        .unwrap()
+        .dismiss(
+            project.id,
+            &[LeftOutSource {
+                catalog: rig.catalog,
+                guid: rig.guid.to_lowercase(),
+            }],
+        )
+        .unwrap();
+    assert!(seen(&state).left_out[0].dismissed);
 }
 
 #[test]

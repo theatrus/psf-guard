@@ -11,6 +11,7 @@ import type {
   FusionCandidate,
   FusionProposal,
   FusionUse,
+  LeftOutSource,
   ProjectChoice,
   ProjectsTogether,
   UpdateFusedProjectRequest,
@@ -88,6 +89,13 @@ export const fusionApi = {
   stopFusing: async (id: FusedProjectId): Promise<void> => {
     const api = await getApi();
     await api.post(`/fusion/projects/${encodeURIComponent(id)}/stop`);
+  },
+
+  /** Leave these projects and targets out of a fused project on purpose, so
+   *  that a plan's page stops asking for them. */
+  dismissLeftOut: async (id: FusedProjectId, sources: LeftOutSource[]): Promise<void> => {
+    const api = await getApi();
+    await api.post(`/fusion/projects/${encodeURIComponent(id)}/dismiss`, { sources });
   },
 
   /** The fused projects that use a project's stacks, or one of its frames. */

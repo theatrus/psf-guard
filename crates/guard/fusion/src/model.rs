@@ -97,6 +97,23 @@ pub struct TargetMember {
     pub target: String,
 }
 
+/// A project or a target of a catalog that a fused project does not have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+pub struct LeftOutSource {
+    pub catalog: DatabaseId,
+    /// The GUID of the project or target in that catalog.
+    pub guid: String,
+}
+
+impl LeftOutSource {
+    pub(crate) fn is_among(&self, others: &[Self]) -> bool {
+        others.iter().any(|other| {
+            other.catalog == self.catalog && other.guid.eq_ignore_ascii_case(&self.guid)
+        })
+    }
+}
+
 /// One patch of sky the members' targets share.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct FusedTarget {

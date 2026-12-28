@@ -85,8 +85,9 @@ export function addRow(form: FusionForm): FusionForm {
 
 /** The form after its rigs changed. The matches of the rigs that stay are
  *  kept, and a new rig's targets go where the server matched them. With
- *  `leftOut`, so do the targets of the other rigs that no row has. */
-export function withRigs(form: FusionForm, proposal: FusionProposal, leftOut = false): FusionForm {
+ *  `except`, so do the targets of the other rigs that no row has, apart
+ *  from those with these GUIDs. */
+export function withRigs(form: FusionForm, proposal: FusionProposal, except?: ReadonlySet<string>): FusionForm {
   const matched = formOf(proposal.draft, proposal.members);
   const before = matched.rigs.map((rig) => form.rigs.findIndex((old) => sameRig(old, rig)));
   const rows: TargetRow[] = form.rows.map((row) => ({
@@ -95,7 +96,8 @@ export function withRigs(form: FusionForm, proposal: FusionProposal, leftOut = f
   }));
   for (const found of matched.rows) {
     const added = found.picks.map((target, rig) => (before[rig] < 0
-      || (leftOut && !form.rows.some((row) => row.picks[before[rig]] === target)) ? target : null));
+      || (except && target !== null && !except.has(target)
+        && !form.rows.some((row) => row.picks[before[rig]] === target)) ? target : null));
     if (added.every((target) => target === null)) continue;
     const row = rows.find((kept) => kept.picks.some((target, rig) => target !== null && target === found.picks[rig]));
     if (row) row.picks = row.picks.map((target, rig) => target ?? added[rig]);

@@ -4,7 +4,7 @@
 
 use crate::host::{existing, FusionHost};
 use crate::matching::{frame_guids, matched};
-use crate::model::{FusedProject, Member};
+use crate::model::{FusedProject, LeftOutSource, Member};
 use crate::routes::ProjectChoice;
 use crate::sources::{find, Rig, RigTarget, Rigs};
 use crate::view::{summary, FusedProjectSummary};
@@ -36,6 +36,10 @@ pub struct LeftOutProject {
     pub catalog: DatabaseId,
     pub catalog_name: String,
     pub project_id: ProjectId,
+    /// The project's GUID in that catalog.
+    pub guid: String,
+    /// Whether a person left it out of the first fused project on purpose.
+    pub dismissed: bool,
 }
 
 /// A target that a fused project does not have from some of its rigs.
@@ -44,6 +48,10 @@ pub struct LeftOutTarget {
     pub name: String,
     /// The rigs it would come from.
     pub rigs: Vec<String>,
+    /// The target on each of those rigs.
+    pub sources: Vec<LeftOutSource>,
+    /// Whether a person left it out on purpose, from each of those rigs.
+    pub dismissed: bool,
 }
 
 /// What the fused projects have of `projects`. One whose database is away,
@@ -72,12 +80,16 @@ pub(crate) fn together<H: FusionHost>(
         .first()
         .map(|project| (project, Rigs::of(state, project)));
     let joined = first.as_ref().map_or(&[][..], |(_, rigs)| &rigs.found);
-    let left_out = left_out(&rigs, &fused, joined)?;
+    let dismissed = match (&store, fused.first()) {
+        (Some(store), Some(project)) => store.dismissed(project.id)?,
+        _ => Vec::new(),
+    };
+    let left_out = left_out(&rigs, &fused, joined, &dismissed)?;
     Ok(ProjectsTogether {
         left_out,
         left_out_targets: first
             .as_ref()
-            .map(|(project, rigs)| left_out_targets(project, &rigs.found, &fused))
+            .map(|(project, rigs)| left_out_targets(project, &rigs.found, &fused, &dismissed))
             .unwrap_or_default(),
         fused: match store {
             Some(store) => fused
@@ -126,6 +138,7 @@ fn left_out(
     rigs: &[Rig],
     fused: &[FusedProject],
     joined: &[Rig],
+    dismissed: &[LeftOutSource],
 ) -> Result<Vec<LeftOutProject>, AppError> {
     let frames = |rig: &Rig| {
         rig.catalog
@@ -148,10 +161,16 @@ fn left_out(
             continue;
         }
         seen.push(own);
-        found.push(LeftOutProject {
+        let source = LeftOutSource {
             catalog: rig.member.catalog.clone(),
+            guid: rig.member.project.clone(),
+        };
+        found.push(LeftOutProject {
+            dismissed: source.is_among(dismissed),
+            catalog: source.catalog,
             catalog_name: rig.member.catalog_name.clone(),
             project_id: rig.project,
+            guid: source.guid,
         });
     }
     // One project alone has nothing to be fused with.
@@ -168,6 +187,7 @@ fn left_out_targets(
     project: &FusedProject,
     rigs: &[Rig],
     fused: &[FusedProject],
+    dismissed: &[LeftOutSource],
 ) -> Vec<LeftOutTarget> {
     let is = |member: &crate::model::TargetMember, rig: &Rig, target: &RigTarget| {
         member.catalog == rig.member.catalog && member.target.eq_ignore_ascii_case(&target.guid)
@@ -204,12 +224,21 @@ fn left_out_targets(
             if new.is_empty() || (row.is_none() && !project.mosaic && new.len() < 2) {
                 return None;
             }
+            let sources: Vec<_> = new
+                .iter()
+                .map(|(at, target)| LeftOutSource {
+                    catalog: rigs[*at].member.catalog.clone(),
+                    guid: target.guid.clone(),
+                })
+                .collect();
             Some(LeftOutTarget {
                 name: row.map_or_else(|| new[0].1.name.clone(), |row| row.name.clone()),
                 rigs: new
                     .iter()
                     .map(|(at, _)| rigs[*at].member.catalog_name.clone())
                     .collect(),
+                dismissed: sources.iter().all(|source| source.is_among(dismissed)),
+                sources,
             })
         })
         .collect()
