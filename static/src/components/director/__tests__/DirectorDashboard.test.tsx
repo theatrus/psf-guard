@@ -27,7 +27,7 @@ const online: DirectorRigStatusView = {
   status_age_ms: 40_000, status_stale: false, checkins: [],
   contacts: { program_pull: { at_ms: NOW - 3_600_000, detail: 'abcdef0123456789' }, check_in: { at_ms: NOW - 120_000, detail: 'ledger-1' }, status: { at_ms: NOW - 40_000, detail: 's1' } },
   connectivity: { state: 'online', last_contact_ms: NOW - 40_000, age_ms: 40_000 }, assignments: [{ project, activation_revision: 2, applied_at_ms: NOW - 86_400_000 }], pending_receipts: 5, active_projects: 3,
-  weather: noWeather('a'), recent_operations: [], sync: null, reach: noReach,
+  weather: noWeather('a'), recent_operations: [], sync: null, reach: noReach, report: 'director', exposing: true, running: true,
 };
 const quiet: DirectorRigStatusView = {
   rig: rig('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Big SCT'), catalog_slug: 'big-sct', catalog_name: 'Big SCT',
@@ -35,12 +35,12 @@ const quiet: DirectorRigStatusView = {
   status_age_ms: 3_000_000, status_stale: true, checkins: [],
   contacts: { program_pull: null, check_in: null, status: { at_ms: NOW - 3_000_000, detail: 's9' } },
   connectivity: { state: 'offline', last_contact_ms: NOW - 3_000_000, age_ms: 3_000_000 }, assignments: [], pending_receipts: 0,
-  active_projects: null, weather: noWeather('b'), recent_operations: [], sync: null, reach: noReach,
+  active_projects: null, weather: noWeather('b'), recent_operations: [], sync: null, reach: noReach, report: 'director', exposing: false, running: false,
 };
 const never: DirectorRigStatusView = {
   rig: rig('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Desert'), catalog_slug: 'desert', catalog_name: 'Desert copy', status: null, status_age_ms: null, status_stale: false, checkins: [],
   contacts: { program_pull: null, check_in: null, status: null }, connectivity: { state: 'never', last_contact_ms: null, age_ms: null }, assignments: [], pending_receipts: 0,
-  active_projects: null, weather: noWeather('c'), recent_operations: [], sync: null, reach: noReach,
+  active_projects: null, weather: noWeather('c'), recent_operations: [], sync: null, reach: noReach, report: null, exposing: false, running: false,
 };
 
 function mount(rows: DirectorRigStatusView[], entry = '/director?db=refractor&liveView=table') {

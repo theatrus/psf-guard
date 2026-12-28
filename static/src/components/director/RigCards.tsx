@@ -13,13 +13,15 @@ import { altitudeFromAirmass, cameraText, guidingText, lightTime, NEWEST_LIGHT_P
 import { describeRecent, describeSequence, describeSyncAction } from './syncLiveModel';
 import { RigProblem } from './RigProblems';
 import { rigProblemKey } from './rigReachModel';
+import { rigIsRunning } from './rigNow';
 
 const STATE_LABEL: Record<DirectorRigStatusView['connectivity']['state'], string> = { online: 'Online', stale: 'Quiet', offline: 'Offline', never: 'Never seen' };
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Request failed';
 
 /** Every rig as a card: its newest light, what it is doing, its numbers,
- *  a trend over the night and its problems. */
+ *  a trend over the night and its problems. The running rigs come first, on
+ *  larger cards. */
 export default function RigCards({ rows, now, receivedAt, tonight }: {
   rows: DirectorRigStatusView[];
   now: number;
@@ -28,8 +30,18 @@ export default function RigCards({ rows, now, receivedAt, tonight }: {
   /** The rig's night under way, as the table's Tonight cell shows it. */
   tonight: (rigId: string) => React.ReactNode;
 }) {
-  return <div className="live-cards" data-testid="rig-cards">
-    {rows.map(view => <RigCard key={view.rig.id} view={view} now={now} receivedAt={receivedAt} tonight={tonight(view.rig.id)} />)}
+  const running = rows.filter(view => rigIsRunning(view, now));
+  const others = rows.filter(view => !rigIsRunning(view, now));
+  const cards = (views: DirectorRigStatusView[]) => views.map(view => <RigCard key={view.rig.id} view={view} now={now} receivedAt={receivedAt} tonight={tonight(view.rig.id)} />);
+  return <div className="live-card-groups" data-testid="rig-cards">
+    {running.length > 0 && <section aria-labelledby="live-running">
+      <h3 id="live-running">Running <span className="director-muted">({running.length})</span></h3>
+      <div className="live-cards is-running">{cards(running)}</div>
+    </section>}
+    {others.length > 0 && <section aria-labelledby="live-not-running">
+      <h3 id="live-not-running">Not running <span className="director-muted">({others.length})</span></h3>
+      <div className="live-cards">{cards(others)}</div>
+    </section>}
   </div>;
 }
 
@@ -80,7 +92,7 @@ function RigCard({ view, now, receivedAt, tonight }: { view: DirectorRigStatusVi
   ];
   return <article className={`live-card is-${view.connectivity.state}`} aria-label={name} data-testid="rig-card">
     <header className="live-card-head">
-      <h3>{name}</h3>
+      <h4>{name}</h4>
       <span className={`director-connectivity is-${view.connectivity.state}`}>{STATE_LABEL[view.connectivity.state]}</span>
       {view.connectivity.age_ms !== null && <span className="director-muted">{formatAge(view.connectivity.age_ms)}</span>}
       {problemCount > 0 && <span className="live-card-problems">{problemCount === 1 ? '1 problem' : `${problemCount} problems`}</span>}

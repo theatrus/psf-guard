@@ -5,7 +5,7 @@ import { describeSequence, sequenceIsStale } from './syncLiveModel';
 /** What a rig is doing now, from whichever plugin reports it. The Director
  *  plugin sends a status report; the Sync plugin sends N.I.N.A.'s sequence.
  *  The server decides which report speaks (`report`) and whether the rig is
- *  exposing; these read that answer and word it. A page keeps showing the
+ *  exposing or running; these read that answer and word it. A page keeps showing the
  *  last answer while the server cannot be reached, so each also drops a
  *  report that has gone stale since. */
 
@@ -19,6 +19,12 @@ export function rigReportIsStale(view: DirectorRigSummary, nowMs: number): boole
 /** A fresh report from either plugin says the rig is exposing. */
 export function rigIsExposing(view: DirectorRigSummary, nowMs = Date.now()): boolean {
   return view.exposing && !rigReportIsStale(view, nowMs);
+}
+
+/** A fresh report from either plugin says a session or sequence is running.
+ *  A rig that waits for darkness or safe weather is running. */
+export function rigIsRunning(view: DirectorRigSummary, nowMs = Date.now()): boolean {
+  return view.running && !rigReportIsStale(view, nowMs);
 }
 
 /** One line for what the rig is doing, from the plugin whose report speaks.

@@ -18,7 +18,7 @@ const view = (name: string, state: DirectorRigStatusView['connectivity']['state'
   status: phase ? { rig_id: `id-${name}`, session_id: 's', reported_at_ms: 1_700_000_000_000, received_at_ms: 1_700_000_000_001, payload: { phase } } : null,
   status_age_ms: 5000, status_stale: stale,
   connectivity: { state, last_contact_ms: 1_700_000_000_001, age_ms: 5000 },
-  report: phase ? 'director' : null, exposing: phase === 'exposing' && !stale, sync: null,
+  report: phase ? 'director' : null, exposing: phase === 'exposing' && !stale, running: !!phase && phase !== 'idle' && !stale, sync: null,
 });
 
 function Location() {
@@ -37,17 +37,20 @@ function mount(statuses: DirectorRigSummary[], status: unknown = enabled, route 
 }
 
 describe('Live chip', () => {
-  it('counts rigs and exposures, and alarms on a rig that went quiet', () => {
+  it('counts rigs and exposures, and tells when every rig is running', () => {
     const now = 1_700_000_100_000;
-    expect(liveSummary([view('C925', 'online', 'exposing'), view('RC51', 'online', 'slewing')], now)).toMatchObject({ label: '2 rigs · 1 exposing', alert: false });
-    expect(liveSummary([view('C925', 'online', 'idle'), view('RC51', 'stale', 'exposing', true)], now)).toMatchObject({ label: '2 rigs · 1 online', alert: true });
-    expect(liveSummary([view('C925', 'never', null)], now)).toMatchObject({ label: '1 rig · 0 online', alert: false });
+    expect(liveSummary([view('C925', 'online', 'exposing'), view('RC51', 'online', 'slewing')], now)).toMatchObject({ label: '2 rigs · 1 exposing', allRunning: true });
+    expect(liveSummary([view('C925', 'online', 'idle'), view('RC51', 'stale', 'exposing', true)], now)).toMatchObject({ label: '2 rigs · 1 online', allRunning: false });
+    // Running without exposing counts as running; a rig that never called is left out.
+    expect(liveSummary([view('C925', 'online', 'slewing'), view('RC51', 'never', null)], now)).toMatchObject({ label: '2 rigs · 1 running', allRunning: true });
+    expect(liveSummary([view('C925', 'online', 'exposing'), view('RC51', 'offline', null)], now)).toMatchObject({ label: '2 rigs · 1 exposing', allRunning: false });
+    expect(liveSummary([view('C925', 'never', null)], now)).toMatchObject({ label: '1 rig · 0 online', allRunning: false });
     expect(liveSummary([view('C925', 'online', 'exposing')], now).title).toContain('C925: exposing');
     const leased = view('C925', 'online', 'exposing');
     leased.status!.payload.fresh_for_ms = 15000;
     expect(liveSummary([leased], now).label).toBe('1 rig · 1 online');
     // A rig with only the Sync plugin exposes through N.I.N.A.'s sequence report.
-    const syncOnly = { ...view('Ultracat', 'online', null), report: 'sync' as const, exposing: true };
+    const syncOnly = { ...view('Ultracat', 'online', null), report: 'sync' as const, exposing: true, running: true };
     syncOnly.sync = { last_contact_ms: now - 5000, plugin_version: '1.4.0', latest_action: null, problems: [], sequence_stale: false,
       sequence: { session_id: 's', reported_at_ms: now - 5000, received_at_ms: now - 5000, fresh_for_ms: 120_000, running: true,
         activity: { kind: 'exposing', target_name: 'Propeller Nebula', exposure_seconds: 300 }, recent: {} } };
@@ -56,10 +59,10 @@ describe('Live chip', () => {
     expect(summary.title).toContain('Ultracat: Exposing Propeller Nebula: 300 s');
   });
 
-  it('carries the fleet on the Rigs tab, red when a rig went quiet', async () => {
+  it('shows rig status on the Rigs tab, green only while every rig is running', async () => {
     const { opened } = mount([view('C925', 'online', 'exposing'), view('RC51', 'offline', null)], enabled, '/grid?db=c925');
     const tab = await screen.findByRole('button', { name: 'Rigs: 2 rigs · 1 exposing' });
-    expect(tab).toHaveClass('is-alert');
+    expect(tab).not.toHaveClass('is-running');
     expect(tab).toHaveTextContent('2 rigs · 1 exposing');
     expect(tab).toHaveAttribute('title', expect.stringContaining('C925: exposing'));
     expect(tab).not.toHaveAttribute('aria-current');
@@ -78,8 +81,11 @@ describe('Live chip', () => {
   it('is a plain tab before the first rig, and stays out of the header without Director', async () => {
     const empty = mount([]);
     await waitFor(() => expect(empty.rigsCall).toHaveBeenCalled());
-    expect(await screen.findByRole('button', { name: 'Rigs' })).not.toHaveClass('is-alert');
+    expect(await screen.findByRole('button', { name: 'Rigs' })).not.toHaveClass('is-running');
     empty.unmount();
+    const all = mount([view('C925', 'online', 'exposing')]);
+    expect(await screen.findByRole('button', { name: 'Rigs: 1 rig · 1 exposing' })).toHaveClass('is-running');
+    all.unmount();
     const off = mount([view('C925', 'online', 'exposing')], { ...enabled, enabled: false });
     await waitFor(() => expect(off.statusCall).toHaveBeenCalled());
     await new Promise(resolve => setTimeout(resolve, 20));

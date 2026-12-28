@@ -86,27 +86,21 @@
   cursor: not-allowed;
 }
 
-/* The Rigs view carries the fleet's status: a dot, green while the rigs
-   talk and red once one has gone quiet, and the count, which folds away
-   with the view's name like any other tab's. */
+/* The Rigs view shows the rigs' status: a dot, green while every rig is
+   running and gray otherwise, and the count, which folds away with the
+   view's name like any other tab's. */
 .rigs-tab-dot {
   flex: none;
   width: 8px;
   height: 8px;
   margin-left: 0.35rem;
   border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.rigs-tab.is-running .rigs-tab-dot {
   background: var(--color-success);
   box-shadow: 0 0 0 2px var(--color-success-alpha-20);
-}
-
-.rigs-tab.is-alert {
-  border-color: var(--color-error);
-  color: var(--color-error);
-}
-
-.rigs-tab.is-alert .rigs-tab-dot {
-  background: var(--color-error);
-  box-shadow: 0 0 0 2px var(--color-error-alpha-20);
 }
 
 /* Background work: a small chip with the overall progress and the job
