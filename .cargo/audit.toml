@@ -1,0 +1,11 @@
+# Settings for `cargo audit`, which the Security audit workflow runs.
+
+[advisories]
+ignore = [
+    # zbus: a message with an unknown header field ends the D-Bus connection.
+    # 5.19.1, the version in both lock files, has the fix, but the advisory
+    # lists only 6.9.0 and later as patched. Remove this entry once
+    # https://github.com/rustsec/advisory-db/pull/3841 is merged. Until then,
+    # do not go back to a zbus before 5.19.1: the audit would not report it.
+    "RUSTSEC-2026-0724",
+]
