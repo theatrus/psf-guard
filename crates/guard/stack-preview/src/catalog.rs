@@ -10,7 +10,7 @@ use psf_stacking::ids::{ImageId, ProjectId};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 /// One catalog, as stack previews see it.
 pub trait StackCatalog: Send + Sync + 'static {
@@ -258,4 +258,43 @@ where
             .map(RouteStacks)
             .ok_or((StatusCode::NOT_FOUND, format!("unknown database: {db_id}")))
     }
+}
+
+/// A project's GUID. `None` when it has none, or when the catalog no longer
+/// has the project.
+pub fn project_guid(
+    catalog: &dyn StackCatalog,
+    project: ProjectId,
+) -> Result<Option<String>, psf_guard_api::error::AppError> {
+    catalog.catalog().read_blocking(|conn| {
+        if !psf_stacking::ts_schema::has_column(conn, "project", "guid") {
+            return Ok(None);
+        }
+        let guid: Option<Option<String>> = conn
+            .query_row("SELECT guid FROM project WHERE Id = ?1", [project], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(psf_guard_api::error::AppError::db)?;
+        Ok(guid.flatten().filter(|guid| !guid.trim().is_empty()))
+    })
+}
+
+/// The project with this GUID. `None` when the catalog has none.
+pub fn project_with_guid(
+    catalog: &dyn StackCatalog,
+    guid: &str,
+) -> Result<Option<ProjectId>, psf_guard_api::error::AppError> {
+    catalog.catalog().read_blocking(|conn| {
+        if !psf_stacking::ts_schema::has_column(conn, "project", "guid") {
+            return Ok(None);
+        }
+        conn.query_row(
+            "SELECT Id FROM project WHERE guid = ?1 COLLATE NOCASE",
+            [guid],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(psf_guard_api::error::AppError::db)
+    })
 }

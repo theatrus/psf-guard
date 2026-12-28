@@ -16,6 +16,7 @@ import MosaicStacks from './MosaicStacks';
 import { useProjectMosaic } from '../../hooks/useProjectMosaic';
 import { keepAcrossNightSplit, useNightSplit } from '../../hooks/useNightSplit';
 import { ProjectFusion } from '../fusion/FusionUses';
+import FinishedPictures from '../finishedPictures/FinishedPictures';
 import './stacks.css';
 
 /** What Images hands over when a person stacks a selection. */
@@ -254,6 +255,7 @@ export default function StacksView() {
           )
         }
       />
+      <FinishedPictures key={`pictures:${dbId}:${projectId}`} dbId={dbId} projectId={projectId} />
       {mosaic && <MosaicStacks mosaic={mosaic} />}
       <WbppStacks
         dbId={dbId}

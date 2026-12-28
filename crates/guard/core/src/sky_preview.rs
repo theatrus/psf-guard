@@ -1,7 +1,7 @@
 //! A target's latest stack preview as the sky views draw it: the image, its
 //! pixel grid and, when known, the TAN solution that places it on the sky.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The latest stack preview of a target, to draw inside its field.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -30,7 +30,7 @@ pub struct SkyPreview {
 }
 
 /// A TAN projection on a zero-based pixel grid, CD matrix in degrees per pixel.
-#[derive(Debug, Clone, Copy, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 pub struct SkyTanWcs {
     pub crpix1: f64,
     pub crpix2: f64,

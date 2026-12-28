@@ -14,6 +14,7 @@ test-support = []
 [dependencies]
 # The routes' errors, responses and request access.
 psf-guard-api = { path = "../api" }
+psf-guard-finished-pictures = { path = "../finished-pictures" }
 psf-guard-core = { path = "../core" }
 # The stop a run checks and the priority it leases workers at.
 psf-stacking = { path = "../../shared/psf-stacking" }

@@ -188,6 +188,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .nest("/director/v1", psf_guard_director::routes())
         .merge(psf_guard_backup::job::routes::<AppState>())
         .merge(psf_guard_fusion::routes::routes::<AppState>())
+        .merge(psf_guard_finished_pictures::routes::routes::<AppState>())
         .nest(
             "/workers/v1",
             psf_guard_workers::workers::routes::worker_routes::<AppState>(),
@@ -456,6 +457,16 @@ async fn run_server_internal(
     // Remembered stack previews follow the catalog when the operator asked
     // for that; the scheduler idles otherwise.
     psf_guard_stack_preview::automatic::spawn(Arc::clone(&state));
+
+    // Before the server takes requests: this removes uploads that ended
+    // with the last run.
+    {
+        let state = Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || {
+            psf_guard_finished_pictures::job::server_started(&state);
+        })
+        .await;
+    }
 
     // The queue from before a restart comes back, then the journal keeps it
     // from here on. Frames that arrived while the server was down reach

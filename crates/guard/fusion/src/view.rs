@@ -596,7 +596,7 @@ pub(crate) fn uses<H: FusionHost>(
         return Ok(Vec::new());
     };
     let ctx = state.catalog(catalog).ok_or(AppError::NotFound)?;
-    let Some(guid) = crate::sources::project_guid(&*ctx, project)? else {
+    let Some(guid) = psf_guard_stack_preview::catalog::project_guid(&*ctx, project)? else {
         return Ok(Vec::new());
     };
     let mut uses = Vec::new();

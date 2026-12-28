@@ -41,6 +41,11 @@ pub trait CatalogHost:
         reason: psf_guard_stack_preview::automatic::RefreshReason,
     );
 
+    /// A project of catalog `id` was merged into another, both given by
+    /// their GUIDs. What the server keeps for the first outside its catalog
+    /// now belongs to the second.
+    fn project_merged(&self, _catalog: &DatabaseId, _from: &str, _into: &str) {}
+
     /// The catalog `id`, for the quality work.
     fn quality_catalog(
         &self,

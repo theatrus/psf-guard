@@ -108,6 +108,9 @@ pub enum FileRole {
     /// A file that is part of a PSF Studio picture's project data and not
     /// an image, such as its history.
     StudioProjectFile,
+    /// The record of a project's finished picture, or the image the Sky
+    /// draws of it.
+    FinishedPicture,
 }
 
 impl FileRole {
@@ -407,6 +410,7 @@ pub fn plan(
     }
     if scope == BackupScope::Full {
         items.extend(studio::fused_plan_items(&locations.registry));
+        items.extend(finished_picture_items(&locations.registry));
     }
     BackupPlan {
         scope,
@@ -416,6 +420,28 @@ pub fn plan(
         catalogs,
         install_id: install_id(registry, &locations.registry),
     }
+}
+
+/// What a full backup copies of the projects' finished pictures. The
+/// original files stay out, as every image file does.
+fn finished_picture_items(registry: &Path) -> Vec<PlanItem> {
+    let folder = psf_guard_core::server_files::finished_pictures_path(registry);
+    psf_guard_finished_pictures::store::backed_up(&folder)
+        .into_iter()
+        .map(|file| {
+            let source = folder.join(&file);
+            let parts: Vec<_> = file.iter().map(|part| part.to_string_lossy()).collect();
+            PlanItem {
+                role: FileRole::FinishedPicture,
+                kind: FileKind::Data,
+                bytes: std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0),
+                source,
+                archive_path: format!("finished-pictures/{}", parts.join("/")),
+                catalog_id: None,
+                redacts: Vec::new(),
+            }
+        })
+        .collect()
 }
 
 fn unique(names: &mut std::collections::BTreeSet<String>, wanted: String) -> String {
@@ -673,11 +699,13 @@ fn write_archive(
                     studio_left_out.extend(left_out);
                     Ok((None, Vec::new()))
                 }),
-            _ if item.role.is_studio() => studio::read(&item.source).and_then(|bytes| {
-                std::fs::write(&staged, bytes)
-                    .with_context(|| format!("staging {}", item.source.display()))?;
-                Ok((None, Vec::new()))
-            }),
+            _ if item.role.is_studio() || item.role == FileRole::FinishedPicture => {
+                studio::read(&item.source).and_then(|bytes| {
+                    std::fs::write(&staged, bytes)
+                        .with_context(|| format!("staging {}", item.source.display()))?;
+                    Ok((None, Vec::new()))
+                })
+            }
             _ => std::fs::read(&item.source)
                 .with_context(|| format!("reading {}", item.source.display()))
                 .and_then(|bytes| {
@@ -694,7 +722,8 @@ fn write_archive(
         let (sqlite, redacted) = match prepared {
             Ok(prepared) => prepared,
             Err(error) if error.downcast_ref::<Cancelled>().is_some() => return Err(error),
-            // A picture deleted, or a revision dropped, since the plan.
+            // A picture deleted or replaced, or a revision dropped, since the
+            // plan.
             Err(error) if error.downcast_ref::<studio::Gone>().is_some() => {
                 progress.files_done += 1;
                 progress.bytes_done = base + weight(item);
@@ -979,6 +1008,7 @@ fn describe(item: &PlanItem) -> String {
         (role, Some(id)) if role.is_studio() && id == psf_guard_core::slug::FUSION => {
             "PSF Studio pictures of fused projects".to_string()
         }
+        (FileRole::FinishedPicture, _) => "finished pictures".to_string(),
         (role, Some(id)) if role.is_studio() => format!("PSF Studio pictures of {id}"),
         _ => item.archive_path.trim_start_matches("meta/").to_string(),
     }
@@ -998,6 +1028,7 @@ pub const NOT_INCLUDED: &[&str] = &[
     "the FITS and XISF frames themselves",
     "the image files of PSF Studio pictures: exports, previews, files saved from an editor \
      and files layers show (manifest.json lists them under studio_left_out)",
+    "the original files of finished pictures; the images the Sky shows are included",
 ];
 
 const README: &str = "\
@@ -1021,9 +1052,12 @@ To restore by hand:
    history. The pictures of fused projects are under
    catalogs/fusion/studio/: copy them into the studio-documents/fusion
    folder beside the database registry.
-5. If the backup was made without secrets, enter peer keys, collaboration
+5. Copy the folders under finished-pictures/, if there are any, into the
+   finished-pictures folder beside the database registry. The Sky shows the
+   pictures without their original files.
+6. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
-6. Start PSF Guard. Previews, stacks and masters are made again as needed.
+7. Start PSF Guard. Previews, stacks and masters are made again as needed.
 
 A backup holds no image files. For PSF Studio pictures, manifest.json lists
 under studio_left_out each export, preview, file saved from an editor and

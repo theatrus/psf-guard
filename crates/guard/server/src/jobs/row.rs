@@ -69,6 +69,7 @@ pub enum RowKind {
     WbppCleanup,
     StudioFiles,
     Fusion,
+    FinishedPicture,
 }
 
 /// The two lines a person can reorder. Each runs one job at a time.
@@ -137,6 +138,9 @@ pub enum RowControl {
     },
     Fusion {
         project_id: psf_guard_fusion::model::FusedProjectId,
+    },
+    FinishedPicture {
+        picture_id: psf_guard_finished_pictures::model::FinishedPictureId,
     },
 }
 

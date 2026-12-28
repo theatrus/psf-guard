@@ -15,6 +15,7 @@ export interface SkyViewMemory {
   acceptedOnly: boolean;
   showBackdrop: boolean;
   showStacks: boolean;
+  showPictures: boolean;
   hiddenRigs: string[];
   hiddenFilters: string[];
   fromNight: string | null;

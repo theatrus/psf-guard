@@ -1091,6 +1091,71 @@ mod studio_data {
     }
 
     #[test]
+    fn a_full_backup_holds_finished_pictures_without_their_originals() {
+        use psf_guard_finished_pictures::model::{
+            Drawn, FinishedPicture, FinishedPictureId, ProjectKey,
+        };
+        use psf_guard_finished_pictures::store::{NewFile, PictureStore};
+        let setup = setup();
+        let folder =
+            psf_guard_core::server_files::finished_pictures_path(&setup.locations.registry);
+        let store = PictureStore::at(folder);
+        let incoming = store.incoming().unwrap();
+        std::fs::write(incoming.path(), b"the original").unwrap();
+        let picture = FinishedPicture {
+            id: FinishedPictureId::new(),
+            of: ProjectKey {
+                catalog: "rig".into(),
+                project: "one".into(),
+            },
+            revision: 1,
+            name: "Final".into(),
+            file: None,
+            studio: None,
+            added_at: 0,
+            added_by: "this computer".into(),
+            drawn: None,
+            place: None,
+            problem: None,
+        };
+        let file = NewFile {
+            incoming,
+            name: "Final.png".into(),
+            extension: "png",
+        };
+        let id = store.add(picture, Some(file)).unwrap().id;
+        let stored = store.write_drawn(id, 1, b"the image drawn").unwrap();
+        store
+            .finish(id, 1, None, |picture| {
+                picture.drawn = Some(Drawn {
+                    stored,
+                    width: 4,
+                    height: 3,
+                    full_width: 40,
+                    full_height: 30,
+                });
+            })
+            .unwrap();
+
+        let full = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        let files = entries(&back_up(&setup, &full, "backups").path);
+        let names: Vec<_> = files
+            .keys()
+            .filter(|name| name.starts_with("finished-pictures/"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            names,
+            ["drawn-1.jpg", "record.json"].map(|name| format!("finished-pictures/{id}/{name}"))
+        );
+        let settings = plan(&setup.locations, &setup.registry, BackupScope::Meta, false);
+        assert!(!settings
+            .items
+            .iter()
+            .any(|item| item.role == FileRole::FinishedPicture));
+    }
+
+    #[test]
     fn a_settings_only_backup_holds_no_studio_data() {
         let setup = setup();
         pictures(&setup);

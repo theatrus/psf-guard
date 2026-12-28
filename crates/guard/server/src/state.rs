@@ -56,6 +56,8 @@ pub struct AppState {
     pub studio: psf_guard_studio_pictures::StudioState,
     /// Projects fused from several databases.
     pub fusion: psf_guard_fusion::host::Fusion<AppState>,
+    /// Finished pictures that people added to projects.
+    pub finished_pictures: psf_guard_finished_pictures::host::FinishedPictures<AppState>,
     /// Transfers between databases.
     pub transfers: groups::Transfers,
     /// Remote sync clients and the N.I.N.A. Sync plugin.
@@ -139,6 +141,7 @@ impl AppState {
                 &storage_roots.cache,
             )),
             fusion: psf_guard_fusion::host::Fusion::new(storage_roots.clone()),
+            finished_pictures: Default::default(),
             storage_roots,
             director: None,
             update_notices: psf_guard_web::update_notice::UpdateNoticeManager::default(),
@@ -394,6 +397,7 @@ impl AppState {
             installs: psf_guard_installs::Installs::default(),
             studio: psf_guard_studio_pictures::StudioState::default(),
             fusion: psf_guard_fusion::host::Fusion::new("/tmp/psf-guard-test"),
+            finished_pictures: Default::default(),
             transfers: groups::Transfers::new("/tmp/psf-guard-test"),
             remote: groups::RemoteClients::new_for_test("/tmp/psf-guard-test"),
             astrometry: Arc::new(psf_guard_quality::astrometry::AstrometryContext::default()),

@@ -864,6 +864,23 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
         ]],
     ),
     (
+        "finishedPictures.ts",
+        &[&[
+            declaration::<psf_guard_finished_pictures::model::FinishedPictureId>(),
+            declaration::<psf_guard_finished_pictures::model::PlacedBy>(),
+            declaration::<psf_guard_finished_pictures::host::ProjectRow>(),
+            declaration::<psf_guard_finished_pictures::job::FinishedPictureJob>(),
+            declaration::<psf_guard_finished_pictures::view::PictureFile>(),
+            declaration::<psf_guard_finished_pictures::view::PictureOfStudio>(),
+            declaration::<psf_guard_finished_pictures::view::PictureImage>(),
+            declaration::<psf_guard_finished_pictures::view::PicturePlace>(),
+            declaration::<psf_guard_finished_pictures::view::FinishedPictureView>(),
+            declaration::<psf_guard_finished_pictures::routes::AddStudioPictureRequest>(),
+            declaration::<psf_guard_finished_pictures::routes::RenameFinishedPictureRequest>(),
+            declaration::<psf_guard_finished_pictures::routes::PlaceByHandRequest>(),
+        ]],
+    ),
+    (
         "fusion.ts",
         &[&[
             declaration::<psf_guard_fusion::model::FusedProjectId>(),

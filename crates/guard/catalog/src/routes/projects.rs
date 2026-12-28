@@ -215,6 +215,18 @@ pub async fn merge_project_route<H: crate::host::CatalogHost>(
     Path((_db_id, project_id)): Path<(DatabaseId, ProjectId)>,
     Json(req): Json<MergeProjectRequest>,
 ) -> Result<Json<ApiResponse<MergeProjectResponse>>, AppError> {
+    // The merged project's GUID is gone with its row.
+    let looked = ctx.0.clone();
+    let guids = tokio::task::spawn_blocking(move || {
+        let guid = |project| {
+            psf_guard_stack_preview::catalog::project_guid(looked.stack_catalog(), project)
+                .ok()
+                .flatten()
+        };
+        guid(project_id).zip(guid(req.into_project_id))
+    })
+    .await
+    .unwrap_or_default();
     let (targets_moved, images_moved) = ctx
         .catalog()
         .write(move |conn| {
@@ -226,7 +238,11 @@ pub async fn merge_project_route<H: crate::host::CatalogHost>(
     // them as a gone project's.
     let stack_ctx = ctx.0.clone();
     let into = req.into_project_id;
+    let host = Arc::clone(&state);
     let _ = tokio::task::spawn_blocking(move || {
+        if let Some((from, into)) = guids {
+            host.project_merged(&stack_ctx.catalog().id, &from, &into);
+        }
         psf_guard_stack_preview::move_project_stacks(stack_ctx.stack_catalog(), project_id, into)
     })
     .await;

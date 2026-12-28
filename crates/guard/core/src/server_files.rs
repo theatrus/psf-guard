@@ -30,6 +30,11 @@ pub fn fusion_path(registry: &Path) -> PathBuf {
     beside(registry, "fusion.sqlite")
 }
 
+/// The folder of the finished pictures that people added to projects.
+pub fn finished_pictures_path(registry: &Path) -> PathBuf {
+    beside(registry, "finished-pictures")
+}
+
 /// The collaboration credentials, which backups leave out unless asked to
 /// keep secrets.
 pub fn collaboration_credentials_path(registry: &Path) -> PathBuf {
@@ -57,7 +62,15 @@ mod tests {
             Path::new("/settings/collaboration-credentials.json")
         );
         assert_eq!(fusion_path(real), Path::new("/settings/fusion.sqlite"));
+        assert_eq!(
+            finished_pictures_path(real),
+            Path::new("/settings/finished-pictures")
+        );
         let test = Path::new("/tmp/psf-guard-test.json");
+        assert_eq!(
+            finished_pictures_path(test),
+            Path::new("/tmp/psf-guard-test.finished-pictures")
+        );
         assert_eq!(
             fusion_path(test),
             Path::new("/tmp/psf-guard-test.fusion.sqlite")

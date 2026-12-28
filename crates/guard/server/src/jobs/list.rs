@@ -13,8 +13,9 @@ use super::catalog_rows::{
 };
 use super::row::{JobRow, RowKind, RowQueue, RowStatus};
 use super::server_rows::{
-    backup_row, catalog_install_row, fusion_row, license_check_row, noise_model_download_row,
-    preview_row, sky_map_install_row, studio_move_row, transfer_row, ts_sync_row,
+    backup_row, catalog_install_row, finished_picture_row, fusion_row, license_check_row,
+    noise_model_download_row, preview_row, sky_map_install_row, studio_move_row, transfer_row,
+    ts_sync_row,
 };
 use super::stack_rows::{
     artifact_search_row, osc_split_row, stack_row, studio_picture_row, waiting_reapply_row,
@@ -219,6 +220,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
             .fusions
             .iter()
             .map(|(id, name, job)| fusion_row(*id, name, job)),
+    );
+    rows.extend(
+        snapshot
+            .finished_pictures
+            .iter()
+            .filter_map(finished_picture_row),
     );
     // A stable sort: rows that compare equal keep the order above.
     rows.sort_by(compare);

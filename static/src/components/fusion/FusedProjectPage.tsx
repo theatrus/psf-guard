@@ -8,6 +8,7 @@ import { httpStatus } from '../../utils/httpStatus';
 import Dialog from '../shared/Dialog';
 import StackColorPreviewPanel from '../stacks/StackColorPreviewPanel';
 import StudioDocuments from '../stacks/StudioDocuments';
+import FinishedPictures from '../finishedPictures/FinishedPictures';
 import FusedProjectDialog from './FusedProjectDialog';
 import FusedStackCard from './FusedStackCard';
 import { fusedProjectHref, fusedProjectKey, fusedProjectsKey, FUSION_DB, refreshFusion } from './fusionKeys';
@@ -84,6 +85,7 @@ function Pictures({ view }: { view: FusedProjectView }) {
         canWrite={canWrite}
         targets={project.targets.map((target) => ({ id: target.number, name: target.name }))}
       />
+      <FinishedPictures dbId={FUSION_DB} projectId={project.number} />
       <StackColorPreviewPanel
         dbId={FUSION_DB}
         projectId={project.number}
