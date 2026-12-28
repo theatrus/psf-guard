@@ -208,6 +208,9 @@ pub fn display_plan() -> DisplayPlan {
 pub struct WbppCommand {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// Only the child process should inherit the virtual display workaround.
+    #[serde(skip)]
+    pub env: Vec<(&'static str, &'static str)>,
     /// The whole line as a person would type it, for the log.
     pub display_line: String,
 }
@@ -222,7 +225,11 @@ pub fn wbpp_command(
     output_dir: &Path,
     extra: &[String],
 ) -> Result<WbppCommand> {
-    for path in [runner, output_dir] {
+    // The child starts inside the run folder, not the server's working directory.
+    // The output folder need not exist yet.
+    let runner = std::path::absolute(runner)?;
+    let output_dir = std::path::absolute(output_dir)?;
+    for path in [&runner, &output_dir] {
         if path.to_string_lossy().contains(',') {
             anyhow::bail!(
                 "{} contains a comma, which WBPP's command line uses to separate parameters",
@@ -246,7 +253,7 @@ pub fn wbpp_command(
         format!("-r={}", params.join(",")),
         "--force-exit".to_string(),
     ];
-    let (program, args) = match display {
+    let (program, args, env) = match display {
         DisplayPlan::Xvfb(xvfb_run) => {
             let mut args = vec![
                 "-a".to_string(),
@@ -254,9 +261,14 @@ pub fn wbpp_command(
                 install.binary.to_string_lossy().to_string(),
             ];
             args.extend(pi_args);
-            (xvfb_run.clone(), args)
+            // Avoid Qt creating software OpenGL contexts during module startup.
+            (
+                xvfb_run.clone(),
+                args,
+                vec![("QT_XCB_GL_INTEGRATION", "none")],
+            )
         }
-        DisplayPlan::Own => (install.binary.clone(), pi_args),
+        DisplayPlan::Own => (install.binary.clone(), pi_args, Vec::new()),
         DisplayPlan::Missing => anyhow::bail!(
             "PixInsight needs a display and this server has none; install xvfb (xvfb-run) \
              to give it a virtual one"
@@ -275,6 +287,7 @@ pub fn wbpp_command(
     Ok(WbppCommand {
         program,
         args,
+        env,
         display_line,
     })
 }
@@ -546,21 +559,28 @@ mod tests {
             ),
             wbpp_version: Some("3.1.0".into()),
         };
+        let run = std::env::temp_dir().join("wbpp").join("run-1");
         let command = wbpp_command(
             &install,
             &DisplayPlan::Own,
-            Path::new("/var/cache/psf-guard/wbpp/run-1/run-wbpp.js"),
-            Path::new("/var/cache/psf-guard/wbpp/run-1/wbpp-out"),
+            &run.join("run-wbpp.js"),
+            &run.join("wbpp-out"),
             &["autocrop=false".to_string()],
         )
         .unwrap();
         assert_eq!(command.program, install.binary);
+        assert!(command.env.is_empty());
         assert_eq!(
             command.args,
             vec![
                 "-n",
                 "--automation-mode",
-                "-r=/var/cache/psf-guard/wbpp/run-1/run-wbpp.js,here=/var/cache/psf-guard/wbpp/run-1,outputDirectory=/var/cache/psf-guard/wbpp/run-1/wbpp-out,run,autocrop=false",
+                &format!(
+                    "-r={},here={},outputDirectory={},run,autocrop=false",
+                    run.join("run-wbpp.js").display(),
+                    run.display(),
+                    run.join("wbpp-out").display()
+                ),
                 "--force-exit",
             ]
         );
@@ -575,6 +595,25 @@ mod tests {
         .unwrap();
         assert_eq!(virtual_display.program, PathBuf::from("/usr/bin/xvfb-run"));
         assert_eq!(virtual_display.args[0], "-a");
+        assert_eq!(virtual_display.env, [("QT_XCB_GL_INTEGRATION", "none")]);
+        let relative = wbpp_command(
+            &install,
+            &DisplayPlan::Own,
+            Path::new("./cache/run/run-wbpp.js"),
+            Path::new("./cache/run/wbpp-out"),
+            &[],
+        )
+        .unwrap();
+        let root = std::env::current_dir().unwrap().join("cache").join("run");
+        assert_eq!(
+            relative.args[2],
+            format!(
+                "-r={},here={},outputDirectory={},run",
+                root.join("run-wbpp.js").display(),
+                root.display(),
+                root.join("wbpp-out").display()
+            )
+        );
         assert_eq!(
             virtual_display.args[2],
             "/home/me/PixInsight/bin/PixInsight.sh"

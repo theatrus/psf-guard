@@ -163,6 +163,34 @@ finished run's row clears it from view everywhere; the run folder and its
 files remain subject to the storage policy. The run's state lives in the server
 process, so a server restart forgets a finished run's progress and results too.
 
+### Run WBPP in Docker
+
+The PSF Guard image includes Xvfb, the libraries PixInsight needs and the
+`en_US.UTF-8` locale. Install and activate PixInsight on a Linux desktop
+first. Mount the installation, a writable settings folder and your Gaia
+DR3 catalog in the PSF Guard container. For example, add these entries
+to the service's existing Compose `volumes` list, adjusting the host paths.
+
+```yaml
+- /opt/PixInsight:/opt/PixInsight:ro
+- /srv/psfguard/pixinsight:/home/psfguard/.PixInsight
+- /srv/catalogs/gaia-dr3:/catalogs/gaia-dr3:ro
+```
+
+1. Put your activated `PixInsightLicense` file in the host settings folder.
+   Give the container user (UID 1000) read and write access to that folder.
+2. Configure Gaia DR3 in PixInsight using the path visible inside the
+   container. Save that configuration in the mounted settings folder.
+   Without the catalog, WBPP can build masters but fail to solve the image.
+3. Recreate the container and check **Settings → Exports & integrations →
+   PixInsight**. Leave the program path empty to detect `/opt/PixInsight`.
+   To keep runs on the data volume, choose `/data/wbpp-runs` as the runs folder.
+
+On a server without a display, PSF Guard starts PixInsight through
+`xvfb-run` with `QT_XCB_GL_INTEGRATION=none` to avoid high memory use
+during startup. A console message about failing to connect to the D-Bus
+session bus is usually harmless if WBPP continues processing.
+
 ### Manage WBPP storage
 
 Open **Settings → Storage & backups → Folders & limits**. Set **WBPP volume usage limit** under **Limits**,

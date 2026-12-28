@@ -34,3 +34,7 @@
   **Dismiss** to leave it out. The notice returns only for rigs and panels
   you add later. See
   [Fuse a plan's rigs](../STACKING_PREVIEWS.md#fuse-a-plans-rigs).
+
+- The Docker image can run a mounted PixInsight installation with a
+  virtual display. PSF Guard limits startup memory use under Xvfb and
+  passes absolute paths to PixInsight even when the runs folder is relative.

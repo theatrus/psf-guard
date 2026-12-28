@@ -1360,6 +1360,7 @@ async fn run(
     let mut child_command = tokio::process::Command::new(&command.program);
     child_command
         .args(&command.args)
+        .envs(command.env.iter().copied())
         .current_dir(&work_dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(console))
