@@ -969,6 +969,44 @@ pub mod testing {
         })
     }
 
+    #[test]
+    fn a_partial_mosaic_distinguishes_an_empty_panel_from_one_that_did_not_align() {
+        let inputs = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let mut channel = synthetic_mosaic(inputs.path());
+        channel.0.mosaic_panels.push(5);
+        // The fourth panel has lights, but no stars to register.
+        for frame in channel
+            .0
+            .frames
+            .iter_mut()
+            .filter(|frame| frame.target_id == 4)
+        {
+            let blank =
+                seiza_stacking::LinearImage::new(600, 440, 1, vec![100.0; 600 * 440]).unwrap();
+            seiza_stacking::write_processed_image_fits_f32(&frame.path, &blank, &[], &[]).unwrap();
+            frame.source_fingerprint = source_fingerprint(&frame.path);
+        }
+        let result = stack_here(&channel, output.path());
+        assert!(
+            result
+                .notes
+                .iter()
+                .any(|note| note.contains("target 5 (no eligible frames)")),
+            "{:?}",
+            result.notes
+        );
+        assert!(
+            result
+                .notes
+                .iter()
+                .any(|note| note.contains("target 4 (no frames joined the stack)")),
+            "{:?}",
+            result.notes
+        );
+        assert!(result.maps.is_some());
+    }
+
     fn identity() -> integrate::CheckpointIdentity {
         integrate::CheckpointIdentity {
             target_id: 1,

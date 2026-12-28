@@ -22,10 +22,27 @@ combinations as ordinary stacks. Panel coverage below the integrated stacks
 shows the individual panels' existing previews. Building a mosaic does not
 replace those panel stacks.
 
-Every panel must have eligible frames in a channel and contribute aligned
-frames; an incomplete mosaic shows an error with the missing panel targets.
-Inspect its frame decisions to check registration failures. Mosaic builds
-replan their canvas when inputs change; they do not extend a saved accumulator.
+### Check a partial mosaic
+
+A filter can produce a mosaic when at least two panels contribute aligned
+frames. For example, if you captured Hα on three corners of a four-panel
+field, you can build the L-shaped Hα mosaic now. Open the stack card to
+check which targets are missing.
+
+- **No eligible frames** means no lights for that panel reached the stack.
+  Check the filter, exposure group, grades and calibration requirements.
+- **No frames joined the stack** means the panel had candidates but none
+  contributed. Check the frame decisions for calibration and registration
+  errors. A gap between panels can prevent alignment.
+
+Seiza plans the canvas from a reference frame for each available panel.
+It checks the stars in overlapping images and uses a 5% minimum overlap.
+A target's name or header coordinates alone cannot establish a match.
+If no other panel can join the anchor, the mosaic fails. Build a single
+panel by selecting its target in the header.
+
+The canvas can shrink when a panel is missing. Inspect the FITS image
+and coverage before combining filters. Adding frames replans the canvas.
 With Local background normalization, Seiza matches panel backgrounds across
 the whole mosaic and tapers remaining smooth differences at their edges.
 Other normalization modes retain their selected behavior.

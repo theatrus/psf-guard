@@ -471,10 +471,10 @@ While a worker stacks a channel:
   and deletes them when planning ends. Allow room for them: each is about
   the size of a 32-bit frame. A mosaic saves no checkpoint: **Stop**
   discards its progress, and the next build starts the mosaic over.
-- Before a mosaic goes to a worker, the server checks that its frames
-  cover every panel. Under **Workers first**, a mosaic that a worker
-  reports as incomplete is not stacked again on the server, because the
-  same frames would fail there too.
+- The server checks for eligible frames from at least two panels before
+  sending a mosaic to a worker. If two or more panels contribute, the
+  stack card lists any panels left out. Under **Workers first**, the
+  server does not retry a result with too few aligned panels locally.
 
 ## Choose how files reach the worker
 

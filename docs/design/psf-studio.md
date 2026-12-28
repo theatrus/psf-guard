@@ -4560,9 +4560,10 @@ which is how the shared pipeline tells a mosaic's panels apart, and sets
 `PreparedGroup::mosaic` and `Orientation::MosaicCanvas`. The rest is the
 server's path: `mosaic::panel_references` chooses each panel's best frame
 by the reference scores, `mosaic::plan` plans one canvas from them, and
-the stack keeps no checkpoint. A filter that a panel has no lights of
-fails with the panel's name. A stack whose lights are the ones its record
-lists is still left as it is, before any frame is scored.
+the stack keeps no checkpoint. When at least two panels contribute, the
+stack record names panels with no eligible frames and panels whose frames
+did not join. Its cache key includes the selected panels so changing the
+selection refreshes the notes even if the filter's lights did not change.
 
 The start page offers **Picture of**: **One target** or **Mosaic**, when
 the scan found more than one target. A mosaic starts with the targets that

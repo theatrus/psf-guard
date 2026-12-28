@@ -21,6 +21,10 @@ pub trait ChannelEvents {
     fn calibration_note(&mut self, note: String);
     /// A sentence for the card's note about how the stack was built.
     fn resume_note(&mut self, note: &str);
+    /// Catalog builds identify panels by target ID. File workspaces have names.
+    fn panel_label(&self, id: i32) -> String {
+        format!("target {id}")
+    }
     /// The checkpoint could not be reopened. It is to be removed, and the
     /// build starts over.
     fn checkpoint_unusable(&mut self, why: &str);
@@ -168,6 +172,45 @@ impl From<String> for ChannelError {
 /// The card of a drizzled stack with how many of its pixels are across one
 /// pixel of its frames.
 pub const DRIZZLE_SCALE_CARD: &str = "DRIZSCAL";
+
+/// Missing inputs and rejected frames need different follow-up. Count each
+/// panel once, even if it contributed several nights of lights.
+fn report_coverage(
+    group: &PreparedGroup,
+    joined: &HashSet<i32>,
+    events: &mut dyn ChannelEvents,
+) -> Result<(), ChannelError> {
+    let eligible = group
+        .frames
+        .iter()
+        .map(|frame| frame.target_id)
+        .collect::<HashSet<_>>();
+    let mut unaligned = eligible.difference(joined).copied().collect::<Vec<_>>();
+    unaligned.sort_unstable();
+    if joined.len() < 2 {
+        return Err(ChannelError::IncompleteMosaic { missing: unaligned });
+    }
+    let absent = group
+        .mosaic_panels
+        .iter()
+        .copied()
+        .filter(|id| !eligible.contains(id))
+        .collect::<Vec<_>>();
+    for (ids, reason) in [
+        (absent, "no eligible frames"),
+        (unaligned, "no frames joined the stack"),
+    ] {
+        if !ids.is_empty() {
+            let panels = ids
+                .iter()
+                .map(|&id| events.panel_label(id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            events.resume_note(&format!("Partial mosaic. Omitted {panels} ({reason})."));
+        }
+    }
+    Ok(())
+}
 
 /// Remove a checkpoint's files.
 fn remove_checkpoint(outputs: &ChannelOutputs) {
@@ -844,19 +887,11 @@ pub fn integrate_channel(
     }
     pool.install(|| {
         if group.mosaic {
-            let expected = group.frames.iter().map(|f| f.target_id).collect::<HashSet<_>>();
-            let joined = group
-                .frames
-                .iter()
-                .zip(&ledger)
+            let joined = group.frames.iter().zip(&ledger)
                 .filter(|(_, record)| record.admitted())
                 .map(|(frame, _)| frame.target_id)
                 .collect::<HashSet<_>>();
-            let mut missing = expected.difference(&joined).copied().collect::<Vec<_>>();
-            if !missing.is_empty() {
-                missing.sort_unstable();
-                return Err(ChannelError::IncompleteMosaic { missing });
-            }
+            report_coverage(group, &joined, events)?;
         }
         let reference_headers = stacker.reference_headers().to_vec();
         let accepted_frames = stacker.view().accepted_frames;

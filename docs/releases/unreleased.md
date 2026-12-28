@@ -6,6 +6,11 @@
 
 ## Changes
 
+- PSF Guard recognizes connected mosaic grids with empty cells, including
+  L-shaped fields. PSF Guard and Studio can save a partial mosaic when at
+  least two panels contribute. The stack lists the panels left out and why.
+  [Check a partial mosaic](../STACKING_PREVIEWS.md#check-a-partial-mosaic).
+
 - PSF Studio Steps videos show the starting slider positions and values
   on the before picture. The sliders move with the transition to the
   edited picture in both the preview and the exported video.

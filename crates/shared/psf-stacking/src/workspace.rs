@@ -1393,16 +1393,17 @@ fn select_lights(
         }
         let chosen = seiza_stacking::select_frames(&panel_scores, &options)
             .map_err(|error| format!("Frame selection failed: {error}"))?;
-        if chosen.kept().next().is_none() {
-            return Err(
-                "Frame selection left out every light. Loosen its limits, or turn it off".into(),
-            );
-        }
         for (verdict, &index) in chosen.verdicts.iter().zip(&members) {
             if let Err(rejection) = verdict {
                 verdicts[index] = Err(format!("{SELECTED_OUT}{rejection}"));
             }
         }
+    }
+    // An empty panel need not cost the other panels their mosaic.
+    if verdicts.iter().all(Result::is_err) {
+        return Err(
+            "Frame selection left out every light. Loosen its limits, or turn it off".into(),
+        );
     }
     Ok(verdicts)
 }
@@ -1412,6 +1413,9 @@ fn select_lights(
 /// the stack as it is.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BuiltRecord {
+    /// A panel with no lights in this filter still changes its coverage note.
+    #[serde(default)]
+    panels: Vec<String>,
     stacking_version: String,
     method: String,
     calibration_mode: CalibrationMode,
@@ -2057,14 +2061,7 @@ impl Workspace {
                 }
                 continue;
             }
-            let built = match absent.is_empty() {
-                true => build.run(&frames, &mut doing),
-                false => Err(format!(
-                    "{} {} no light frames of this filter. A mosaic's stack needs frames of every panel: leave the filter out, or add the panel's frames",
-                    absent.join(", "),
-                    if absent.len() == 1 { "has" } else { "have" }
-                )),
-            };
+            let built = build.run(&frames, &mut doing);
             let Some(built) = built.transpose() else {
                 return Err(STOPPED.to_string());
             };
@@ -2606,7 +2603,8 @@ impl ChannelBuild<'_> {
             .collect();
         let stacking_version = crate::hosted::SEIZA_STACKING_OUTPUT_VERSION.to_string();
         let same_request = |record: &BuiltRecord| {
-            record.stacking_version == stacking_version
+            record.panels == self.panels
+                && record.stacking_version == stacking_version
                 && record.method == method.fingerprint()
                 && record.calibration_mode == self.calibration()
                 && record.lights == built_lights
@@ -2765,6 +2763,7 @@ impl ChannelBuild<'_> {
             &calibration_fingerprint,
         );
         let mut events = Reporter {
+            panels: &self.request.panels,
             progress,
             total: group.frames.len(),
             paths: group
@@ -2846,6 +2845,7 @@ impl ChannelBuild<'_> {
         let (accepted, exposure_seconds, mut rejected) = events.totals();
         rejected.extend(selected_out);
         let record = BuiltRecord {
+            panels: self.panels.clone(),
             stacking_version,
             method: method.fingerprint(),
             calibration_mode: self.calibration(),
@@ -3009,8 +3009,7 @@ fn fuse_with(catalogs: Option<&Path>) -> crate::fuse::FuseOptions<'_> {
 }
 
 /// What a person should know when the fused mosaic of a filter has no
-/// lights of the panels `absent`. A mosaic from one telescope needs every
-/// panel, since its canvas is made from them.
+/// lights of the panels `absent`.
 fn absent_note(absent: &[&str]) -> Option<String> {
     (!absent.is_empty()).then(|| {
         format!(
@@ -3109,6 +3108,7 @@ fn kind_label(kind: CalibrationKind) -> &'static str {
 /// What a stack's build reports, turned into progress sentences and the
 /// totals of the finished stack.
 struct Reporter<'a> {
+    panels: &'a [String],
     progress: &'a mut (dyn FnMut(String) + Send),
     total: usize,
     paths: HashMap<i32, PathBuf>,
@@ -3149,6 +3149,13 @@ impl Reporter<'_> {
 }
 
 impl ChannelEvents for Reporter<'_> {
+    fn panel_label(&self, id: i32) -> String {
+        self.panels
+            .get(id.saturating_sub(1) as usize)
+            .cloned()
+            .unwrap_or_else(|| format!("panel {id}"))
+    }
+
     fn calibration_note(&mut self, note: String) {
         self.note(&note);
     }
@@ -3793,6 +3800,44 @@ mod tests {
         };
         assert_eq!(workspace.laid_out_around(&request), Some(None));
         assert_eq!(workspace.laid_out_around(&other_panels), None);
+
+        // The last panel has O3 only. The three remaining Ha panels form
+        // an L. O3 alone cannot make a mosaic.
+        for repeat in 0..2 {
+            make_oiii(&lights.join(format!("panel-3-{repeat}.fits")));
+        }
+        let partial = run().unwrap();
+        assert_eq!(partial.failed.len(), 1, "{:?}", partial.failed);
+        assert_eq!(partial.channels.len(), 1);
+        let ha = &partial.channels[0];
+        assert_eq!((ha.frames, ha.accepted), (6, 6));
+        assert!(
+            ha.notes.iter().any(|note| note.contains("Partial mosaic")
+                && note.contains("Field Panel 4")
+                && note.contains("no eligible frames")),
+            "{:?}",
+            ha.notes
+        );
+        let canvas = crate::image_io::open_linear_frame(&ha.path).unwrap();
+        assert!(canvas.image.width > 1000 && canvas.image.height > 750);
+        let reused = run().unwrap();
+        assert!(!reused.channels[0].built);
+        assert_eq!(reused.channels[0].notes, ha.notes);
+
+        // The same Ha files now cover the entire request.
+        let complete = workspace
+            .run(
+                &other_panels,
+                RunOptions::default(),
+                &Stop::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert!(complete.channels[0].built);
+        assert!(!complete.channels[0]
+            .notes
+            .iter()
+            .any(|note| note.contains("Partial mosaic")));
     }
 
     /// Folders with stacked images and no light frames: the stacked images

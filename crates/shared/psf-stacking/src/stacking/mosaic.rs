@@ -49,18 +49,13 @@ pub fn panel_references(
             *chosen = index;
         }
     }
-    let missing = group
-        .mosaic_panels
-        .iter()
-        .filter(|id| !references.contains_key(id))
-        .collect::<Vec<_>>();
-    if !missing.is_empty() {
-        return Err(format!(
-            "Mosaic channel has no eligible frames for panel target(s) {missing:?}"
-        ));
-    }
     if references.len() < 2 {
-        return Err("A mosaic channel needs eligible frames from at least two panels".into());
+        let missing = group
+            .mosaic_panels
+            .iter()
+            .filter(|id| !references.contains_key(id))
+            .collect::<Vec<_>>();
+        return Err(format!("A mosaic channel needs eligible frames from at least two panels. No eligible frames for panel target(s) {missing:?}."));
     }
     Ok(references)
 }
@@ -401,16 +396,11 @@ mod tests {
             frame("missing-2.fits".into(), 2, 2),
         ]);
         let cancel = Stop::new();
-        let result = super::plan(
-            &group,
-            &plan,
-            Default::default(),
-            scratch.path(),
-            100,
-            &cancel,
-            |_, _, _| {},
-        );
-        assert!(result.err().unwrap().contains("[3, 4]"));
+        assert_eq!(panel_references(&group, false).unwrap().len(), 2);
+        let mut single = group.clone();
+        single.frames.pop();
+        let error = panel_references(&single, false).unwrap_err();
+        assert!(error.contains("at least two panels") && error.contains("[2, 3, 4]"));
         let options = seiza_stacking::StackOptions {
             cfa_integration: seiza_stacking::CfaIntegration::BayerDrizzle,
             ..Default::default()
