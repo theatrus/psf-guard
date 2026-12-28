@@ -92,8 +92,8 @@ fn project_key<H: PictureHost>(
     let stacks = state.stacks_of(&catalog).ok_or(AppError::NotFound)?;
     let guid = project_guid(&*stacks, project)?.ok_or_else(|| {
         AppError::BadRequest(
-            "This project has no GUID, which a finished picture is kept under. Fill in the \
-             database's GUIDs in Settings › Databases first."
+            "This project has no GUID, so it cannot have a finished picture. Open this database in \
+             Settings and click Fill in GUIDs."
                 .into(),
         )
     })?;

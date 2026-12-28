@@ -12,17 +12,20 @@ import { PICTURE_FILES, picturesOfProject, placeText, refreshFinishedPictures, u
 import { placementOf } from './placement';
 import './pictures.css';
 
-/** Turns the Sky to a picture, close enough to see it, with every rig,
- *  filter and night shown. */
+/** Turns the Sky to a picture, close enough to see it, without the choices
+ *  that could hide it. */
 function lookAt(picture: FinishedPictureView) {
   if (!picture.place || !picture.image) return;
   const { ra, dec, width } = placementOf(picture.place.wcs, picture.image);
+  const longest = width * Math.max(1, picture.image.height / picture.image.width);
   const [centerLon, centerLat] = toFrame(ra, dec, recallSkyView().frame ?? 'equatorial');
   rememberSkyView({
     centerLon,
     centerLat,
-    zoom: Math.min(40, Math.max(4, 60 / Math.max(width, 0.1))),
+    // About half the map's height.
+    zoom: Math.min(60, Math.max(4, 100 / longest)),
     showPictures: true,
+    acceptedOnly: false,
     hiddenRigs: [],
     hiddenFilters: [],
     fromNight: null,

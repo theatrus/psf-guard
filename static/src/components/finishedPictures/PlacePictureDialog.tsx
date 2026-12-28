@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import { withServerUrl } from '../../api/http';
 import type { FinishedPictureView, SkyTarget } from '../../api/types';
+import { useMergedSkyCoverage } from '../../hooks/useDatabases';
 import { footprintOutline, type LonLat } from '../../utils/skyProjection';
 import Dialog from '../shared/Dialog';
 import { matrixOf, onMap, outlinePath, pictureParts, previewCorners, type MapPoint } from '../sky/skyImages';
@@ -45,25 +46,17 @@ function around(places: LonLat[]): { center: LonLat; reach: number } | null {
  * stacks of its project.
  */
 export default function PlacePictureDialog({ picture, onClose }: { picture: FinishedPictureView; onClose: () => void }) {
-  const catalogs = [...new Set(picture.projects.map((project) => project.catalog))];
-  const coverage = useQueries({
-    queries: catalogs.map((catalog) => ({
-      queryKey: ['db', catalog, 'sky-coverage'],
-      queryFn: () => apiClient.getSkyCoverage(catalog),
-    })),
-  });
-  const loading = coverage.some((query) => query.isLoading);
-  const failed = coverage.find((query) => query.error)?.error;
-  const fields = coverage.flatMap((query, index) => (query.data?.targets ?? [])
+  const coverage = useMergedSkyCoverage();
+  const fields = coverage.data.flatMap((row) => row.targets
     .filter((target) => picture.projects.some(
-      (project) => project.catalog === catalogs[index] && project.project_id === target.project_id))
+      (project) => project.catalog === row.db_id && project.project_id === target.project_id))
     .flatMap(fieldOf));
   const image = picture.image;
-  const ready = !loading && !!image;
+  const ready = !coverage.isLoading && !!image;
   return (
     <Dialog open title={`Place ${picture.name}`} onClose={onClose} className="place-picture-dialog">
       {!ready ? <p>Reading the project&apos;s fields…</p> : (
-        <PlaceForm picture={picture} image={image} fields={fields} problem={failed?.message} onClose={onClose} />
+        <PlaceForm picture={picture} image={image} fields={fields} problem={coverage.isError ? "The project's fields could not be read." : undefined} onClose={onClose} />
       )}
     </Dialog>
   );

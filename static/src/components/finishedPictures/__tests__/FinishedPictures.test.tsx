@@ -14,10 +14,11 @@ const api = vi.hoisted(() => ({
   addStudioFinishedPicture: vi.fn(),
   placeFinishedPicture: vi.fn(),
   removeFinishedPicture: vi.fn(),
-  getSkyCoverage: vi.fn(),
 }));
 const access = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('../../../api/client', () => ({ apiClient: api }));
+const coverage = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock('../../../hooks/useDatabases', () => ({ useMergedSkyCoverage: () => ({ data: coverage.rows, isLoading: false, isError: false }) }));
 vi.mock('../../../auth/access', () => ({ useAccess: () => access }));
 
 const image = { url: '/image', width: 1200, height: 800, full_width: 6000, full_height: 4000 };
@@ -92,19 +93,22 @@ describe('Finished pictures', () => {
   it('turns the Sky to the picture', async () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Show on Sky' }));
-    expect(recallSkyView()).toMatchObject({ showPictures: true, asOfNight: null, zoom: 20 });
+    expect(recallSkyView()).toMatchObject({ showPictures: true, acceptedOnly: false, asOfNight: null });
+    expect(recallSkyView().zoom).toBeCloseTo(33.3, 1);
     expect(recallSkyView().centerLon).toBeCloseTo(10, 3);
   });
 
   it("places a picture by hand against the project's fields", async () => {
     api.getFinishedPictures.mockResolvedValue([picture()]);
-    api.getSkyCoverage.mockResolvedValue({
+    coverage.rows = [{
+      db_id: 'rig',
       targets: [{ id: 5, project_id: 1, name: 'Panel', ra_deg: 10, dec_deg: 40, footprint: { width_deg: 2, height_deg: 1, rotation_deg: 0 }, preview: null }],
-    });
+    }];
     api.placeFinishedPicture.mockResolvedValue(picture());
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Place by hand' }));
     const map = await screen.findByLabelText("The picture over the project's fields");
+    expect(map.querySelectorAll('.place-picture-field')).toHaveLength(1);
     fireEvent.keyDown(map, { key: 'ArrowUp' });
     fireEvent.change(screen.getByLabelText(/Width/), { target: { value: '1.5' } });
     fireEvent.click(screen.getByLabelText('Mirrored'));

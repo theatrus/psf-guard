@@ -10,3 +10,5 @@
   Studio, and the [Sky](../SKY_COVERAGE.md#show-a-finished-picture) shows it over
   the project's stacks. PSF Guard finds its place from its stars, or you place it
   by hand. (#0000)
+- **Save PNG** on the Sky now includes the stacks and finished pictures that the
+  map shows. (#0000)
