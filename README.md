@@ -28,7 +28,9 @@ Scheduler plans and reviewed grades.
 **PSF Guard** compares each night’s forecast with the frames you captured
 by target and filter. Check where time went between exposures, then use
 [coverage and rejection maps](docs/STACKING_PREVIEWS.md#coverage-and-rejection-maps)
-to see which parts of a stack have fewer samples.
+to see which parts of a stack have fewer samples. If several rigs captured
+the same field, [fuse their stacks](docs/STACKING_PREVIEWS.md#fuse-projects-of-several-rigs)
+without moving frames or grades between databases.
 
 **PSF Studio** can [combine lights from several telescopes](studio/README.md#stack-lights-from-several-telescopes),
 process foreground dust separately and [make a video](studio/README.md#make-a-fly-through-video)
@@ -176,7 +178,7 @@ also offers a custom destination path. See
 For new Target Scheduler databases, choose **Settings → Databases & rigs → New / import → Import
 from Target Scheduler** to import the database and set up sync.
 
-Your current direct Target Scheduler connection keeps working in 0.16,
+Your current direct Target Scheduler connection keeps working in 0.17,
 including saving grades and plans. Direct access is deprecated, and PSF Guard does
 not automatically replace it. For a new setup, import the database into a
 PSF Guard catalog and keep the source connected, or use PSF Guard Sync.

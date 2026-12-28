@@ -4239,7 +4239,7 @@ stretch, start as **Generalized hyperbolic**.
 
 ## Drive Studio from an assistant
 
-Install PSF Studio 0.16, open the picture, and leave its window open.
+Install PSF Studio 0.17, open the picture, and leave its window open.
 The macOS app includes the local MCP server. Register it with your assistant
 using the path for the app you installed. For example, in Codex:
 
