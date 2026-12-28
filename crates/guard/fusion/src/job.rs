@@ -11,7 +11,7 @@ use crate::sources::{channels, Channel, Rigs, Source};
 use crate::store::{FusionError, FusionStore};
 use psf_guard_core::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use psf_guard_core::job_line::Lease;
-use psf_guard_stack_preview::catalog::StackCatalog;
+use psf_guard_stack_preview::catalog::{project_guid, StackCatalog};
 use psf_guard_stack_preview::finished::{draw_stack, lights_of, StackLights};
 use psf_guard_stack_preview::made_elsewhere::follow_new_stacks;
 use psf_guard_stack_preview::{KeptCanvas, StackActivityKind};
@@ -247,7 +247,7 @@ pub fn stacks_changed<H: FusionHost>(state: &Arc<H>, catalog: &DatabaseId, proje
         let Some(ctx) = state.catalog(catalog) else {
             return Ok(Vec::new());
         };
-        let guid = crate::sources::project_guid(&*ctx, project).map_err(|error| error.message())?;
+        let guid = project_guid(&*ctx, project).map_err(|error| error.message())?;
         let Some(guid) = guid else {
             return Ok(Vec::new());
         };

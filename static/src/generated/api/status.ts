@@ -4,6 +4,8 @@
 
 import type { TransferJob } from './collaboration';
 
+import type { FinishedPictureId } from './finishedPictures';
+
 import type { FusedProjectId } from './fusion';
 
 /**
@@ -54,7 +56,7 @@ export type RowStatus = "attention" | "running" | "queued" | "waiting" | "paused
 /**
  * What kind of work a row lists.
  */
-export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "target_positions" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files" | "fusion";
+export type RowKind = "refresh" | "quality" | "flats" | "sites" | "duplicates" | "rejects" | "target_positions" | "stack" | "processing" | "wbpp" | "transfer" | "backup" | "catalog" | "grading" | "health" | "headers" | "flat_use" | "upkeep" | "preview" | "import" | "export" | "artifact_search" | "planning_push" | "pregeneration" | "wbpp_cleanup" | "studio_files" | "fusion" | "finished_picture";
 
 /**
  * The two lines a person can reorder. Each runs one job at a time.
@@ -81,7 +83,8 @@ export type JobControl =
   | { "kind": "sky-map-install" }
   | { "kind": "license-check", key: string, }
   | { "kind": "studio-home", db_id: string, }
-  | { "kind": "fusion", project_id: FusedProjectId, };
+  | { "kind": "fusion", project_id: FusedProjectId, }
+  | { "kind": "finished-picture", picture_id: FinishedPictureId, };
 
 /**
  * The job a row's Pause or Resume button calls

@@ -116,7 +116,7 @@ Asked for on 2026-12-27:
 
 | # | Item | Status |
 |---|---|---|
-| 45 | [Show a finished picture on the Sky](#show-a-finished-picture-on-the-sky) | Not started |
+| 45 | [Show a finished picture on the Sky](#show-a-finished-picture-on-the-sky) | Done (2026-12-27) |
 
 The other items under [Cleanup and structure](#cleanup-and-structure) and
 in the two feature lists are not ordered yet.
@@ -1826,10 +1826,13 @@ panels, wants the project to show that picture instead.
 - Count nothing from it: hours, frames and sky area still come from the
   catalog.
 
-To settle first: where the files are kept and backed up, whether a fused
-project can have a finished picture too, whether the Library shows it as the
-project's picture, and what the Sky shows when the timeline stands at a night
-before the picture was finished.
+Done on 2026-12-27, for a project's Stacks page and a fused project's page;
+see [Show a finished picture](../SKY_COVERAGE.md#show-a-finished-picture). The
+files are in a `finished-pictures` folder beside the database registry, and a
+full backup contains the image the Sky draws without the original file. When
+the timeline ends before the day the picture was added, the Sky shows the
+stacks. A picture copied from PSF Studio stays at its revision, with a notice
+when a newer one exists. The Library does not show finished pictures.
 
 ### Show whether changes reached each rig
 

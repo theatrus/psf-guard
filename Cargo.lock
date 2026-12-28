@@ -4596,6 +4596,7 @@ dependencies = [
  "libc",
  "psf-guard-api",
  "psf-guard-core",
+ "psf-guard-finished-pictures",
  "psf-guard-studio-pictures",
  "psf-stacking",
  "psf-studio-core",
@@ -4871,6 +4872,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "psf-guard-finished-pictures"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "image",
+ "moxcms",
+ "psf-guard-api",
+ "psf-guard-core",
+ "psf-guard-frames",
+ "psf-guard-quality",
+ "psf-guard-stack-preview",
+ "psf-guard-workers",
+ "psf-stacking",
+ "rusqlite",
+ "seiza",
+ "seiza-image-io",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
 name = "psf-guard-frames"
 version = "0.1.0"
 dependencies = [
@@ -5077,6 +5105,7 @@ dependencies = [
  "psf-guard-director-core",
  "psf-guard-director-interop",
  "psf-guard-director-meta",
+ "psf-guard-finished-pictures",
  "psf-guard-frames",
  "psf-guard-fusion",
  "psf-guard-import",

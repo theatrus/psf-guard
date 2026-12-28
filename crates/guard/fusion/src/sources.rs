@@ -111,26 +111,6 @@ pub(crate) fn find<S: StackCatalogs>(state: &S, member: &Member) -> Result<Rig, 
     })
 }
 
-/// A project's GUID. `None` when it has none, or when the catalog no longer
-/// has the project.
-pub(crate) fn project_guid(
-    catalog: &dyn StackCatalog,
-    project: ProjectId,
-) -> Result<Option<String>, AppError> {
-    catalog.catalog().read_blocking(|conn| {
-        if !has_column(conn, "project", "guid") {
-            return Ok(None);
-        }
-        let guid: Option<Option<String>> = conn
-            .query_row("SELECT guid FROM project WHERE Id = ?1", [project], |row| {
-                row.get(0)
-            })
-            .optional()
-            .map_err(AppError::db)?;
-        Ok(guid.flatten().filter(|guid| !guid.trim().is_empty()))
-    })
-}
-
 /// The targets of a project that have a GUID, by name.
 pub(crate) fn targets(
     conn: &rusqlite::Connection,

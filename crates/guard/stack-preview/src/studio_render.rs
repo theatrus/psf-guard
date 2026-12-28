@@ -73,6 +73,7 @@
 //! [`sweep`] removes the stores a document no longer uses and the folders
 //! of deleted documents, and gives the storage budget what it may cull.
 
+pub mod newest_file;
 pub mod picture;
 mod prepare;
 mod render;

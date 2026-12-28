@@ -20,7 +20,8 @@ export type ActivityControl =
   | { kind: 'sky-map-install' }
   | { kind: 'license-check'; key: string }
   | { kind: 'studio-home'; dbId: string }
-  | { kind: 'fusion'; projectId: string };
+  | { kind: 'fusion'; projectId: string }
+  | { kind: 'finished-picture'; pictureId: string };
 
 /** The job a row's Pause or Resume button calls. */
 export interface ActivityPause {
@@ -125,6 +126,8 @@ function controlOf(control: JobControl): ActivityControl {
       return { kind: 'wbpp-queued', dbId: control.db_id, queueId: control.queue_id };
     case 'fusion':
       return { kind: 'fusion', projectId: control.project_id };
+    case 'finished-picture':
+      return { kind: 'finished-picture', pictureId: control.picture_id };
     case 'preview':
       return { kind: 'preview', preview: control.preview, key: control.key };
     default:

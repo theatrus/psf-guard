@@ -20,6 +20,8 @@ import {
   type ShownTarget,
   type SkyCut,
 } from './skyModel';
+import { useFinishedPictures } from '../finishedPictures/pictureQueries';
+import { shownPictures } from './skyPictures';
 import { recallSkyView, rememberSkyView } from './skyViewMemory';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
@@ -61,6 +63,8 @@ export default function SkyPage() {
   const [playing, setPlaying] = useState(false);
   const [showBackdrop, setShowBackdrop] = useState(remembered.showBackdrop ?? true);
   const [showStacks, setShowStacks] = useState(remembered.showStacks ?? true);
+  const [showPictures, setShowPictures] = useState(remembered.showPictures ?? true);
+  const { data: finished } = useFinishedPictures();
   const initialZoom = remembered.zoom;
   const initialCenter = useMemo(
     () =>
@@ -77,12 +81,13 @@ export default function SkyPage() {
       acceptedOnly,
       showBackdrop,
       showStacks,
+      showPictures,
       hiddenRigs: [...hiddenRigs],
       hiddenFilters: [...hiddenFilters],
       fromNight,
       asOfNight,
     });
-  }, [frame, mode, acceptedOnly, showBackdrop, showStacks, hiddenRigs, hiddenFilters, fromNight, asOfNight]);
+  }, [frame, mode, acceptedOnly, showBackdrop, showStacks, showPictures, hiddenRigs, hiddenFilters, fromNight, asOfNight]);
 
   const rememberView = useCallback((zoom: number, center: { lon: number; lat: number }) => {
     rememberSkyView({ zoom, centerLon: center.lon, centerLat: center.lat });
@@ -115,6 +120,7 @@ export default function SkyPage() {
   }, [nightKeys, fromNight, asOfNight]);
 
   const shown = useMemo(() => shownTargets(merged, cut), [merged, cut]);
+  const placedPictures = useMemo(() => shownPictures(finished ?? [], shown, asOfNight), [finished, shown, asOfNight]);
   const lanes = useMemo(() => timelineLanes(merged, cut), [merged, cut]);
   const stats = useMemo(() => skyStats(shown, lanes, cut), [shown, lanes, cut]);
 
@@ -172,6 +178,7 @@ export default function SkyPage() {
     const svg = document.querySelector<SVGSVGElement>('.sky-map');
     if (!svg) return;
     const styled = inlineMapStyles(svg);
+    await inlineMapImages(styled);
     const blob = new Blob([new XMLSerializer().serializeToString(styled)], { type: 'image/svg+xml' });
     const url = URL.createObjectURL(blob);
     try {
@@ -304,6 +311,12 @@ export default function SkyPage() {
           <input type="checkbox" checked={showStacks} onChange={(event) => setShowStacks(event.target.checked)} />
           Stacks when zoomed
         </label>
+        {finished?.some((picture) => picture.place) && (
+          <label className="sky-check" title="Draw a project's finished picture over its stacks when zoomed">
+            <input type="checkbox" checked={showPictures} onChange={(event) => setShowPictures(event.target.checked)} />
+            Finished pictures
+          </label>
+        )}
         {merged.rigs.length > 1 && (
           <div className="sky-control-group" aria-label="Rigs">
             {merged.rigs.map((rig) => (
@@ -358,6 +371,7 @@ export default function SkyPage() {
           mode={mode}
           showBackdrop={showBackdrop}
           showStacks={showStacks}
+          pictures={showPictures ? placedPictures : undefined}
           initialZoom={initialZoom}
           initialCenter={initialCenter}
           onViewChange={rememberView}
@@ -433,6 +447,33 @@ function paintPosterText(
   context.textAlign = 'right';
   context.fillText(`PSF Guard · ${new Date().toISOString().slice(0, 10)}`, px(MAP_WIDTH - 40), px(POSTER_HEADER + MAP_HEIGHT + 26));
   context.textAlign = 'left';
+}
+
+/** A saved map cannot load images from the server, so it gets them inside.
+ *  One that cannot be read is left out. */
+async function inlineMapImages(svg: SVGSVGElement) {
+  const images = [...svg.querySelectorAll('image')];
+  const read = async (url: string) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(response.statusText);
+    const blob = await response.blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  };
+  const reads = new Map<string, Promise<string>>();
+  await Promise.all(images.map(async (image) => {
+    const url = image.getAttribute('href') ?? '';
+    if (!reads.has(url)) reads.set(url, read(url));
+    try {
+      image.setAttribute('href', await reads.get(url)!);
+    } catch {
+      image.remove();
+    }
+  }));
 }
 
 /**

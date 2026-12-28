@@ -336,6 +336,24 @@ impl psf_guard_fusion::host::FusionHost for AppState {
     }
 }
 
+impl psf_guard_finished_pictures::host::PictureHost for AppState {
+    fn finished_pictures(&self) -> &psf_guard_finished_pictures::host::FinishedPictures<Self> {
+        &self.finished_pictures
+    }
+
+    fn fused_from(&self, project: &str) -> Vec<psf_guard_finished_pictures::host::ProjectRow> {
+        psf_guard_fusion::host::members(self, project)
+            .into_iter()
+            .map(
+                |(catalog, project_id)| psf_guard_finished_pictures::host::ProjectRow {
+                    catalog,
+                    project_id,
+                },
+            )
+            .collect()
+    }
+}
+
 impl StackCatalog for DatabaseContext {
     fn catalog(&self) -> &psf_guard_core::catalog::Catalog {
         &self.catalog
@@ -635,6 +653,10 @@ impl psf_guard_catalog::host::CatalogHost for AppState {
         reason: psf_guard_stack_preview::automatic::RefreshReason,
     ) {
         self.jobs.auto_stacks.touch_database(id, reason);
+    }
+
+    fn project_merged(&self, catalog: &DatabaseId, from: &str, into: &str) {
+        psf_guard_finished_pictures::host::project_merged(self, catalog, from, into);
     }
 
     fn quality_catalog(

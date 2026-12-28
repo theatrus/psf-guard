@@ -11,6 +11,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub mod picture;
+
 pub const SEIZA_VERSION: &str = env!("PSF_GUARD_SEIZA_VERSION");
 pub const SEIZA_FITS_VERSION: &str = env!("PSF_GUARD_SEIZA_FITS_VERSION");
 

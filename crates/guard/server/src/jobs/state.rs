@@ -155,6 +155,8 @@ pub struct Snapshot {
         String,
         psf_guard_fusion::view::FusionJob,
     )>,
+    /// Finished pictures being read or placed, and those that wait.
+    pub finished_pictures: Vec<psf_guard_finished_pictures::view::FinishedPictureView>,
     /// The person's work that background jobs wait for, if any runs.
     pub interactive: Option<String>,
 }
@@ -188,6 +190,7 @@ impl Default for Snapshot {
             planning_pushes: Vec::new(),
             studio_moves: Vec::new(),
             fusions: Vec::new(),
+            finished_pictures: Vec::new(),
             interactive: None,
         }
     }

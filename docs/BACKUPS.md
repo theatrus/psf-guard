@@ -107,6 +107,17 @@ PSF Studio can save while a backup runs. A picture saved during the backup
 is in the archive as it was at some moment of the run: the archive's record
 lists only the revisions the archive holds.
 
+### Finished pictures
+
+A full backup contains the [finished pictures](SKY_COVERAGE.md#show-a-finished-picture)
+of projects, under `finished-pictures/<id>/`:
+
+- `record.json`: the picture's name, project and place on the sky;
+- `drawn-<n>.jpg`: the image the Sky shows, at most 2560 pixels wide or high.
+
+It leaves out the original files, `original-<n>.jpg`, `.png` or `.tif` in the
+same folder on the server. Copy them yourself to keep them.
+
 ### What a backup leaves out
 
 PSF Guard makes these again, so a backup never holds them:
@@ -119,7 +130,8 @@ PSF Guard makes these again, so a backup never holds them:
 - the FITS and XISF frames themselves.
 
 A backup also leaves out the image files of PSF Studio pictures, which PSF
-Guard cannot make again; see [PSF Studio pictures](#psf-studio-pictures).
+Guard cannot make again; see [PSF Studio pictures](#psf-studio-pictures). It
+leaves out the original files of [finished pictures](#finished-pictures) too.
 
 On a working rig these folders are usually far larger than everything a
 backup contains. Check their sizes under **Settings → Storage & backups → Folders & limits**.
@@ -257,9 +269,12 @@ catalog N.I.N.A. is using. To restore:
    folder, copy it back too. Copy `catalogs/fusion/studio/`, the pictures of
    fused projects, into `studio-documents/fusion/` beside the database
    registry.
-6. If the backup was made without secrets, enter peer keys, collaboration
+6. Copy the folders under `finished-pictures/`, if there are any, into the
+   `finished-pictures` folder beside the database registry. If you kept a copy
+   of the original files, copy them back too.
+7. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
-7. Start PSF Guard. Previews, stacks and masters are made again as you use
+8. Start PSF Guard. Previews, stacks and masters are made again as you use
    them.
 
 To move to a new machine, restore the same way and then fix catalog and

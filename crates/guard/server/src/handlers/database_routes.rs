@@ -638,6 +638,9 @@ fn replace_database_context(
     if (db_id, &previous_entry.name) != (new_id, &new_ctx.name) {
         psf_guard_fusion::host::catalog_renamed(&**state, db_id, new_id, &new_ctx.name);
     }
+    if db_id != new_id {
+        psf_guard_finished_pictures::host::catalog_renamed(&**state, db_id, new_id);
+    }
     Ok(())
 }
 

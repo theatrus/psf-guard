@@ -6,9 +6,9 @@ use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId};
 use crate::store::{FusionError, FusionStore};
 use psf_guard_core::config::StorageRoots;
 use psf_guard_core::job_line::catalog::CatalogJobs;
-use psf_guard_stack_preview::catalog::StackCatalog;
+use psf_guard_stack_preview::catalog::{project_with_guid, StackCatalog};
 use psf_guard_stack_preview::host::StackHost;
-use psf_stacking::ids::DatabaseId;
+use psf_stacking::ids::{DatabaseId, ProjectId};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -148,6 +148,29 @@ pub fn stacks<H: FusionHost>(state: &H) -> Option<Arc<dyn StackCatalog>> {
             None
         }
     }
+}
+
+/// The projects of open databases that the fused project `id` is made of.
+/// None when there is no such fused project.
+pub fn members<H: FusionHost>(state: &H, id: &str) -> Vec<(DatabaseId, ProjectId)> {
+    let Ok(id) = id.parse::<FusedProjectId>() else {
+        return Vec::new();
+    };
+    let Ok(Some(store)) = existing(state) else {
+        return Vec::new();
+    };
+    let Ok(project) = store.project(id) else {
+        return Vec::new();
+    };
+    project
+        .members
+        .iter()
+        .filter_map(|member| {
+            let catalog = state.catalog(&member.catalog)?;
+            let row = project_with_guid(&*catalog, &member.project).ok()??;
+            Some((member.catalog.clone(), row))
+        })
+        .collect()
 }
 
 /// Follows a database whose registry id or name changed.

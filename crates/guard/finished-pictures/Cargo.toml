@@ -1,0 +1,37 @@
+[package]
+name = "psf-guard-finished-pictures"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Finished pictures of projects: the files a person adds, their places on the sky, and the job that finds them"
+
+[dependencies]
+psf-guard-api = { path = "../api" }
+psf-guard-core = { path = "../core" }
+psf-guard-quality = { path = "../quality" }
+psf-guard-stack-preview = { path = "../stack-preview" }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["ts"] }
+seiza.workspace = true
+seiza-image-io.workspace = true
+axum = { version = "0.8", features = ["macros"] }
+http-body-util = "0.1"
+image = "0.25"
+moxcms = "0.8"
+rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+ts-rs.workspace = true
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+psf-stacking = { path = "../../shared/psf-stacking", features = ["test-support"] }
+psf-guard-core = { path = "../core", features = ["test-support"] }
+psf-guard-quality = { path = "../quality", features = ["test-support"] }
+psf-guard-workers = { path = "../workers", features = ["test-support"] }
+psf-guard-frames = { path = "../frames", features = ["test-support"] }
+psf-guard-stack-preview = { path = "../stack-preview", features = ["test-support"] }
+tempfile = "3.27"

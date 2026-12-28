@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import type { SkyFrame, SkyMode, SkyView } from '../../utils/skyProjection';
 import {
@@ -14,7 +14,6 @@ import {
   graticule,
   projectedPath,
   projectedPoint,
-  tanPixelToSky,
   toFrame,
   wrap360,
   type LonLat,
@@ -22,7 +21,10 @@ import {
 } from '../../utils/skyProjection';
 import { blendFilterColors, filterColor } from '../../utils/filterColors';
 import { BRIGHT_STARS, CONSTELLATION_LINES, CONSTELLATION_NAMES } from '../../data/skyBackdrop';
+import { withServerUrl } from '../../api/http';
 import { formatHours, formatNight, type ShownTarget } from './skyModel';
+import { matrixOf, onMap, outlinePath, pictureParts, previewCorners, type ToMap } from './skyImages';
+import { dayAdded, showsProjectOf, type PlacedPicture } from './skyPictures';
 import type { PlacedRig } from './liveRigs';
 import './SkyMap.css';
 
@@ -33,12 +35,16 @@ const MAX_ZOOM = 60;
 /** Stack previews are drawn once a field is big enough to show one. */
 const STACKS_FROM_ZOOM = 3;
 
+const NO_PICTURES: PlacedPicture[] = [];
+
 interface Props {
   targets: ShownTarget[];
   frame: SkyFrame;
   mode: SkyMode;
   showBackdrop: boolean;
   showStacks: boolean;
+  /** Finished pictures to draw over the stacks, the topmost last. */
+  pictures?: PlacedPicture[];
   /** Where to start: the zoom and turn remembered from the last visit. */
   initialZoom?: number;
   initialCenter?: { lon: number; lat: number };
@@ -72,41 +78,13 @@ function centredView(k: number): View {
   return { k: zoom, x: (MAP_WIDTH - MAP_WIDTH / zoom) / 2, y: (MAP_HEIGHT - MAP_HEIGHT / zoom) / 2 };
 }
 
-/** The four sky corners of a target's image, image top-left first, clockwise. */
-function imageCorners(item: ShownTarget): LonLat[] | null {
-  const { target } = item;
-  const preview = target.preview;
-  if (!preview || target.ra_deg == null || target.dec_deg == null) return null;
-  if (preview.wcs) {
-    const { width: w, height: h } = preview;
-    return [
-      tanPixelToSky(preview.wcs, 0, 0),
-      tanPixelToSky(preview.wcs, w, 0),
-      tanPixelToSky(preview.wcs, w, h),
-      tanPixelToSky(preview.wcs, 0, h),
-    ];
-  }
-  if (!target.footprint) return null;
-  // North up, east left, turned by the planned rotation: image left is east.
-  const corners = footprintOutline(target.ra_deg, target.dec_deg, { ...target.footprint, vertices: null }, 1);
-  // footprintOutline's rectangle starts at (west, south) and runs (east, south), (east, north), (west, north).
-  const [ws, es, en, wn] = corners;
-  return [en, wn, ws, es];
-}
+/** An image or a part of one wider than this would stretch across the map's seam. */
+const WIDEST_IMAGE = MAP_WIDTH / 3;
 
-/** SVG matrix mapping preview pixels onto the map, fitted to three corners. */
-function imageMatrix(corners: LonLat[], width: number, height: number, view: SkyView): string | null {
-  const projected = corners.map(([ra, dec]) => projectedPoint(ra, dec, view, AT));
-  if (projected.some((point) => !point.visible)) return null;
-  const [p0, p1, , p3] = projected;
-  const a = (p1.x - p0.x) / width;
-  const b = (p1.y - p0.y) / width;
-  const c = (p3.x - p0.x) / height;
-  const d = (p3.y - p0.y) / height;
-  if (![a, b, c, d, p0.x, p0.y].every(Number.isFinite)) return null;
-  // A field across the seam would stretch over the whole map.
-  if (Math.abs(a * width) > MAP_WIDTH / 3 || Math.abs(c * height) > MAP_WIDTH / 3) return null;
-  return `matrix(${a} ${b} ${c} ${d} ${p0.x} ${p0.y})`;
+/** SVG matrix mapping preview pixels onto the map. */
+function imageMatrix(corners: LonLat[], width: number, height: number, toMap: ToMap): string | null {
+  const points = onMap(corners, toMap, WIDEST_IMAGE);
+  return points && matrixOf(points, { left: 0, top: 0, right: width, bottom: height });
 }
 
 export default function SkyMap({
@@ -115,6 +93,7 @@ export default function SkyMap({
   mode,
   showBackdrop,
   showStacks,
+  pictures = NO_PICTURES,
   initialZoom,
   initialCenter,
   onViewChange,
@@ -273,6 +252,14 @@ export default function SkyMap({
 
   const maxSeconds = useMemo(() => targets.reduce((max, item) => Math.max(max, item.seconds), 0), [targets]);
 
+  const toMap = useCallback<ToMap>(
+    ([ra, dec]) => {
+      const at = projectedPoint(ra, dec, sky, AT);
+      return at.visible ? at : null;
+    },
+    [sky]
+  );
+
   const drawn = useMemo(
     () =>
       targets
@@ -288,17 +275,31 @@ export default function SkyMap({
             const outline = footprintOutline(ra, dec, item.target.footprint);
             const path = projectedPath(outline, sky, AT, true);
             if (!path) return null;
-            const corners = imageCorners(item);
+            const corners = previewCorners(item.target);
             const matrix =
               corners && item.target.preview
-                ? imageMatrix(corners, item.target.preview.width, item.target.preview.height, sky)
+                ? imageMatrix(corners, item.target.preview.width, item.target.preview.height, toMap)
                 : null;
             return { item, kind: 'field' as const, path, fill, opacity, at, matrix };
           }
           return { item, kind: 'point' as const, path: '', fill, opacity, at, matrix: null };
         })
         .filter((entry) => entry !== null),
-    [targets, sky, maxSeconds]
+    [targets, sky, toMap, maxSeconds]
+  );
+
+  const placedPictures = useMemo(
+    () =>
+      pictures.flatMap((picture) => {
+        const { width, height } = picture.image;
+        const parts = pictureParts(picture.place.wcs, width, height, toMap, WIDEST_IMAGE);
+        if (!parts) return [];
+        const points = parts.flatMap((part) => part.points);
+        const [xs, ys] = [points.map((point) => point.x), points.map((point) => point.y)];
+        const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+        return [{ picture, parts, box }];
+      }),
+    [pictures, toMap]
   );
 
   const placedRigs = useMemo(
@@ -319,6 +320,22 @@ export default function SkyMap({
     at.y >= view.y - visibleHeight * 0.2 &&
     at.y <= view.y + visibleHeight * 1.2;
   const stacksOn = showStacks && view.k >= STACKS_FROM_ZOOM;
+  const picturesInView =
+    view.k >= STACKS_FROM_ZOOM
+      ? placedPictures.filter(
+          ({ box }) =>
+            box.right >= view.x && box.left <= view.x + visibleWidth && box.bottom >= view.y && box.top <= view.y + visibleHeight
+        )
+      : [];
+  /** The picture drawn over the middle of a target's field, which its stack
+   *  is not drawn under. */
+  const pictureOver = (item: ShownTarget, at: { x: number; y: number }) =>
+    [...picturesInView].reverse().find(
+      ({ picture, parts }) => showsProjectOf(picture, item) && parts.some((part) => isInside(part.points, at))
+    )?.picture;
+
+  const hoveredAt = hovered && drawn.find(({ item }) => item.target.key === hovered.target.key)?.at;
+  const hoveredPicture = hovered && hoveredAt ? pictureOver(hovered, hoveredAt) : undefined;
 
   const track = (event: MouseEvent) => {
     const box = wrapper.current?.getBoundingClientRect();
@@ -427,7 +444,7 @@ export default function SkyMap({
         <g className="sky-targets">
           {drawn.map(({ item, kind, path, fill, opacity, at, matrix }) => {
             const active = hovered?.target.key === item.target.key;
-            const textured = stacksOn && matrix != null && inView(at);
+            const textured = (stacksOn && matrix != null && inView(at)) || !!pictureOver(item, at);
             const shared = {
               className: `sky-target${active ? ' is-active' : ''}${textured ? ' is-textured' : ''}`,
               'data-target': item.target.name,
@@ -464,7 +481,7 @@ export default function SkyMap({
         {stacksOn && (
           <g className="sky-stacks" pointerEvents="none">
             {drawn
-              .filter((entry) => entry.kind === 'field' && entry.matrix && inView(entry.at))
+              .filter((entry) => entry.kind === 'field' && entry.matrix && inView(entry.at) && !pictureOver(entry.item, entry.at))
               .map((entry) => (
                 <g key={`stack-${entry.item.target.key}`} clipPath={`url(#sky-clip-${entry.item.target.key})`}>
                   <image
@@ -478,6 +495,33 @@ export default function SkyMap({
                   />
                 </g>
               ))}
+          </g>
+        )}
+        {picturesInView.length > 0 && (
+          <g className="sky-pictures" pointerEvents="none">
+            {picturesInView.map(({ picture, parts }) => (
+              <g key={picture.id} data-picture={picture.name}>
+                <defs>
+                  <image
+                    id={`sky-picture-${picture.id}`}
+                    href={withServerUrl(picture.image.url)}
+                    width={picture.image.width}
+                    height={picture.image.height}
+                    preserveAspectRatio="none"
+                  />
+                  {parts.map((part, index) => (
+                    <clipPath key={index} id={`sky-picture-${picture.id}-${index}`}>
+                      <path d={outlinePath(part.points)} />
+                    </clipPath>
+                  ))}
+                </defs>
+                {parts.map((part, index) => (
+                  <g key={index} clipPath={`url(#sky-picture-${picture.id}-${index})`}>
+                    <use href={`#sky-picture-${picture.id}`} transform={part.matrix} />
+                  </g>
+                ))}
+              </g>
+            ))}
           </g>
         )}
         {placedRigs.length > 0 && (
@@ -523,9 +567,18 @@ export default function SkyMap({
         </button>
         <span className="sky-zoom-level">{k >= 10 ? `${Math.round(k)}×` : `${k.toFixed(1)}×`}</span>
       </div>
-      {hovered && <TargetCard item={hovered} x={pointer.x} y={pointer.y} width={wrapper.current?.clientWidth ?? 0} />}
+      {hovered && <TargetCard item={hovered} picture={hoveredPicture} x={pointer.x} y={pointer.y} width={wrapper.current?.clientWidth ?? 0} />}
     </div>
   );
+}
+
+/** Whether `at` is inside a four-sided shape whose corners go around it. */
+function isInside(points: { x: number; y: number }[], at: { x: number; y: number }): boolean {
+  const sides = points.map((from, index) => {
+    const to = points[(index + 1) % points.length];
+    return (to.x - from.x) * (at.y - from.y) - (to.y - from.y) * (at.x - from.x);
+  });
+  return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
 }
 
 function Sparkline({ series }: { series: Array<[string, number]> }) {
@@ -545,7 +598,7 @@ function Sparkline({ series }: { series: Array<[string, number]> }) {
   );
 }
 
-function TargetCard({ item, x, y, width }: { item: ShownTarget; x: number; y: number; width: number }) {
+function TargetCard({ item, picture, x, y, width }: { item: ShownTarget; picture?: PlacedPicture; x: number; y: number; width: number }) {
   const { target } = item;
   const total = item.byFilter.reduce((sum, entry) => sum + entry.seconds, 0);
   const flip = width > 0 && x > width * 0.6;
@@ -595,7 +648,13 @@ function TargetCard({ item, x, y, width }: { item: ShownTarget; x: number; y: nu
         {item.firstNight !== item.lastNight ? ` → ${formatNight(item.lastNight)}` : ''}
       </div>
       <div className="sky-card-field">{field}</div>
-      {stack && <div className="sky-card-field">{stack}</div>}
+      {picture ? (
+        <div className="sky-card-field">
+          Finished picture: {picture.name}, added {formatNight(dayAdded(picture))}
+        </div>
+      ) : (
+        stack && <div className="sky-card-field">{stack}</div>
+      )}
       <div className="sky-card-hint">Click to open in Images</div>
     </div>
   );

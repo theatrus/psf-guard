@@ -11,8 +11,10 @@ import type {
 } from '../../api/types';
 import { useAsyncImage } from '../../hooks/useAsyncImage';
 import { studioLink } from '../../utils/studioLink';
+import { picturesOfProject, refreshFinishedPictures, useFinishedPictures } from '../finishedPictures/pictureQueries';
 import { useOpenInStudio } from '../../utils/useOpenInStudio';
 import { PROCESSING_SETUPS_QUERY_KEY } from './defaultColorSetup';
+import { studioDocumentsKey, useStudioDocuments } from './studioDocumentsQuery';
 import { studioPicturePath } from '../studioPicture/rows';
 import { groupByTarget } from './studioDocumentGroups';
 
@@ -167,11 +169,8 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId, t
     queryFn: () => apiClient.getTargets(dbId, projectId),
     enabled: !known,
   });
-  const queryKey = ['studioDocuments', dbId, projectId];
-  const documents = useQuery({
-    queryKey,
-    queryFn: () => apiClient.getStudioDocuments(dbId, projectId),
-  });
+  const queryKey = studioDocumentsKey(dbId, projectId);
+  const documents = useStudioDocuments(dbId, projectId);
   const [status, setStatus] = useState<{ id: string; text: string; error: boolean } | null>(null);
   const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -187,6 +186,19 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId, t
     onSuccess: () => {
       setRenaming(null);
       void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (error, { id }) => setStatus({ id, text: errorMessage(error), error: true }),
+  });
+  const finished = picturesOfProject(useFinishedPictures().data, dbId, projectId);
+  const finish = useMutation({
+    mutationFn: (document: StudioDocumentSummary) => apiClient.addStudioFinishedPicture({
+      catalog: dbId,
+      project_id: projectId,
+      document_id: document.id,
+    }),
+    onSuccess: (_, { id }) => {
+      setStatus({ id, text: 'Added to Finished pictures. The Sky shows it once its place is found.', error: false });
+      void refreshFinishedPictures(queryClient);
     },
     onError: (error, { id }) => setStatus({ id, text: errorMessage(error), error: true }),
   });
@@ -368,6 +380,17 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId, t
                     title="Saves the document's steps as a Color processing setup, which color previews can start from. Works when every step is one PSF Guard's color pipeline runs."
                   >
                     Save as a Color setup
+                  </button>
+                )}
+                {canWrite && !finished.some((picture) => picture.studio?.document_id === document.id) && (
+                  <button
+                    type="button"
+                    className="stack-preview-card-action"
+                    onClick={() => finish.mutate(document)}
+                    disabled={finish.isPending}
+                    title="Add to Finished pictures, which the Sky shows"
+                  >
+                    Use as finished picture
                   </button>
                 )}
                 {canWrite && renaming?.id !== document.id && (

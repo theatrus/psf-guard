@@ -17,6 +17,7 @@ import { transferApi } from './endpoints/transfer';
 import { directorApi } from './endpoints/director';
 import { workersApi } from './endpoints/workers';
 import { backupsApi } from './endpoints/backups';
+import { finishedPicturesApi } from './endpoints/finishedPictures';
 import { fusionApi } from './endpoints/fusion';
 
 export { CollaborationRequestError, wbppStackLogUrl } from './http';
@@ -40,5 +41,6 @@ export const apiClient = {
   ...directorApi,
   ...workersApi,
   ...backupsApi,
+  ...finishedPicturesApi,
   ...fusionApi,
 };

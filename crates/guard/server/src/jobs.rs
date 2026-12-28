@@ -100,6 +100,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         osc_splits: state.jobs.stack_previews.osc_splits_under_way(),
         studio_pictures: state.jobs.stack_previews.studio_rows(),
         fusions: psf_guard_fusion::view::jobs(&**state),
+        finished_pictures: psf_guard_finished_pictures::view::jobs(&**state),
         planning_pushes: if manages {
             psf_guard_director::resends_under_way(state)
         } else {

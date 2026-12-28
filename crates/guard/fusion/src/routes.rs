@@ -5,7 +5,7 @@ use crate::matching::{candidates, propose, refuse_copies, Candidate};
 use crate::model::{
     FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, LeftOutSource, Member,
 };
-use crate::sources::{find, project_guid};
+use crate::sources::find;
 use crate::store::FusionError;
 use crate::together::{together, ProjectsTogether};
 use crate::view::{self, FusedMemberView, FusedProjectSummary, FusedProjectView, FusionUse};
@@ -14,6 +14,7 @@ use axum::response::Response;
 use axum::{Json, Router};
 use psf_guard_api::error::AppError;
 use psf_guard_api::response::ApiResponse;
+use psf_guard_stack_preview::catalog::project_guid;
 use psf_guard_stack_preview::made_elsewhere::OutsideFiles;
 use psf_guard_stack_preview::{
     stack_fits_response, stack_png_response, StackPreviewImageQuery, StackPreviewImageSize,

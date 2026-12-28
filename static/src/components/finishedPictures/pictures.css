@@ -1,0 +1,143 @@
+/* A project's finished pictures, and the dialog that places one by hand. */
+
+.finished-pictures {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.8rem;
+  background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
+  border: 1px solid var(--color-primary-alpha-20);
+  border-radius: 8px;
+}
+
+.finished-pictures-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.finished-pictures-heading h3 {
+  margin: 0 0 0.15rem;
+  font-size: 1rem;
+}
+
+.finished-pictures-heading p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
+}
+
+.finished-pictures > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finished-picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-border-secondary);
+}
+
+.finished-picture > img,
+.finished-picture-empty {
+  flex: none;
+  width: 9rem;
+  height: 6rem;
+  border-radius: 0.25rem;
+  object-fit: cover;
+  background: var(--color-bg-primary);
+}
+
+.finished-picture-main {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.finished-picture-main form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.finished-picture-note {
+  color: var(--state-attention-fg);
+}
+
+.finished-picture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.finished-picture-actions a {
+  text-decoration: none;
+}
+
+.place-picture-hint {
+  margin: 0 0 0.6rem;
+  color: var(--color-text-secondary);
+}
+
+.place-picture-map {
+  display: block;
+  width: min(100%, 44vh);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-bg-primary);
+  cursor: move;
+  touch-action: none;
+}
+
+.place-picture-field {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+}
+
+.place-picture-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 1.2rem;
+  margin: 0.8rem 0;
+}
+
+.place-picture-controls label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.place-picture-controls .place-picture-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.place-picture-number input {
+  width: 6rem;
+  margin-right: 0.25rem;
+}
+
+.place-picture-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.place-picture-actions .action-button {
+  flex: 0 0 auto;
+}

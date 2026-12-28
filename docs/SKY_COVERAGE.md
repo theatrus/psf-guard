@@ -48,6 +48,51 @@ east left), which can be flipped.
 
 ![Zoomed in on the Iris Nebula: the color stack drawn inside its solved outline](sky-coverage-zoomed.jpg)
 
+## Show a finished picture
+
+Add a picture you have processed to its project, and the Sky draws it over the
+project's stacks:
+
+1. Open the project's **Stacks** page, or the page of a
+   [fused project](STACKING_PREVIEWS.md#fuse-projects-of-several-rigs).
+2. Under **Finished pictures**, click **Add picture** and choose a JPEG, PNG
+   or TIFF file of up to 4 GB. To use a picture saved from PSF Studio, click
+   **Use as finished picture** beside it under **PSF Studio documents**.
+3. PSF Guard matches the picture's stars to the star catalog to find its place
+   on the sky. The picture may be cropped, resized, turned or mirrored. The
+   job line shows the progress.
+4. Click **Show on Sky**.
+
+Finding the place needs the star catalog and the blind index under
+**Settings → Storage & backups → Reference catalogs**. If the place is not
+found, which a picture without stars never allows, click **Place by hand**:
+drag the picture onto the project's stacks, and set its width, turn and
+**Mirrored**. **Adjust place** changes a place that was found.
+
+Zoomed in past 3×, the Sky draws the picture once for the whole project. The
+stacks of fields whose middle is under the picture are hidden; the project's
+other stacks stay. A project can have several pictures, and the newest is on
+top. Clear **Finished pictures** above the map to see the stacks again.
+
+- A fused project's picture stands for the stacks of all its rigs' projects.
+- The picture is hidden when the rig, filter and night choices leave none of
+  its project's targets on the map.
+- When the timeline ends before the day the picture was added, the map shows
+  the stacks.
+- Hours, frames and sky area do not include the picture.
+
+**Replace** puts another file in the picture's place, and **Update** copies
+the newest revision of a PSF Studio picture. Saving that picture again does
+not change the Sky: a notice under **Finished pictures** shows that a newer
+revision exists until you click **Update**. PSF Guard keeps the original file, which
+**Download** gives back, in the `finished-pictures` folder beside the database
+registry. **Remove** deletes PSF Guard's copy. Deleting a project leaves its
+pictures in that folder, where no page lists them. A [full
+backup](BACKUPS.md#finished-pictures) contains the images the Sky shows,
+without the original files.
+
+## Field sizes
+
 The field size comes from the best source at hand:
 
 - **from a plate solve** when PSF Guard has solved one of the target's

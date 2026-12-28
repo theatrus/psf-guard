@@ -1042,6 +1042,51 @@ fn fused_projects_link_to_their_page_and_can_be_stopped() {
 }
 
 #[test]
+fn a_finished_picture_links_to_its_project_and_can_be_stopped() {
+    let picture = |catalog: &str, project: &str, queued| {
+        psf_guard_finished_pictures::view::FinishedPictureView {
+            id: Default::default(),
+            catalog: catalog.into(),
+            project_id: ProjectId(4),
+            project: project.into(),
+            projects: Vec::new(),
+            name: "Final".into(),
+            file: None,
+            studio: None,
+            added_at: 0,
+            added_by: "this computer".into(),
+            image: None,
+            place: None,
+            problem: None,
+            job: Some(psf_guard_finished_pictures::job::FinishedPictureJob {
+                queued,
+                doing: "Matching its stars".into(),
+                stopping: false,
+            }),
+        }
+    };
+    let fused = psf_guard_fusion::model::FusedProjectId::new().to_string();
+    let rows = row_list(&Snapshot {
+        finished_pictures: vec![
+            picture("rig", "one", false),
+            picture("fusion", &fused, true),
+        ],
+        ..Snapshot::default()
+    });
+    assert_eq!(rows[0].title, "Placing a finished picture");
+    assert_eq!((rows[0].scope.as_str(), rows[0].stoppable), ("Final", true));
+    assert_eq!(rows[0].status, RowStatus::Running);
+    let link = rows[0].link.clone().unwrap();
+    assert_eq!(
+        (link.db.as_deref(), link.project),
+        (Some("rig"), Some(ProjectId(4)))
+    );
+    assert_eq!(rows[1].status, RowStatus::Queued);
+    let link = rows[1].link.clone().unwrap();
+    assert_eq!((link.db, link.params), (None, vec![("id".into(), fused)]));
+}
+
+#[test]
 fn catalog_installs_show_bytes_or_files() {
     let progress = CatalogInstallProgress {
         running: true,

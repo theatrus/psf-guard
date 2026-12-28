@@ -6,6 +6,12 @@
 
 ## Changes
 
+- Add a finished picture to a project, as a JPEG, PNG or TIFF file or from PSF
+  Studio, and the [Sky](../SKY_COVERAGE.md#show-a-finished-picture) shows it over
+  the project's stacks. PSF Guard finds its place from its stars, or you place it
+  by hand. (#1408)
+- **Save PNG** on the Sky now includes the stacks and finished pictures that the
+  map shows. (#1408)
 - **Rigs › Live** shows the running rigs first, on larger cards. The other
   rigs follow on smaller cards under **Not running**.
 - A rig that is offline is shown in gray instead of red, on **Rigs › Live**

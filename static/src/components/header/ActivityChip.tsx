@@ -98,6 +98,7 @@ function runAction(action: ActivityAction): Promise<unknown> {
   if (control.kind === 'license-check') return apiClient.stopRcAstroLicenseCheck(control.key);
   if (control.kind === 'studio-home') return apiClient.stopStudioHomeMove(control.dbId);
   if (control.kind === 'fusion') return apiClient.stopFusing(control.projectId);
+  if (control.kind === 'finished-picture') return apiClient.stopFinishedPicture(control.pictureId);
   return apiClient.removeQueuedWbppRun(control.dbId, control.queueId);
 }
 

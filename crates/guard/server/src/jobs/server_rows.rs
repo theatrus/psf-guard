@@ -9,7 +9,7 @@ use psf_guard_installs::catalog_install::{CatalogInstallPreset, CatalogInstallPr
 use psf_stacking::ids::DatabaseId;
 use serde_json::Value;
 
-use super::row::{JobRow, RowControl, RowKind, RowLink, RowStatus};
+use super::row::{JobRow, LinkView, RowControl, RowKind, RowLink, RowStatus};
 use super::state::TsSyncJob;
 use crate::previews::{PreviewKind, PreviewRun};
 
@@ -153,6 +153,41 @@ pub(super) fn fusion_row(
         )
     }
     .automatic(job.automatic)
+}
+
+/// A finished picture being read or placed on the sky, or waiting for
+/// another one.
+pub(super) fn finished_picture_row(
+    picture: &psf_guard_finished_pictures::view::FinishedPictureView,
+) -> Option<JobRow> {
+    let job = picture.job.as_ref()?;
+    let link = if picture.catalog.as_str() == psf_guard_core::slug::FUSION {
+        picture.project.parse().ok().map(RowLink::fused)
+    } else {
+        Some(RowLink {
+            project: Some(picture.project_id),
+            ..RowLink::view(LinkView::Stacks, &picture.catalog)
+        })
+    };
+    Some(JobRow {
+        detail: job.doing.clone(),
+        status: if job.queued {
+            RowStatus::Queued
+        } else {
+            RowStatus::Running
+        },
+        control: Some(RowControl::FinishedPicture {
+            picture_id: picture.id,
+        }),
+        stoppable: !job.stopping,
+        link,
+        ..JobRow::new(
+            format!("finished-picture:{}", picture.id),
+            RowKind::FinishedPicture,
+            "Placing a finished picture",
+            &picture.name,
+        )
+    })
 }
 
 /// A backup: a person's from Settings, or the schedule's, which pauses for
