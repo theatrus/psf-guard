@@ -37,6 +37,19 @@ Anything else WBPP takes can ride along: the run dialog has a box for more
 appended to `PARAMS`. WBPP prints its full list with Alt+A in its dialog,
 or with `automationMode=true,paramList` on the command line.
 
+## Overscan
+
+WBPP runs and exported scripts use the optical area and bias region from
+[your rig’s overscan settings](CALIBRATION_LIBRARY.md#overscan). If no
+setting matches, PSF Guard reads the frame's
+overscan sections from its header. With no bias region, WBPP only trims
+the frame to the optical area.
+
+WBPP applies one setup to all lights and calibration frames. Run different
+readouts separately. For one bias region, choose **One median per frame**.
+Stack in PSF Guard if you need a combined median from multiple regions
+or a separate correction for each row or column.
+
 ## Calibration frames
 
 An export and a run hand WBPP the calibration frames a PSF Guard stack would

@@ -183,11 +183,21 @@ pub fn viewer_area(
 /// rig's setting, else the frame's own section cards. `None` for a frame
 /// with neither, and for a header that cannot be read.
 pub fn for_path(path: &Path) -> Option<FrameOverscan> {
-    let meta = crate::frame_headers::read_frame_meta(path);
+    read_with_overscan(path).1
+}
+
+/// Read a frame for matching and overscan correction in a single pass.
+pub fn read_with_overscan(path: &Path) -> (FrameMeta, Option<FrameOverscan>) {
+    let (meta, cards) = crate::frame_headers::read_meta_and_cards(path, path);
+    let overscan = resolve(&meta, &cards);
+    (meta, overscan)
+}
+
+fn resolve(meta: &FrameMeta, cards: &[(String, seiza_fits::HeaderValue)]) -> Option<FrameOverscan> {
     if !meta.readable {
         return None;
     }
-    if let Some(setting) = rig_setting(&meta) {
+    if let Some(setting) = rig_setting(meta) {
         return Some(FrameOverscan {
             geometry: setting.geometry(),
             source: OverscanSource::Rig,
@@ -195,9 +205,7 @@ pub fn for_path(path: &Path) -> Option<FrameOverscan> {
         });
     }
     let (width, height) = (meta.width?, meta.height?);
-    let header =
-        seiza_image_io::read_header_as(path, seiza_image_io::Format::astronomy(path)).ok()?;
-    match Overscan::from_headers(&header.cards, width as usize, height as usize) {
+    match Overscan::from_headers(cards, width as usize, height as usize) {
         Ok(Some(geometry)) => Some(FrameOverscan {
             geometry,
             source: OverscanSource::Headers,
@@ -207,7 +215,7 @@ pub fn for_path(path: &Path) -> Option<FrameOverscan> {
         Err(error) => {
             tracing::warn!(
                 "ignoring the overscan sections in {}: {error}",
-                path.display()
+                meta.path.display()
             );
             None
         }

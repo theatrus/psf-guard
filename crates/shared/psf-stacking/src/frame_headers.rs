@@ -139,6 +139,14 @@ pub fn read_frame_meta(path: &Path) -> FrameMeta {
 /// such as the temporary a remote upload streams into. `declared` picks the
 /// decoder; `path` supplies the bytes.
 pub fn read_frame_meta_named(path: &Path, declared: &Path) -> FrameMeta {
+    read_meta_and_cards(path, declared).0
+}
+
+/// Keep the original cards for calibration without reopening the frame.
+pub(crate) fn read_meta_and_cards(
+    path: &Path,
+    declared: &Path,
+) -> (FrameMeta, Vec<(String, HeaderValue)>) {
     let mut meta = FrameMeta {
         path: path.to_path_buf(),
         ..Default::default()
@@ -146,7 +154,7 @@ pub fn read_frame_meta_named(path: &Path, declared: &Path) -> FrameMeta {
     let Ok(header) =
         seiza_image_io::read_header_as(path, seiza_image_io::Format::astronomy(declared))
     else {
-        return meta;
+        return (meta, Vec::new());
     };
     meta.readable = true;
     meta.class = crate::image_io::classify_frame(path, declared, &header);
@@ -272,7 +280,7 @@ pub fn read_frame_meta_named(path: &Path, declared: &Path) -> FrameMeta {
         &["SITELONG", "SITELON", "LONG-OBS", "OBSGEO-L"],
         parse_longitude_deg,
     );
-    meta
+    (meta, headers)
 }
 
 fn value_text(value: &HeaderValue) -> Option<&str> {

@@ -6,6 +6,9 @@
 
 ## Changes
 
+- WBPP runs and exported scripts now use the overscan crop and single
+  per-frame bias region from the rig settings or frame headers.
+
 - PSF Studio Steps videos show the starting slider positions and values
   on the before picture. The sliders move with the transition to the
   edited picture in both the preview and the exported video.
