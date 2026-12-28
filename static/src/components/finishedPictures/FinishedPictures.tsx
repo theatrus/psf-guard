@@ -6,6 +6,7 @@ import { withServerUrl } from '../../api/http';
 import type { FinishedPictureView } from '../../api/types';
 import { useAccess } from '../../auth/access';
 import { rememberSkyView, recallSkyView } from '../sky/skyViewMemory';
+import { useStudioDocuments } from '../stacks/studioDocumentsQuery';
 import { toFrame } from '../../utils/skyProjection';
 import PlacePictureDialog from './PlacePictureDialog';
 import { PICTURE_FILES, picturesOfProject, placeText, refreshFinishedPictures, useFinishedPictures } from './pictureQueries';
@@ -124,6 +125,8 @@ function PictureRow({ picture, canWrite }: { picture: FinishedPictureView; canWr
     },
   });
   const { image, place, job, studio } = picture;
+  const documents = useStudioDocuments(picture.catalog, picture.project_id, !!studio);
+  const newest = documents.data?.find((document) => document.id === studio?.document_id)?.revision;
   const placed = place?.placed;
   const busy = run.isPending || replace.isPending;
   const error = run.error ?? replace.error;
@@ -170,6 +173,12 @@ function PictureRow({ picture, canWrite }: { picture: FinishedPictureView; canWr
           </span>
         )}
         {!job && picture.problem && <span className="finished-picture-note">{picture.problem}</span>}
+        {!job && studio?.revision !== undefined && newest !== undefined && newest > studio.revision && (
+          <span className="finished-picture-note">
+            This is a copy of revision {studio.revision}. Revision {newest} is newer.
+            {canWrite && ' Click Update to copy it.'}
+          </span>
+        )}
         {studio && studio.left_out.length > 0 && (
           <span className="finished-picture-note">Not drawn on the server: {studio.left_out.join(', ')}</span>
         )}

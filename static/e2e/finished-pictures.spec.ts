@@ -93,6 +93,13 @@ test("a PSF Studio picture's export becomes a finished picture", async ({ page, 
   await expect(nebula).toContainText('From PSF Studio');
   await expect(nebula).toContainText('8 × 6 pixels', { timeout: 15_000 });
   await expect(use).toHaveCount(0);
+
+  // A later revision leaves the picture as it is until Update is clicked.
+  await expect(nebula).not.toContainText('Revision 2');
+  const again = await request.put(`${base}/${id}`, { data: { base_revision: 1, document } });
+  expect(again.ok(), await again.text()).toBe(true);
+  await page.reload();
+  await expect(nebula).toContainText('This is a copy of revision 1. Revision 2 is newer.');
   await expect(nebula.getByRole('button', { name: 'Update' })).toBeEnabled();
   await request.delete(`${base}/${id}`);
 });

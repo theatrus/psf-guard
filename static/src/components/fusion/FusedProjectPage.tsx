@@ -8,6 +8,7 @@ import { httpStatus } from '../../utils/httpStatus';
 import Dialog from '../shared/Dialog';
 import StackColorPreviewPanel from '../stacks/StackColorPreviewPanel';
 import StudioDocuments from '../stacks/StudioDocuments';
+import { useStudioDocuments } from '../stacks/studioDocumentsQuery';
 import FinishedPictures from '../finishedPictures/FinishedPictures';
 import FusedProjectDialog from './FusedProjectDialog';
 import FusedStackCard from './FusedStackCard';
@@ -53,10 +54,7 @@ function Stacks({ view }: { view: FusedProjectView }) {
 /** The project's PSF Studio pictures stay on the server when it is deleted,
  *  where no page lists them. */
 function PicturesLeft({ project }: { project: number }) {
-  const pictures = useQuery({
-    queryKey: ['studioDocuments', FUSION_DB, project],
-    queryFn: () => apiClient.getStudioDocuments(FUSION_DB, project),
-  });
+  const pictures = useStudioDocuments(FUSION_DB, project);
   const count = pictures.data?.length ?? 0;
   if (count === 0) return null;
   return (

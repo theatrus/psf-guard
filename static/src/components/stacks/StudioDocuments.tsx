@@ -14,6 +14,7 @@ import { studioLink } from '../../utils/studioLink';
 import { picturesOfProject, refreshFinishedPictures, useFinishedPictures } from '../finishedPictures/pictureQueries';
 import { useOpenInStudio } from '../../utils/useOpenInStudio';
 import { PROCESSING_SETUPS_QUERY_KEY } from './defaultColorSetup';
+import { studioDocumentsKey, useStudioDocuments } from './studioDocumentsQuery';
 import { studioPicturePath } from '../studioPicture/rows';
 import { groupByTarget } from './studioDocumentGroups';
 
@@ -168,11 +169,8 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId, t
     queryFn: () => apiClient.getTargets(dbId, projectId),
     enabled: !known,
   });
-  const queryKey = ['studioDocuments', dbId, projectId];
-  const documents = useQuery({
-    queryKey,
-    queryFn: () => apiClient.getStudioDocuments(dbId, projectId),
-  });
+  const queryKey = studioDocumentsKey(dbId, projectId);
+  const documents = useStudioDocuments(dbId, projectId);
   const [status, setStatus] = useState<{ id: string; text: string; error: boolean } | null>(null);
   const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);

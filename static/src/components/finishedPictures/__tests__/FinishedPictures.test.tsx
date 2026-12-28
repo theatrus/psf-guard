@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   addStudioFinishedPicture: vi.fn(),
   placeFinishedPicture: vi.fn(),
   removeFinishedPicture: vi.fn(),
+  getStudioDocuments: vi.fn(),
 }));
 const access = vi.hoisted(() => ({ canWrite: true }));
 vi.mock('../../../api/client', () => ({ apiClient: api }));
@@ -67,6 +68,18 @@ describe('Finished pictures', () => {
     fireEvent.change(screen.getByLabelText('Picture file to add'), { target: { files: [file] } });
     expect(await screen.findByRole('alert')).toHaveTextContent('A finished picture is a JPEG, PNG or TIFF file');
     expect(api.addFinishedPicture).toHaveBeenCalledWith({ catalog: 'rig', project_id: 1 }, file, expect.any(Function));
+  });
+
+  it('tells when PSF Studio has a newer revision, until it is copied', async () => {
+    const studio = (revision: number) => picture({ place: byStars(), studio: { document_id: 'doc', revision, left_out: [] } });
+    api.getStudioDocuments.mockResolvedValue([{ id: 'other', revision: 9 }, { id: 'doc', revision: 4 }]);
+    api.getFinishedPictures.mockResolvedValue([studio(3)]);
+    api.addStudioFinishedPicture.mockImplementation(async () => { api.getFinishedPictures.mockResolvedValue([studio(4)]); });
+    show();
+    expect(await screen.findByText(/This is a copy of revision 3\. Revision 4 is newer\. Click Update to copy it\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(screen.queryByText(/This is a copy of revision/)).toBeNull());
+    expect(api.addStudioFinishedPicture).toHaveBeenCalledWith({ catalog: 'rig', project_id: 1, document_id: 'doc', replaces: 'one' });
   });
 
   it('explains a place that was not found, or is far from the project', async () => {

@@ -81,12 +81,14 @@ top. Clear **Finished pictures** above the map to see the stacks again.
   the stacks.
 - Hours, frames and sky area do not include the picture.
 
-**Replace** puts another file in the picture's place, and **Update** copies the
-newest revision of a PSF Studio picture. PSF Guard keeps the original file,
-which **Download** gives back, in the `finished-pictures` folder beside the
-database registry. **Remove** deletes PSF Guard's copy. Deleting a project
-leaves its pictures in that folder, where no page lists them. A
-[full backup](BACKUPS.md#finished-pictures) contains the images the Sky shows,
+**Replace** puts another file in the picture's place, and **Update** copies
+the newest revision of a PSF Studio picture. Saving that picture again does
+not change the Sky: a notice under **Finished pictures** shows that a newer
+revision exists until you click **Update**. PSF Guard keeps the original file, which
+**Download** gives back, in the `finished-pictures` folder beside the database
+registry. **Remove** deletes PSF Guard's copy. Deleting a project leaves its
+pictures in that folder, where no page lists them. A [full
+backup](BACKUPS.md#finished-pictures) contains the images the Sky shows,
 without the original files.
 
 ## Field sizes
