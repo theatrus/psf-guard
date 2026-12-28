@@ -3408,14 +3408,39 @@ A key frame follows what its step edits:
   gray, up to that step. This is what the canvas shows when you select
   the step under its input.
 - An edit that belongs to one layer shows that layer alone.
-- A step of a group of inputs, of every input, or of the whole picture
-  shows the whole picture up to that step. So do the stacked picture and
+- **Star stretch** shows the stars alone in color when a layer group
+  combines the same RGB star inputs. Set **Before s** above zero to
+  compare the unstretched stars with the stretched stars. If no group
+  matches, Studio shows the whole picture.
+- Other steps on a group of inputs, on every input or on the whole picture
+  show the whole picture up to that step. So do the stacked picture and
   the finished picture.
 
 To show the whole picture at a step of one input or one layer, select
 the key frame and choose **Whole picture** under **View**. **What the
 step edits** follows the step again. PSF Studio draws the picture the
 first time a key frame needs it.
+
+### Show a mask and its effect
+
+When Studio plans a **Steps** video, it adds a key frame for the mask
+before the edit if there is room. White selects the full effect, black
+protects the picture and gray applies part of the change. Studio can show
+painted and shared layer masks, clipping and brightness masks on
+adjustment layers.
+
+For example, add **Saturation** to the Iris Nebula and choose **Mask by
+brightness**. Studio reads the brightness of the picture beneath the
+adjustment. The Iris video uses **From** 0.000, **To** 0.035 and
+**Softness** 0.085. The darkest sky receives the full saturation change.
+The effect fades to zero at 0.120, leaving the bright core in color.
+The video lists those values when settings are on.
+
+To add a mask to a saved video, select the adjustment under **Video →
+Steps** and click **Add**. Select the first of the two key frames and
+turn on **Show mask**. On the second, leave **Show mask** off and set
+**Before s** above zero. Keep the same zoom and center on both frames
+so viewers can compare the mask, the original picture and the result.
 
 ### See a step's picture before and after
 

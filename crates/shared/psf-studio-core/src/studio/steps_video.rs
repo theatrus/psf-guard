@@ -43,8 +43,8 @@ pub enum ShownUpTo {
 pub enum KeyView {
     /// What the key frame's step edits, as the canvas shows it while a
     /// person edits the step: one input in gray, or one layer alone. A
-    /// step on a group of inputs, on every input or on the whole picture
-    /// shows the whole picture.
+    /// grouped Star stretch follows its star group. Other grouped or
+    /// global steps show the whole picture.
     #[default]
     Edited,
     /// The whole picture.
@@ -82,10 +82,12 @@ pub enum KeyPicture {
     /// the last of its point's, and a step that is gone reads as the
     /// finished picture, so two key frames of one picture are equal.
     Whole(ShownUpTo),
+    /// The group that combines the stretched star inputs, in isolation.
+    Stars { layer: Uuid, up_to: ShownUpTo },
     /// What a canvas pane shows at this place: one input in gray, or one
     /// layer alone.
     Place(Place),
-    /// One of the two above, with each input that no step has stretched
+    /// A picture with each input that no step has stretched
     /// yet drawn as it is, without the automatic stretch. A key frame of a
     /// stretch shows this first ([`KeysShown::befores`]), so the video
     /// goes from the input as it was to the input stretched. Under the
@@ -368,6 +370,9 @@ pub struct StepKey {
     /// picture.
     #[serde(default)]
     pub view: KeyView,
+    /// Show the layer mask in its own frame, before the effect.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask: bool,
     /// The pixel of the picture the frame centers, in the document's
     /// pixels. `None` is the middle of the picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -463,6 +468,7 @@ impl StepKey {
             id: Uuid::new_v4(),
             shows,
             view: KeyView::default(),
+            mask: false,
             aim: None,
             zoom: 1.0,
             travel: 1.0,
@@ -477,6 +483,9 @@ impl StepKey {
     /// [`Self::before`] for a key frame of a step, and none for the
     /// stacks and the finished picture.
     pub fn before_seconds(&self) -> f32 {
+        if self.mask {
+            return 0.0;
+        }
         match self.shows {
             ShownUpTo::Step(_) => self.before.max(0.0),
             ShownUpTo::Stacks | ShownUpTo::Finished => 0.0,
@@ -571,6 +580,10 @@ enum Edited {
     /// A group of inputs, every input, an adjustment of the layers
     /// beneath it, or the finished picture.
     Picture,
+    /// Keep the selection and its effect separate from adjacent edits.
+    MaskedAdjustment(Uuid),
+    /// A group of stars can be viewed independently from the nebula.
+    Stars(Uuid),
     /// One input.
     Input(String),
     /// One layer's own edit.
@@ -667,6 +680,7 @@ impl StepsVideo {
 
     /// [`Self::planned`] with the steps grouped as `detail` says.
     ///
+    /// A mask gets a key frame before its effect when space permits.
     /// With `each_setting`, a point whose steps have changed settings the
     /// picture can be drawn without ([`Document::setting_changes`]) gets
     /// one key frame of its steps as they were added, and one more for
@@ -724,6 +738,17 @@ impl StepsVideo {
             // Each later point and the finished picture keep a key frame:
             // a point whose changes do not fit beside them has one.
             let after = points.len() - at;
+            // Leave room for the effect and every remaining point.
+            if keys.len() + 1 + after < Self::MOST_KEYS
+                && document.step_key_mask(key.shows).is_some()
+            {
+                keys.push(StepKey {
+                    id: Uuid::from_u128(point.last().as_u128() ^ 0x5eed_0001),
+                    mask: true,
+                    before: 0.0,
+                    ..key.clone()
+                });
+            }
             let changes = match keys.len() + 1 + changes + after <= Self::MOST_KEYS {
                 true => changes,
                 false => 0,
@@ -842,6 +867,16 @@ impl StepsVideo {
     /// name of its step's point, or of the stacks. The finished picture
     /// has none.
     pub fn shown_name(&self, document: &Document, at: usize) -> String {
+        if let Some(key) = self.keys.get(at)
+            && key.mask
+            && let Some(id) = document.step_key_mask(key.shows)
+        {
+            return document
+                .layers()
+                .iter()
+                .find(|layer| layer.id == id)
+                .map_or_else(String::new, |layer| format!("Mask · {}", layer.name));
+        }
         match self.keys.get(at).map(|key| key.shows) {
             Some(ShownUpTo::Stacks) => STACKS_NAME.to_string(),
             Some(ShownUpTo::Step(step)) => document
@@ -951,7 +986,10 @@ fn with_settings_made(
 /// The picture `key` is drawn from, in `document`, whose points are
 /// `points`.
 fn key_picture(document: &Document, points: &[StepPoint], key: &StepKey) -> KeyPicture {
-    let picture = key_view(points, key);
+    let picture = key_view(document, points, key);
+    if key.mask {
+        return picture;
+    }
     match (key.settings_made, key_point(points, key)) {
         (Some(made), Some(point)) => with_settings_made(document, point, picture, made),
         _ => picture,
@@ -972,6 +1010,37 @@ fn key_settings(
     key: &StepKey,
     shown: SettingsShown,
 ) -> Vec<KeySetting> {
+    if key.mask && shown != SettingsShown::Off {
+        let Some(id) = document.step_key_mask(key.shows) else {
+            return Vec::new();
+        };
+        let Some(super::MaskRecord::Range { low, high, feather }) = document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .and_then(|layer| layer.mask.as_ref())
+        else {
+            return Vec::new();
+        };
+        let controls = super::range_mask_controls();
+        return [("low", low), ("high", high), ("feather", feather)]
+            .into_iter()
+            .map(|(label, value)| {
+                let value =
+                    SettingValue::Word(if label == "high" && *value >= super::RANGE_BRIGHTEST {
+                        "the brightest".into()
+                    } else {
+                        format!("{value:.3}")
+                    });
+                KeySetting {
+                    label: super::control_label(&controls, label),
+                    from: value.clone(),
+                    to: value,
+                    state: SettingState::Changed,
+                }
+            })
+            .collect();
+    }
     let Some(point) = key_point(points, key).filter(|_| shown != SettingsShown::Off) else {
         return Vec::new();
     };
@@ -1060,13 +1129,26 @@ fn key_settings(
 /// The view `key` shows of a document whose points are `points`: the
 /// picture it is drawn from when every change to its steps' settings is
 /// made.
-fn key_view(points: &[StepPoint], key: &StepKey) -> KeyPicture {
+fn key_view(document: &Document, points: &[StepPoint], key: &StepKey) -> KeyPicture {
     let ShownUpTo::Step(step) = key.shows else {
         return KeyPicture::Whole(key.shows);
     };
     let Some(point) = points.iter().find(|point| point.steps.contains(&step)) else {
         return KeyPicture::Whole(ShownUpTo::Finished);
     };
+    if key.mask
+        && let Some(layer) = document.step_key_mask(key.shows)
+    {
+        return KeyPicture::Place(Place::LayerMask(layer));
+    }
+    if key.view == KeyView::Edited
+        && let Some(layer) = document.star_group(step)
+    {
+        return KeyPicture::Stars {
+            layer,
+            up_to: key.shows,
+        };
+    }
     match (&point.place, key.view) {
         (Some(Place::Input { channel, .. }), KeyView::Edited) => KeyPicture::Place(Place::Input {
             channel: channel.clone(),
@@ -1103,10 +1185,23 @@ fn key_before(document: &Document, points: &[StepPoint], key: &StepKey) -> Optio
             return Some(with_settings_made(
                 document,
                 point,
-                key_view(points, key),
+                key_view(document, points, key),
                 earlier,
             ));
         }
+    }
+    if key.view == KeyView::Edited
+        && let Some(layer) = document.star_group(step)
+    {
+        let run = document.steps_in_run_order();
+        let at = run.iter().position(|row| row.id == step)?;
+        let up_to = at
+            .checked_sub(1)
+            .map_or(ShownUpTo::Stacks, |i| ShownUpTo::Step(run[i].id));
+        return Some(KeyPicture::Unstretched(Box::new(KeyPicture::Stars {
+            layer,
+            up_to,
+        })));
     }
     let first = point.first();
     let on = |id: &Uuid| document.step(*id).is_some_and(|(_, step)| step.enabled);
@@ -1218,7 +1313,9 @@ fn keys_befores(
         .zip(&befores)
         .enumerate()
         .filter(|(_, (key, _))| stretches(key))
-        .filter_map(|(at, (key, before))| Some((at, before.as_ref()?, key_view(points, key))))
+        .filter_map(|(at, (key, before))| {
+            Some((at, before.as_ref()?, key_view(document, points, key)))
+        })
         .collect();
     if pairs.is_empty() {
         return befores;
@@ -1255,7 +1352,9 @@ fn keys_befores(
                 .and_then(|at| of_wholes.get(at).cloned())
                 .unwrap_or_default(),
             KeyPicture::Place(place) => drawn_with_the_view_stretch(&plan(document, &place.view())),
-            KeyPicture::Unstretched(_) | KeyPicture::SettingsMade { .. } => Vec::new(),
+            KeyPicture::Stars { .. }
+            | KeyPicture::Unstretched(_)
+            | KeyPicture::SettingsMade { .. } => Vec::new(),
         }
     };
     let unstretched: Vec<usize> = pairs
@@ -1317,7 +1416,13 @@ impl Document {
                 take(
                     step,
                     step.band.as_deref().map(|band| self.input_label(band)),
-                    input.map_or(Edited::Picture, |input| Edited::Input(input.to_string())),
+                    match input {
+                        Some(input) => Edited::Input(input.to_string()),
+                        None if step.kind.name() == op::STAR_STRETCH => self
+                            .star_group(step.id)
+                            .map_or(Edited::Picture, Edited::Stars),
+                        None => Edited::Picture,
+                    },
                     match stage {
                         StageKind::Linear => Phase::Linear,
                         _ if STRETCHES.contains(&step.kind.name()) => Phase::Stretch,
@@ -1344,8 +1449,12 @@ impl Document {
                         enabled: true,
                         ..step.clone()
                     },
-                    None,
-                    Edited::Picture,
+                    layer.mask.as_ref().map(|_| layer.name.clone()),
+                    if layer.mask.is_some() {
+                        Edited::MaskedAdjustment(layer.id)
+                    } else {
+                        Edited::Picture
+                    },
                     Phase::Layers,
                 );
             }
@@ -1503,7 +1612,7 @@ impl Document {
                         name.clone()
                     },
                     place: match &point.edited {
-                        Edited::Picture => None,
+                        Edited::Picture | Edited::MaskedAdjustment(_) | Edited::Stars(_) => None,
                         Edited::Input(channel) => Some(Place::Input {
                             channel: channel.clone(),
                             after: Some(last),
@@ -1523,22 +1632,63 @@ impl Document {
     /// input's or one layer's. `None` is the whole picture, up to what
     /// the key frame shows.
     pub fn step_key_place(&self, key: &StepKey) -> Option<Place> {
-        match key_view(&self.video_points(), key) {
+        match key_view(self, &self.video_points(), key) {
+            KeyPicture::Stars { layer, .. } => Some(Place::Layer { layer, alone: true }),
             KeyPicture::Place(place) => Some(place),
             _ => None,
         }
     }
 
+    /// Find the group by its actual inputs, independent of its name.
+    fn star_group(&self, id: Uuid) -> Option<Uuid> {
+        let (_, step) = self.step(id)?;
+        if step.kind.name() != op::STAR_STRETCH {
+            return None;
+        }
+        let band = step.band.as_deref()?;
+        self.layers()
+            .iter()
+            .find(|layer| {
+                layer.source == super::LayerSource::Group
+                    && self.inputs_shown_together(layer.id).as_deref() == Some(band)
+            })
+            .map(|layer| layer.id)
+    }
+
+    /// The mask a key frame can show. Brightness ranges on adjustments
+    /// follow the picture beneath them. Other range masks depend on the
+    /// source pixels of the layer and cannot use that view.
+    pub fn step_key_mask(&self, shows: ShownUpTo) -> Option<Uuid> {
+        let ShownUpTo::Step(id) = shows else {
+            return None;
+        };
+        let (at, owner) = self.layers().iter().enumerate().find(|(_, layer)| {
+            layer
+                .source
+                .adjustment_step()
+                .is_some_and(|step| step.id == id)
+                || layer.steps.iter().any(|step| step.id == id)
+        })?;
+        let mask = super::LayerMask::of(self, owner.id)?;
+        if mask.own.range
+            && (!owner.source.is_adjustment() || self.view_beneath_layer(at).is_none())
+        {
+            return None;
+        }
+        Some(owner.id)
+    }
+
     /// Whether a key frame that shows `shows` has something of its own to
-    /// follow: its step is one input's or one layer's. The view of any
+    /// follow: one input, one layer or a group of stars. The view of any
     /// other key frame is the whole picture whatever it is set to.
     pub fn step_key_can_follow(&self, shows: ShownUpTo) -> bool {
         let ShownUpTo::Step(step) = shows else {
             return false;
         };
-        self.video_points()
-            .iter()
-            .any(|point| point.steps.contains(&step) && point.place.is_some())
+        self.video_points().iter().any(|point| {
+            point.steps.contains(&step)
+                && (point.place.is_some() || self.star_group(step).is_some())
+        })
     }
 
     /// The document as it was up to a point of its processing: every step
@@ -1691,6 +1841,7 @@ impl Document {
     /// the stacks or the finished picture.
     pub fn step_key_setting_changes(&self, key: &StepKey) -> Vec<SettingChange> {
         key_point(&self.video_points(), key)
+            .filter(|_| !key.mask)
             .map(|point| self.setting_changes(&point.steps))
             .unwrap_or_default()
     }
@@ -1959,6 +2110,100 @@ mod tests {
                 .unwrap();
         }
         (document, ids)
+    }
+
+    #[test]
+    fn a_mask_has_its_own_frame_before_the_adjustment_and_global_edit() {
+        let (mut document, _) = picture();
+        let mut masked = step("Saturation", None);
+        masked.mask = Some(crate::studio::MaskRecord::Range {
+            low: 0.,
+            high: 0.035,
+            feather: 0.085,
+        });
+        let mut key = StepKey::of(ShownUpTo::Step(masked.id));
+        let layer = document.add_picture_step(masked);
+        document.add_picture_step(step("Saturation", None));
+        let points = document.step_points();
+        assert_eq!(points.last().unwrap().steps.len(), 1);
+        assert_eq!(document.step_key_mask(key.shows), Some(layer));
+        key.before = 1.5;
+        assert!(serde_json::to_value(&key).unwrap().get("mask").is_none());
+        key.mask = true;
+        assert_eq!(
+            key_picture(&document, &points, &key),
+            KeyPicture::Place(Place::LayerMask(layer))
+        );
+        assert_eq!(key_before(&document, &points, &key), None);
+        assert!(key_settings(&document, &points, &key, SettingsShown::Off).is_empty());
+        let settings = key_settings(&document, &points, &key, SettingsShown::Changed);
+        assert_eq!(settings[1].label, "To");
+        assert_eq!(settings[1].to.text(), "0.035");
+        let planned = StepsVideo::planned_as(&document, StepDetail::Steps, false);
+        let at = planned.keys.iter().position(|k| k.mask).unwrap();
+        assert_eq!(planned.keys[at].shows, key.shows);
+        assert_eq!(planned.keys[at + 1].shows, key.shows);
+        assert!(!planned.keys[at + 1].mask);
+        assert!(planned.keys[at + 1].before_seconds() > 0.);
+        key.mask = false;
+        assert_eq!(
+            key_picture(&document, &points, &key),
+            KeyPicture::Whole(key.shows)
+        );
+        assert!(key_before(&document, &points, &key).is_some());
+    }
+
+    #[test]
+    fn a_star_stretch_follows_the_same_group_before_and_after() {
+        let mut document = Document::new("Stars");
+        let group = LayerRecord::new("Renamed", LayerSource::Group);
+        let id = group.id;
+        document.insert_layer(0, group).unwrap();
+        for band in ["red@stars", "green@stars", "blue@stars"] {
+            document
+                .insert_step(
+                    StageKind::Sources,
+                    usize::MAX,
+                    step(op::CHANNEL_STACK, Some(band)),
+                )
+                .unwrap();
+            let mut member = LayerRecord::new(band, LayerSource::Band { band: band.into() });
+            member.group = Some(id);
+            document.insert_layer(0, member).unwrap();
+        }
+        let stretch = step(op::STAR_STRETCH, Some("rgb@stars"));
+        let mut key = StepKey::of(ShownUpTo::Step(stretch.id));
+        key.before = 1.;
+        document
+            .insert_step(StageKind::Stretch, 0, stretch)
+            .unwrap();
+        let points = document.step_points();
+        assert!(document.step_key_can_follow(key.shows));
+        assert_eq!(
+            key_picture(&document, &points, &key),
+            KeyPicture::Stars {
+                layer: id,
+                up_to: key.shows
+            }
+        );
+        assert_eq!(
+            key_before(&document, &points, &key),
+            Some(KeyPicture::Unstretched(Box::new(KeyPicture::Stars {
+                layer: id,
+                up_to: ShownUpTo::Stacks
+            })))
+        );
+        key.view = KeyView::Picture;
+        assert_eq!(
+            key_picture(&document, &points, &key),
+            KeyPicture::Whole(key.shows)
+        );
+        document.ungroup(id);
+        key.view = KeyView::Edited;
+        assert_eq!(
+            key_picture(&document, &points, &key),
+            KeyPicture::Whole(key.shows)
+        );
     }
 
     #[test]

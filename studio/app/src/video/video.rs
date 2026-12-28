@@ -30,7 +30,7 @@
 use super::tools::PictureId;
 use super::{CanvasHandle, Studio, TickWake};
 use crate::studio_model::{
-    KeyMeasure, KeyPicture, KeyView, KeysShown, ParallaxVideo, SettingState, SettingsShown,
+    KeyMeasure, KeyPicture, KeyView, KeysShown, ParallaxVideo, Place, SettingState, SettingsShown,
     ShownUpTo, StepChange, StepDetail, StepKey, StepsVideo, VideoFrame, VideoStop,
 };
 use gpui::{Bounds, FocusHandle, Pixels, RenderImage};
@@ -1701,7 +1701,10 @@ impl Studio {
             return;
         };
         if let Some(shows) = self.document.step_key_shows_next(key.shows, later) {
-            self.edit_step_key(|key| key.shows = shows);
+            self.edit_step_key(|key| {
+                key.shows = shows;
+                key.mask = false;
+            });
         }
     }
 
@@ -2896,6 +2899,8 @@ impl Studio {
                     },
                     "shows_name": steps.shown_name(&self.document, at),
                     "view": key.view.key(),
+                    "mask": key.mask,
+                    "can_show_mask": self.document.step_key_mask(key.shows).is_some(),
                     // What the key frame follows: one input or one layer,
                     // as the canvas shows it. Null is the whole picture.
                     "follows": self
@@ -2959,6 +2964,9 @@ impl Studio {
                             picture => (picture, false),
                         };
                         let name = match picture {
+                            KeyPicture::Stars { layer, .. } => {
+                                Place::Layer { layer, alone: true }.name(&self.document)
+                            }
                             KeyPicture::Place(place) => place.name(&self.document),
                             KeyPicture::Whole(ShownUpTo::Step(step)) => self
                                 .document
@@ -2993,6 +3001,7 @@ impl Studio {
             .map(|point| {
                 json!({
                     "step": point.last(),
+                    "can_show_mask": self.document.step_key_mask(ShownUpTo::Step(point.last())).is_some(),
                     "name": point.name,
                     "steps": point.steps,
                 })
@@ -3330,6 +3339,15 @@ impl Studio {
                         })?;
                     }
                     let number = |name: &str| given[name].as_f64().map(|value| value as f32);
+                    if let Some(mask) = given.get("mask") {
+                        key.mask = mask.as_bool().ok_or("Use true or false for mask")?;
+                    }
+                    if self.document.step_key_mask(key.shows).is_none() {
+                        if given["mask"] == true {
+                            return Err("Choose a step with a layer mask".into());
+                        }
+                        key.mask = false;
+                    }
                     key.zoom = number("zoom").unwrap_or(key.zoom);
                     key.travel = number("travel").unwrap_or(key.travel);
                     key.hold = number("hold").unwrap_or(key.hold);

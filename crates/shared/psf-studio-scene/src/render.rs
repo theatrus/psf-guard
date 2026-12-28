@@ -385,26 +385,9 @@ pub fn beneath_views(document: &Document) -> Vec<(Uuid, View)> {
         if !wanted.contains(&step.id) || !needs(step) {
             continue;
         }
-        // The layer right beneath it, in the same group or at the top.
-        let Some(below) = at
-            .checked_sub(1)
-            .filter(|below| layers[*below].group == layer.group)
-        else {
-            continue;
-        };
-        let subject = match layer.group {
-            Some(_) => Subject::MembersUpTo(layers[below].id),
-            None => Subject::LayersUpTo(layers[below].id),
-        };
-        views.push((
-            step.id,
-            View {
-                subject,
-                up_to: UpTo::EndOf(StageKind::Combine),
-                stretch: DisplayStretch::Document,
-                own_until: None,
-            },
-        ));
+        if let Some(view) = document.view_beneath_layer(at) {
+            views.push((step.id, view));
+        }
     }
     views
 }
