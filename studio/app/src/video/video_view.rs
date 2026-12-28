@@ -1739,6 +1739,7 @@ impl Studio {
             ShownUpTo::Finished => "The finished picture".to_string(),
             ShownUpTo::Step(_) => match video.shown_name(&self.document, at) {
                 name if name.is_empty() => "A step that is gone: the finished picture".to_string(),
+                name if key.mask => name,
                 name => format!("Up to {name}"),
             },
         };
@@ -1749,7 +1750,8 @@ impl Studio {
             // only a key frame of a step has a picture before it.
             .filter(|(index, _)| !(at == 0 && *index == 1))
             .filter(|(index, _)| {
-                *index != KEY_BEFORE_SLIDER || matches!(key.shows, ShownUpTo::Step(_))
+                *index != KEY_BEFORE_SLIDER
+                    || (!key.mask && matches!(key.shows, ShownUpTo::Step(_)))
             })
             .map(|(index, (name, low, high))| {
                 self.value_slider(
@@ -1780,7 +1782,18 @@ impl Studio {
         let aiming = self.video.aiming;
         // A step of one input or one layer can be followed: the key
         // frame then shows what the canvas shows while a person edits it.
-        let view = self.step_key_can_follow().then(|| {
+        let mask = self.document.step_key_mask(key.shows).map(|_| {
+            Self::video_button(
+                "Show mask",
+                "video-key-mask",
+                key.mask,
+                "Show mask",
+                "White selects the full effect. Black protects the picture. To show the effect next, click Add and turn off Show mask on the copy.",
+                cx,
+                |this, _| this.edit_step_key(|key| key.mask = !key.mask),
+            )
+        });
+        let view = (!key.mask && self.step_key_can_follow()).then(|| {
             let mut views = Vec::new();
             for (index, view) in KeyView::ALL.into_iter().enumerate() {
                 views.push(Self::act(
@@ -1903,6 +1916,7 @@ impl Studio {
                         |this, _| this.step_key_shows(true),
                     )),
             )
+            .children(mask)
             .children(view)
             .children(settings)
             .children(changes_by)
@@ -1946,7 +1960,7 @@ impl Studio {
                     )),
             )
             .children(Self::help(
-                "A key frame shows the picture up to one step. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Before is how long the video first shows the picture before the step, from the same place: an input before its stretch, then the stretch. At 0 the picture changes on the way here. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
+                "A key frame shows the picture up to one step. For Star stretch, choose What the step edits to isolate the matching group of stars. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Before is how long the video first shows the picture before the step, from the same place: an input before its stretch, then the stretch. At 0 the picture changes on the way here. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
             ))
     }
 

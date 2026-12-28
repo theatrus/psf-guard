@@ -15,7 +15,7 @@ pub(super) fn draws_step_mask(mask: &Option<MaskRecord>) -> bool {
 }
 
 /// A record's range mask as Seiza draws it.
-pub(super) fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMask> {
+pub(crate) fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMask> {
     match mask {
         Some(MaskRecord::Range { low, high, feather }) => Some(seiza_compose::picture::RangeMask {
             low: *low,

@@ -523,6 +523,38 @@ struct Variant {
 /// is.
 const FINISHED: KeyPicture = KeyPicture::Whole(ShownUpTo::Finished);
 
+impl Variant {
+    /// A brightness mask depends on the composite immediately below the
+    /// adjustment. The canvas mask view only draws static coverage.
+    fn render(
+        &self,
+        opened: &mut OpenedStore,
+        options: &RenderDocument,
+    ) -> Result<Rendered, String> {
+        use crate::studio_model::Subject;
+        let stretch = self.unstretched.view_stretch();
+        let layers = self.document.layers();
+        if let Subject::LayerMask(id) = self.view.subject
+            && let Some(at) = layers.iter().position(|layer| layer.id == id)
+            && let Some(range) = crate::scene::range_of(&layers[at].mask)
+        {
+            let view = self
+                .document
+                .view_beneath_layer(at)
+                .ok_or_else(|| format!("No picture beneath {}", layers[at].name))?;
+            let mut rendered = opened.render(&self.document, &view, &stretch, options)?;
+            rendered.image.data.par_chunks_exact_mut(3).for_each(|rgb| {
+                let weight =
+                    range.weight(crate::canvas::WORKING_SPACE.luma([rgb[0], rgb[1], rgb[2]]));
+                rgb.fill(weight);
+            });
+            rendered.gray = true;
+            return Ok(rendered);
+        }
+        opened.render(&self.document, &self.view, &stretch, options)
+    }
+}
+
 /// The pictures `wanted` are drawn from, each once: the finished picture
 /// first, whether or not it is wanted, then the others. Two that render
 /// the same are one. The second list is each wanted picture's place in
@@ -568,6 +600,23 @@ fn variants(document: &Document, wanted: &[KeyPicture]) -> (Vec<Variant>, Vec<us
                 KeyPicture::Whole(ShownUpTo::Finished)
                 | KeyPicture::Unstretched(_)
                 | KeyPicture::SettingsMade { .. } => return 0,
+                KeyPicture::Stars { layer, up_to } => {
+                    let earlier = document.shown_up_to(*up_to);
+                    let pixels = pixel_document(&earlier);
+                    let place = Place::Layer {
+                        layer: *layer,
+                        alone: true,
+                    };
+                    (
+                        Variant {
+                            document: earlier,
+                            view: place.view(),
+                            name: place.name(document),
+                            unstretched,
+                        },
+                        pixels,
+                    )
+                }
                 KeyPicture::Whole(shows) => {
                     let earlier = document.shown_up_to(*shows);
                     let name = match shows {
@@ -1274,9 +1323,7 @@ pub fn prepare_steps(
         let mut opened = OpenedStore::open(document, store, files, late, &part(0))?;
         for (number, at) in to_render.into_iter().enumerate() {
             let variant = &pictures[at];
-            let stretch = variant.unstretched.view_stretch();
-            let mut rendered =
-                opened.render(&variant.document, &variant.view, &stretch, &part(number))?;
+            let mut rendered = variant.render(&mut opened, &part(number))?;
             with_new(&mut not_drawn, &rendered.not_drawn);
             // The finished picture is the first rendered when no scene is
             // reused.
@@ -1862,9 +1909,7 @@ pub fn write_steps_video(
             }
             let variant = &pictures[at];
             told(&variant.name, progress);
-            let stretch = variant.unstretched.view_stretch();
-            let mut rendered =
-                opened.render(&variant.document, &variant.view, &stretch, &options)?;
+            let mut rendered = variant.render(&mut opened, &options)?;
             with_new(&mut written.not_drawn, &rendered.not_drawn);
             // A crop is not a step, so every picture keeps the same part.
             rendered.kept = part;
@@ -2363,6 +2408,64 @@ mod tests {
     fn picture_with_steps(folder: &Path) -> (Document, std::path::PathBuf) {
         let store = write_store(folder, 96, 64, &["ha", "oiii"], &sky(96, 64));
         (document(&["ha", "oiii"]), store)
+    }
+
+    #[test]
+    fn brightness_mask_uses_the_picture_below_the_adjustment() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, store) = picture_with_steps(folder.path());
+        let below = document.layers().last().unwrap().id;
+        let layer = document.add_picture_step(crate::render_tests::picture_step(
+            "Saturation",
+            serde_json::json!({"amount":0.29}),
+        ));
+        document.layer_mut(layer).unwrap().mask = Some(crate::studio_model::MaskRecord::Range {
+            low: 0.,
+            high: 0.2,
+            feather: 0.8,
+        });
+        let options = RenderDocument::default();
+        let mut opened = OpenedStore::open(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &options,
+        )
+        .unwrap();
+        let (pictures, indices) = variants(
+            &document,
+            &[
+                KeyPicture::Place(Place::Layer {
+                    layer: below,
+                    alone: false,
+                }),
+                KeyPicture::Place(Place::LayerMask(layer)),
+            ],
+        );
+        let reference = pictures[indices[0]].render(&mut opened, &options).unwrap();
+        let mask = pictures[indices[1]].render(&mut opened, &options).unwrap();
+        assert!(mask.gray);
+        assert!(mask.not_drawn.is_empty(), "{:?}", mask.not_drawn);
+        assert!(mask.image.data.iter().any(|v| *v < 1.));
+        let range = seiza_compose::picture::RangeMask {
+            low: 0.,
+            high: 0.2,
+            feather: 0.8,
+        };
+        for (rgb, weight) in reference
+            .image
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(mask.image.data.as_chunks::<3>().0)
+        {
+            assert_eq!(
+                *weight,
+                [range.weight(crate::canvas::WORKING_SPACE.luma(*rgb)); 3]
+            );
+        }
     }
 
     #[test]

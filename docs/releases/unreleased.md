@@ -12,6 +12,10 @@
   by hand. (#1408)
 - **Save PNG** on the Sky now includes the stacks and finished pictures that the
   map shows. (#1408)
+- **PSF Studio › Video › Steps** shows the mask before a masked edit.
+  Use **Show mask** to add that view to a saved video. **Star stretch**
+  can show the RGB stars alone before and after the stretch. (#1411)
+
 - **Rigs › Live** shows the running rigs first, on larger cards. The other
   rigs follow on smaller cards under **Not running**.
 - A rig that is offline is shown in gray instead of red, on **Rigs › Live**

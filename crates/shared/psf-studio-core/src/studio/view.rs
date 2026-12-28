@@ -193,6 +193,25 @@ pub struct ViewPlan {
 }
 
 impl Document {
+    /// The composite an adjustment at this layer index reads, before
+    /// applying the adjustment. Inside a group only its members count.
+    pub fn view_beneath_layer(&self, at: usize) -> Option<View> {
+        let layer = self.layers().get(at)?;
+        let below = self.layers().get(at.checked_sub(1)?)?;
+        if below.group != layer.group {
+            return None;
+        }
+        Some(View {
+            subject: match layer.group {
+                Some(_) => Subject::MembersUpTo(below.id),
+                None => Subject::LayersUpTo(below.id),
+            },
+            up_to: UpTo::EndOf(StageKind::Combine),
+            stretch: DisplayStretch::Document,
+            own_until: None,
+        })
+    }
+
     /// The document's channels, in the order of its sources.
     pub fn channels(&self) -> Vec<String> {
         self.stage(StageKind::Sources)
