@@ -1749,6 +1749,7 @@ impl Studio {
             // The video travels to every key frame but the first, and
             // only a key frame of a step has a picture before it.
             .filter(|(index, _)| !(at == 0 && *index == 1))
+            .filter(|(index, _)| key.view != KeyView::Compare || matches!(*index, 1 | 2))
             .filter(|(index, _)| {
                 *index != KEY_BEFORE_SLIDER
                     || (!key.mask && matches!(key.shows, ShownUpTo::Step(_)))
@@ -1793,15 +1794,29 @@ impl Studio {
                 |this, _| this.edit_step_key(|key| key.mask = !key.mask),
             )
         });
-        let view = (!key.mask && self.step_key_can_follow()).then(|| {
+        let compare = self.document.can_compare(key.shows);
+        let view = (!key.mask && (self.step_key_can_follow() || compare)).then(|| {
             let mut views = Vec::new();
             for (index, view) in KeyView::ALL.into_iter().enumerate() {
+                if (view == KeyView::Compare && !compare)
+                    || (view == KeyView::Picture && !self.step_key_can_follow())
+                {
+                    continue;
+                }
+                let label = match (key.shows, view) {
+                    (ShownUpTo::Stacks, KeyView::Compare) => "New picture defaults",
+                    (ShownUpTo::Stacks, _) => "Current layer colors",
+                    _ => view.label(),
+                };
                 views.push(Self::act(
-                    view.label(),
+                    label,
                     ("video-key-view", index),
                     key.view == view,
                     cx,
-                    move |this| this.edit_step_key(|key| key.view = view),
+                    move |this| {
+                        this.video.aiming = false;
+                        this.edit_step_key(|key| key.view = view)
+                    },
                 ));
             }
             let follows = self
@@ -1931,7 +1946,7 @@ impl Studio {
                 ),
             ))
             .children(sliders)
-            .child(Self::reading("Centers", centers))
+            .when(key.view != KeyView::Compare, |panel| panel.child(Self::reading("Centers", centers))
             .child(
                 Self::choice_flow()
                     .child(Self::video_button(
@@ -1958,7 +1973,7 @@ impl Studio {
                             this.edit_step_key(|key| key.aim = None);
                         },
                     )),
-            )
+            ))
             .children(Self::help(
                 "A key frame shows the picture up to one step. For Star stretch, choose What the step edits to isolate the matching group of stars. For a step of one input or one layer, the key frame shows what that step edits, as the canvas does while you edit it: the input in gray, or the layer alone. Choose Whole picture to show the whole picture instead. Without a title of its own it is titled with that step's name. Zoom magnifies the place it centers; at 1 the whole picture shows. Travel is how long the video takes to come here from the key frame before, while the picture changes and the view moves. Stay is how long it stays. Before is how long the video first shows the picture before the step, from the same place: an input before its stretch, then the stretch. At 0 the picture changes on the way here. Add a key frame to look closer at what a step did: a copy shows the same step, so only the view moves.",
             ))

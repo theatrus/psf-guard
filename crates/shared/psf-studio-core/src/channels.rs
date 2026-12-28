@@ -3254,6 +3254,35 @@ impl RegisteredChannels {
         .ok()
     }
 
+    /// Sample matching RGB positions before and after calibration without
+    /// copying three full planes. Prefer isolated stars when available.
+    pub(crate) fn comparison_samples(&self) -> Option<Vec<[f32; 3]>> {
+        let rgb = ["red", "green", "blue"];
+        let indices = |suffix: &str| {
+            rgb.iter()
+                .map(|name| {
+                    let wanted = format!("{name}{suffix}");
+                    self.names.iter().position(|n| *n == wanted)
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        let planes = indices("@stars").or_else(|| indices(""))?;
+        let (w, h) = (self.shape.width, self.shape.height);
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let mut samples = Vec::with_capacity(320 * 240);
+        let stride = (w / 960).min(h / 720).max(1);
+        for y in 0..240 {
+            for x in 0..320 {
+                let px = (w / 2 + x * stride).saturating_sub(160 * stride).min(w - 1);
+                let py = (h / 2 + y * stride).saturating_sub(120 * stride).min(h - 1);
+                samples.push(std::array::from_fn(|c| self.planes[planes[c]][py * w + px]));
+            }
+        }
+        Some(samples)
+    }
+
     /// One plane by its name, such as `red@tools`, on the reference grid.
     pub fn plane(&self, name: &str) -> Option<LinearImage> {
         let plane = self.names.iter().position(|other| other == name)?;

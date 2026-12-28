@@ -1127,6 +1127,7 @@ pub struct Bands {
     /// What color calibration did when the store was prepared, in words.
     /// Empty when it was not asked for.
     pub calibration: String,
+    pub(crate) rgb_comparison: Option<Arc<Vec<[u8; 6]>>>,
 }
 
 /// The rectangles a store measured, which a picture's crop can follow:
@@ -1242,6 +1243,11 @@ impl Bands {
                 .collect()
         });
         let has_comet = !record["comet"].is_null();
+        self.rgb_comparison =
+            serde_json::from_value::<Vec<[u8; 6]>>(record["rgb_comparison"].clone())
+                .ok()
+                .filter(|v| v.len() == 320 * 240)
+                .map(Arc::new);
         let record = &record["calibration"];
         self.calibration = match record["status"].as_str() {
             Some("done") => {

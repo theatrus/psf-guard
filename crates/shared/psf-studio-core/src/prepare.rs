@@ -281,6 +281,7 @@ where
     let first = &sets[0];
     let SetPrepared {
         mut prepared,
+        comparison,
         calibration,
         mut display,
         mut skipped,
@@ -504,6 +505,7 @@ where
     let prepared_record = serde_json::json!({
         "store_key": store.key(),
         "calibration": calibration,
+        "rgb_comparison": comparison,
         // The sets whose red, green and blue are balanced, so each set's
         // three may share one stretch range.
         "calibrated_sets": calibrated_sets,
@@ -771,6 +773,7 @@ fn stack_notes_of(
 /// One set of a picture's stacks, prepared: its channels on the picture's
 /// grid, with what the store's key and record take from the set.
 struct SetPrepared {
+    comparison: Option<Vec<[u8; 6]>>,
     prepared: RegisteredChannels,
     calibration: Calibration,
     /// The planes stretched for display.
@@ -956,6 +959,7 @@ where
     if stopped() {
         bail!("stopped");
     }
+    let before = prepared.comparison_samples();
     let calibration = calibrate(&mut prepared);
     match &calibration {
         Calibration::NotAsked => {}
@@ -1043,6 +1047,28 @@ where
         }
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
+    let comparison = before.filter(|_| calibrated).and_then(|a| {
+        let b = prepared.comparison_samples()?;
+        let mut values: Vec<f32> = a
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|x| x.is_finite() && *x > 0.)
+            .collect();
+        let at = values.len() * 999 / 1000;
+        if values.is_empty() {
+            return None;
+        }
+        let white = *values.select_nth_unstable_by(at, f32::total_cmp).1;
+        let encode =
+            |v: f32| ((v / white * 200.).asinh() * 255. / 200f32.asinh()).clamp(0., 255.) as u8;
+        Some(
+            a.into_iter()
+                .zip(b)
+                .map(|(a, b)| [a[0], a[1], a[2], b[0], b[1], b[2]].map(encode))
+                .collect(),
+        )
+    });
     // The stars of red, green and blue under a Star stretch stay linear:
     // PSF Studio stretches them by its amount as it draws.
     let linear_stars: Vec<String> = document
@@ -1146,6 +1172,7 @@ where
     }
     Ok(SetPrepared {
         prepared,
+        comparison,
         calibration,
         display,
         skipped,
