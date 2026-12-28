@@ -862,8 +862,8 @@ struct Timeline {
     keys: Vec<TimedKey>,
     /// The title the video shows at each of `keys`, when it shows titles.
     titles: Vec<Option<String>>,
-    /// The settings the video lists at each of `keys`. None over a before
-    /// picture.
+    /// The settings shown at each key, including the starting values
+    /// while the video holds the picture before the edit.
     settings: Vec<Vec<KeySetting>>,
     /// When the video reaches each of the video's key frames and when it
     /// leaves it, in seconds: a key frame is reached when its before
@@ -896,6 +896,7 @@ impl Timeline {
             let center = geometry.inside(geometry.share(key.aim), zoom);
             let picture = places.pictures.get(at).copied().unwrap_or(0);
             let title = shown.titles.get(at).cloned().flatten();
+            let mut lines = shown.settings.get(at).cloned().unwrap_or_default();
             let before = f64::from(key.before_seconds());
             let mut shown_from = *reached;
             if before > 0.0 {
@@ -914,7 +915,24 @@ impl Timeline {
                     Some(_) => shown.before_titles.get(at).cloned().flatten(),
                     None => title.clone(),
                 });
-                settings.push(Vec::new());
+                // Both halves use the same rows and slider ranges. A whole
+                // step moves all changed controls together. For a single
+                // setting, keep the changes already made in earlier frames.
+                if earlier.is_some() {
+                    use crate::studio_model::SettingState;
+                    let mut initial = lines.clone();
+                    for (start, end) in initial.iter_mut().zip(&mut lines) {
+                        if end.state == SettingState::Changing
+                            || (key.settings_made.is_none() && end.state == SettingState::Changed)
+                        {
+                            start.state = SettingState::NotYet;
+                            end.state = SettingState::Changing;
+                        }
+                    }
+                    settings.push(initial);
+                } else {
+                    settings.push(Vec::new());
+                }
                 shown_from = reached + before + f64::from(StepKey::CHANGE);
             }
             keys.push(TimedKey {
@@ -925,7 +943,7 @@ impl Timeline {
                 left: *left,
             });
             titles.push(title);
-            settings.push(shown.settings.get(at).cloned().unwrap_or_default());
+            settings.push(lines);
         }
         let fps = video.fps.max(1);
         let seconds = keys.last().map_or(0.0, |key| key.left);
@@ -2172,6 +2190,67 @@ mod tests {
         assert_eq!(gone.frames, timeline.frames);
         assert_eq!((gone.shot(30).from, gone.shot(45).to), (3, None));
         assert_eq!(gone.titles(30), [("Stretch", 1.0)]);
+    }
+
+    #[test]
+    fn before_holds_the_starting_sliders_then_moves_them_with_the_picture() {
+        use crate::studio_model::{SettingState, SettingValue};
+        let number = |value| SettingValue::Number {
+            value,
+            min: -1.0,
+            max: 1.0,
+            decimals: 2,
+            unit: String::new(),
+            signed: false,
+            percent: false,
+        };
+        let line = |label: &str, value, state| KeySetting {
+            label: label.into(),
+            from: number(0.0),
+            to: number(value),
+            state,
+        };
+        let mut video = video(vec![StepKey {
+            before: 1.0,
+            ..key(ShownUpTo::Step(Uuid::from_u128(7)), 1.0, 1.0)
+        }]);
+        let (mut shown, places) = places(&[1], &[Some(0)]);
+        shown.settings[0] = vec![
+            line("Shadows", 0.6, SettingState::Changed),
+            line("Highlights", -0.4, SettingState::Changed),
+        ];
+        let timeline = |video: &StepsVideo, shown: &KeysShown| {
+            Timeline::new(video, shown, &places, geometry((100, 100), (100, 100)))
+        };
+        let values = |t: &Timeline, frame| {
+            let (lines, alpha) = t.settings(frame).unwrap();
+            assert_eq!(alpha, 1.0);
+            lines.into_iter().map(|l| l.value).collect::<Vec<_>>()
+        };
+        for change in [StepChange::Fade, StepChange::Wipe] {
+            video.change = change;
+            let t = timeline(&video, &shown);
+            assert_eq!(values(&t, 5), ["0.00", "0.00"]);
+            assert_eq!(values(&t, 15), ["0.30", "-0.20"]);
+            assert_eq!(values(&t, 25), ["0.60", "-0.40"]);
+            for frame in 11..20 {
+                let share = t.shot(frame).to.unwrap().1;
+                let lines = t.settings(frame).unwrap().0;
+                assert!((lines[0].place.unwrap() - (0.5 + 0.3 * share)).abs() < 1e-6);
+                assert!((lines[1].place.unwrap() - (0.5 - 0.2 * share)).abs() < 1e-6);
+            }
+        }
+        // The second change starts with the first already applied.
+        video.keys[0].settings_made = Some(2);
+        shown.settings[0][1].state = SettingState::Changing;
+        shown.settings[0].push(line("Whites", 0.8, SettingState::NotYet));
+        let t = timeline(&video, &shown);
+        assert_eq!(values(&t, 5), ["0.60", "0.00", "0.00"]);
+        assert_eq!(values(&t, 15), ["0.60", "-0.20", "0.00"]);
+        assert_eq!(values(&t, 25), ["0.60", "-0.40", "0.00"]);
+        shown.settings[0].clear();
+        let off = timeline(&video, &shown);
+        assert!(off.settings(5).is_none() && off.settings(15).is_none());
     }
 
     #[test]

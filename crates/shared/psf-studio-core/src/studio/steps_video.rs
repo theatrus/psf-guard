@@ -806,7 +806,14 @@ impl StepsVideo {
             let (picture, zoom) = &shown;
             if key.zoom != *zoom {
                 key.travel = StepKey::PLANNED_ZOOM_TRAVEL;
-            } else if before.as_ref() == Some(picture) {
+            } else if before.as_ref() == Some(picture)
+                // Keep a hold for the new step's starting sliders even
+                // when the previous picture already has the right pixels.
+                && !(key.settings_made.is_none()
+                    && key_settings(document, &points, key, SettingsShown::Changed)
+                        .iter()
+                        .any(|line| line.from != line.to && line.from.place().is_some()))
+            {
                 key.before = 0.0;
             }
             shown = (key_picture(document, &points, key), key.zoom);
@@ -3047,6 +3054,20 @@ mod tests {
         let all = shown.all_pictures();
         assert!(all.contains(&before));
         assert_eq!(shown.zooms(&video.keys).len(), all.len());
+    }
+
+    #[test]
+    fn a_grouped_adjustment_keeps_a_hold_for_its_starting_sliders() {
+        let mut doc = Document::new("Tone");
+        doc.add_picture_step(StepRecord::new(StepKind::Operation {
+            operation: "Tone and color".into(),
+            accepts: Accepts::Display,
+            settings: serde_json::json!({"shadows":0.6,"highlights":-0.4}),
+        }));
+        let video = StepsVideo::planned_as(&doc, StepDetail::Steps, false);
+        let shown = video.keys_shown(&doc);
+        assert_eq!(shown.befores[1], Some(shown.pictures[0].clone()));
+        assert_eq!(video.keys[1].before, StepKey::PLANNED_BEFORE);
     }
 
     #[test]

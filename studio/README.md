@@ -3480,8 +3480,9 @@ picture before them keeps the automatic stretch.
 PSF Studio plans a key frame with one second of **Before s** when the
 key frame before it shows something else, such as another input. When
 the key frame before it already shows the picture before the step, at the
-same zoom, the video goes from one to the other as it is, and
-**Before s** is 0.
+same zoom, Studio usually sets **Before s** to 0. When several slider
+changes share one key frame, Studio keeps the pause so you can see
+their starting positions.
 
 Set **Before s** to 0 to leave the picture before the step out, or to
 more seconds to show it for longer. The stacked picture and the finished
@@ -3492,6 +3493,12 @@ picture have no **Before s**.
 The video lists the settings of a key frame's step above the title, each
 with its value. A slider also has a small track with a mark where the
 value lies in the slider's range.
+
+Set **Before s** above zero to show the starting values before the picture
+changes. As the picture fades or wipes to the result, the slider marks and
+numbers move to your saved values. When **Each changed setting** is off,
+the sliders move together. When it’s on, earlier changes stay in place
+while the next slider moves.
 
 **Step settings**, under **Video**, chooses which settings are listed:
 

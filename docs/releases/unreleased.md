@@ -6,6 +6,10 @@
 
 ## Changes
 
+- PSF Studio Steps videos show the starting slider positions and values
+  on the before picture. The sliders move with the transition to the
+  edited picture in both the preview and the exported video.
+
 - In PSF Studio Steps videos, start with the default channel colors or
   your own. Show RGB calibration and background extraction side by side
   with a magnified view of the difference.
