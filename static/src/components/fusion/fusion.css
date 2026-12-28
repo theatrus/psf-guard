@@ -177,6 +177,26 @@
   color: var(--state-attention-fg);
 }
 
+a.fused-pill {
+  flex: none;
+  text-decoration: none;
+}
+
+/* As a button too, where a page gives its buttons a size of their own. */
+.workspace-summary button.fused-pill.fused-pill {
+  min-height: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--state-attention-border);
+  border-radius: 999px;
+  background: none;
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.fused-pill:hover {
+  text-decoration: underline;
+}
+
 .fused-change {
   color: var(--state-attention-fg);
 }
@@ -336,6 +356,18 @@
 
 .fusion-uses .fused-state {
   margin-left: 0.5rem;
+}
+
+/* On a plan's Rigs tab. */
+.plan-fusion p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.plan-fusion-lacking {
+  color: var(--state-attention-fg);
 }
 
 .fused-list {

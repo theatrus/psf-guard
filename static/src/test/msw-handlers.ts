@@ -87,6 +87,7 @@ export const handlers = [
   // No project is fused with another rig's, unless a test says so.
   ...['projects', 'candidates', 'uses'].map((list) =>
     http.get(`/api/fusion/${list}`, () => HttpResponse.json({ success: true, data: [], error: null }))),
+  http.get('/api/fusion/together', () => HttpResponse.json({ success: true, data: { fused: [], left_out: [], left_out_targets: [] }, error: null })),
   http.get('/api/ts-sync', () => HttpResponse.json({ success: true, data: [], error: null })),
   // A project has no PSF Studio documents unless a test says so.
   http.get('/api/db/:dbId/studio-documents', () => HttpResponse.json({ success: true, data: [], error: null })),

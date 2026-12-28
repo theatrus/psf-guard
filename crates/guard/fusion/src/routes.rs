@@ -5,6 +5,7 @@ use crate::matching::{candidates, propose, refuse_copies, Candidate};
 use crate::model::{FusedProject, FusedProjectDraft, FusedProjectId, FusedStackId, Member};
 use crate::sources::{find, project_guid};
 use crate::store::FusionError;
+use crate::together::{together, ProjectsTogether};
 use crate::view::{self, FusedMemberView, FusedProjectSummary, FusedProjectView, FusionUse};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -83,6 +84,41 @@ async fn list_candidates<H: FusionHost>(
     blocking(move || candidates(&*state, &of.catalog, of.project_id)).await
 }
 
+/// Projects that belong together, as `catalog:row` with commas between.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TogetherQuery {
+    projects: String,
+}
+
+impl TogetherQuery {
+    fn choices(&self) -> Result<Vec<ProjectChoice>, AppError> {
+        self.projects
+            .split(',')
+            .filter(|one| !one.is_empty())
+            .map(|one| {
+                one.rsplit_once(':')
+                    .and_then(|(catalog, row)| {
+                        Some(ProjectChoice {
+                            catalog: DatabaseId::from(catalog),
+                            project_id: ProjectId(row.parse().ok()?),
+                        })
+                    })
+                    .ok_or_else(|| {
+                        AppError::BadRequest(format!("{one} is not a database and project"))
+                    })
+            })
+            .collect()
+    }
+}
+
+async fn show_together<H: FusionHost>(
+    State(state): State<Arc<H>>,
+    Query(of): Query<TogetherQuery>,
+) -> Answer<ProjectsTogether> {
+    let projects = of.choices()?;
+    blocking(move || together(&*state, &projects)).await
+}
+
 async fn list_uses<H: FusionHost>(
     State(state): State<Arc<H>>,
     Query(of): Query<UsesQuery>,
@@ -95,6 +131,11 @@ async fn list_uses<H: FusionHost>(
 #[serde(deny_unknown_fields)]
 pub struct MatchProjectsRequest {
     pub projects: Vec<ProjectChoice>,
+    /// Their targets are the panels of one mosaic, even if no project is
+    /// marked as one: a rig that shoots a single panel has no mark.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub mosaic: bool,
 }
 
 /// A fused project of chosen projects, with their targets matched.
@@ -136,7 +177,7 @@ async fn match_projects<H: FusionHost>(
             .collect::<Result<Vec<_>, _>>()?;
         refuse_copies(&rigs)?;
         Ok(FusionProposal {
-            draft: propose(&rigs),
+            draft: propose(&rigs, request.mosaic),
             members: rigs.iter().map(FusedMemberView::of).collect(),
         })
     })
@@ -298,6 +339,7 @@ pub fn routes<H: FusionHost>() -> Router<Arc<H>> {
         .route("/fusion/projects/{id}/fuse", post(fuse::<H>))
         .route("/fusion/projects/{id}/stop", post(stop::<H>))
         .route("/fusion/candidates", get(list_candidates::<H>))
+        .route("/fusion/together", get(show_together::<H>))
         .route("/fusion/match", post(match_projects::<H>))
         .route("/fusion/uses", get(list_uses::<H>))
         .route("/fusion/stacks/{id}/image", get(stack_image::<H>))

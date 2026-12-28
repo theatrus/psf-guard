@@ -85,6 +85,29 @@ describe('the Library with Planning', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^/plan\\?db=(redcat|c925)&project=1&plan=${shared.toLowerCase()}$`));
   });
 
+  it('links a family to its fused project once, and a lone project to its own', async () => {
+    setDisplayPreferences(compact);
+    const member = (catalog: string, project: string) => ({ catalog, catalog_name: catalog, project, project_name: 'x' });
+    const summary = (id: string, name: string, members: ReturnType<typeof member>[], more = {}) => ({
+      project: { id, number: 1, revision: 1, name, cover: 'one_frame', mosaic: false, members, targets: [] },
+      filters: ['Ha'], exposure_seconds: 60, shown: 'stack', out_of_date: false, ...more,
+    });
+    const lone = 'BBBBBBBB-0000-4000-8000-000000000002';
+    catalogs.redcat.push(project(5, 'Lone field', lone, 1, 3, 9));
+    server.use(http.get('/api/fusion/projects', () => ok([
+      summary('f1', 'Fused pair', [member('redcat', shared.toLowerCase()), member('c925', shared)], { out_of_date: true }),
+      summary('f2', 'Fused lone', [member('redcat', lone), member('gone', 'other')]),
+    ])));
+    mount('/');
+    const family = await screen.findByTestId('library-family');
+    const link = await within(family).findByRole('link', { name: 'Fused project Fused pair: Out of date' });
+    expect(link).toHaveAttribute('href', '/fused?id=f1');
+    expect(link).toHaveTextContent('Fused · Out of date');
+    expect(within(family).getAllByRole('link', { name: /^Fused project/ })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Fused project Fused lone: Up to date' })).toHaveTextContent(/^Fused$/);
+    catalogs.redcat.pop();
+  });
+
   it('opens a lone project straight into its workspace and lists the plan nothing shoots', async () => {
     setDisplayPreferences(compact);
     mount('/');

@@ -47,7 +47,7 @@ function groupedGoals(objectives: DirectorObjective[]) {
  *  where it points, what it asks for, each rig and whether it is ready, and
  *  whether the rig databases have what is saved. Each fact lives here so
  *  the tabs need not repeat it. */
-export default function WorkspaceSummary({ projectId, projectName, back, rigs, onActivation, hideActivation = false, children }: {
+export default function WorkspaceSummary({ projectId, projectName, back, rigs, onActivation, hideActivation = false, fusion, children }: {
   children?: React.ReactNode;
   projectId: string;
   projectName: string;
@@ -61,6 +61,8 @@ export default function WorkspaceSummary({ projectId, projectName, back, rigs, o
   onActivation?: () => void;
   /** The activation bar is up and says it already. */
   hideActivation?: boolean;
+  /** The plan's fused projects, shown after its rigs. */
+  fusion?: React.ReactNode;
 }) {
   const { last, savedPlan, savedFraming, behind, notSynced, unsent, matches, checking, unchecked, notReady } = useActivationState(projectId);
   const status = useDirectorStatus();
@@ -128,6 +130,7 @@ export default function WorkspaceSummary({ projectId, projectName, back, rigs, o
         </span>;
       })}
       {rigs.length === 0 && <span className="workspace-pill">No rigs assigned</span>}
+      {fusion}
     </div>
   </div>;
 }

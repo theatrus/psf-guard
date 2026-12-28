@@ -84,8 +84,9 @@ export function addRow(form: FusionForm): FusionForm {
 }
 
 /** The form after its rigs changed. The matches of the rigs that stay are
- *  kept, and a new rig's targets go where the server matched them. */
-export function withRigs(form: FusionForm, proposal: FusionProposal): FusionForm {
+ *  kept, and a new rig's targets go where the server matched them. With
+ *  `leftOut`, so do the targets of the other rigs that no row has. */
+export function withRigs(form: FusionForm, proposal: FusionProposal, leftOut = false): FusionForm {
   const matched = formOf(proposal.draft, proposal.members);
   const before = matched.rigs.map((rig) => form.rigs.findIndex((old) => sameRig(old, rig)));
   const rows: TargetRow[] = form.rows.map((row) => ({
@@ -93,11 +94,12 @@ export function withRigs(form: FusionForm, proposal: FusionProposal): FusionForm
     picks: before.map((old) => (old < 0 ? null : row.picks[old])),
   }));
   for (const found of matched.rows) {
-    const added = found.picks.map((target, rig) => (before[rig] < 0 ? target : null));
+    const added = found.picks.map((target, rig) => (before[rig] < 0
+      || (leftOut && !form.rows.some((row) => row.picks[before[rig]] === target)) ? target : null));
     if (added.every((target) => target === null)) continue;
     const row = rows.find((kept) => kept.picks.some((target, rig) => target !== null && target === found.picks[rig]));
     if (row) row.picks = row.picks.map((target, rig) => target ?? added[rig]);
-    else if (form.mosaic) rows.push({ key: nextKey(rows), name: found.name, picks: added });
+    else if (form.mosaic || added.filter(Boolean).length > 1) rows.push({ key: nextKey(rows), name: found.name, picks: added });
   }
   return { ...form, rigs: matched.rigs, rows: rows.filter((row) => row.picks.some(Boolean)) };
 }

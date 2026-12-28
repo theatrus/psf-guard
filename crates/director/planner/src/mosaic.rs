@@ -75,6 +75,8 @@ pub struct Mosaic {
     /// sit where their solves put them; the plan's panels may have moved.
     framing_stale: bool,
     panels: Vec<MosaicPanel>,
+    /// The stacks fused from those of the plan's rigs.
+    fused: Vec<crate::host::FusedStacks>,
     /// Each framing panel with frames, where they were shot. A panel more
     /// than one rig shot is measured from the rig with the best evidence.
     measured: Vec<MeasuredPanel>,
@@ -409,21 +411,7 @@ pub fn collect_for(
         if reached.contains(&binding.rig.id) {
             continue;
         }
-        let mut after = None;
-        let mut linked = Vec::new();
-        loop {
-            let page = store.catalog_project_mappings(identity.id, after, 256)?;
-            linked.extend(
-                page.items
-                    .iter()
-                    .filter(|m| m.project_id == id)
-                    .map(|m| m.source_project_guid),
-            );
-            match page.next_after {
-                Some(next) => after = Some(next),
-                None => break,
-            }
-        }
+        let linked = projects_of(store, identity.id, id)?;
         if linked.is_empty() {
             continue;
         }
@@ -471,6 +459,7 @@ pub fn collect_for(
         framing_revision,
         framing_stale,
         panels,
+        fused: vec![],
         measured: measured
             .into_iter()
             .map(
@@ -486,6 +475,48 @@ pub fn collect_for(
     })
 }
 
+/// The projects linked to plan `id`, each by its database and its GUID.
+fn linked_projects(
+    store: &MetaStore,
+    id: Uuid,
+    catalogs: &[Arc<dyn Catalog>],
+    instance_id: Uuid,
+) -> Result<Vec<(DatabaseId, Uuid)>, Error> {
+    let mut linked = Vec::new();
+    for (identity, context) in identified_catalogs(catalogs, instance_id).iter() {
+        // One that Director has not taken in yet has no links.
+        if store.catalog_rig(identity.id)?.is_none() {
+            continue;
+        }
+        linked.extend(
+            projects_of(store, identity.id, id)?
+                .into_iter()
+                .map(|project| (context.catalog().id.clone(), project)),
+        );
+    }
+    Ok(linked)
+}
+
+/// The GUIDs of the projects in database `catalog` that plan `id` is linked
+/// to.
+fn projects_of(store: &MetaStore, catalog: Uuid, id: Uuid) -> Result<Vec<Uuid>, Error> {
+    let mut after = None;
+    let mut linked = Vec::new();
+    loop {
+        let page = store.catalog_project_mappings(catalog, after, 256)?;
+        linked.extend(
+            page.items
+                .iter()
+                .filter(|mapping| mapping.project_id == id)
+                .map(|mapping| mapping.source_project_guid),
+        );
+        match page.next_after {
+            Some(next) => after = Some(next),
+            None => return Ok(linked),
+        }
+    }
+}
+
 impl Mosaic {
     pub fn measured(&self) -> &[MeasuredPanel] {
         &self.measured
@@ -499,10 +530,22 @@ pub async fn get<S: Host>(
     let service = enabled(&state)?;
     let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let instance_id = service.instance_id;
-    let mosaic = service
+    let (mut mosaic, linked) = service
         .clone()
-        .with_reader(move |store| collect(store, id, &catalogs, instance_id))
+        .with_reader(move |store| {
+            Ok::<_, Error>((
+                collect(store, id, &catalogs, instance_id)?,
+                linked_projects(store, id, &catalogs, instance_id)?,
+            ))
+        })
         .await?;
+    // Reads the stack files' headers, with no reader held.
+    mosaic.fused = tokio::task::spawn_blocking(move || state.fused_stacks(&linked))
+        .await
+        .map_err(|error| {
+            tracing::error!("listing the fused stacks: {error}");
+            Error::Internal
+        })?;
     Ok(Json(ApiResponse::success(mosaic)))
 }
 
@@ -516,5 +559,6 @@ pub const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
         declaration::<MeasuredPanel>(),
         declaration::<PanelProgress>(),
         declaration::<MosaicPanel>(),
+        declaration::<crate::host::FusedStacks>(),
     ]
 };

@@ -12,6 +12,7 @@ import type {
   FusionProposal,
   FusionUse,
   ProjectChoice,
+  ProjectsTogether,
   UpdateFusedProjectRequest,
 } from '../types';
 import { getApi, withServerUrl } from '../http';
@@ -43,10 +44,21 @@ export const fusionApi = {
     return read(data, 'Failed to look for projects of the same sky');
   },
 
-  /** Match the targets of these projects. Nothing is saved. */
-  matchProjects: async (projects: ProjectChoice[]): Promise<FusionProposal> => {
+  /** How projects that belong together, such as a plan's on each rig,
+   *  stand with the fused projects. */
+  getProjectsTogether: async (projects: ProjectChoice[]): Promise<ProjectsTogether> => {
     const api = await getApi();
-    const { data } = await api.post<ApiResponse<FusionProposal>>('/fusion/match', { projects });
+    const { data } = await api.get<ApiResponse<ProjectsTogether>>('/fusion/together', {
+      params: { projects: projects.map(({ catalog, project_id }) => `${catalog}:${project_id}`).join(',') },
+    });
+    return read(data, 'Failed to read the fused projects');
+  },
+
+  /** Match the targets of these projects, as the panels of one mosaic when
+   *  `mosaic` says so. Nothing is saved. */
+  matchProjects: async (projects: ProjectChoice[], mosaic = false): Promise<FusionProposal> => {
+    const api = await getApi();
+    const { data } = await api.post<ApiResponse<FusionProposal>>('/fusion/match', { projects, ...(mosaic ? { mosaic } : {}) });
     return read(data, 'Failed to match the targets');
   },
 

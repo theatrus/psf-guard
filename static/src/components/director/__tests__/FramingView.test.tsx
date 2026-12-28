@@ -1,4 +1,5 @@
 import { type MutableRefObject, type ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -27,7 +28,7 @@ const oiiiStack: SkyPreview = { ...solvedStack, url: '/api/db/redcat/stack-previ
 const mosaic: DirectorMosaicPreview = { project: { id: 'project', name: 'Andromeda', revision: 1 }, activation_revision: 1, framing_revision: 1, framing_stale: false, warnings: [], panels: [
   { panel_id: 'r1c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g1', target_id: 7, target_name: 'M31 r1c1', progress: { desired: 72, acquired: 40, accepted: 36 }, status: 'ready', preview: solvedStack, stacks: [solvedStack, oiiiStack] },
   { panel_id: 'r2c1', rig: rigA.rig, catalog_slug: 'redcat', catalog_name: 'RedCat 61', target_guid: 'g2', target_id: 8, target_name: 'M31 r2c1', progress: { desired: 72, acquired: 0, accepted: 0 }, status: 'no_stack', preview: null, stacks: [] },
-], measured: [] };
+], measured: [], fused: [] };
 /** The same panels before anything was shot: none of them is locked by its frames. */
 const unshot: DirectorMosaicPreview = { ...mosaic, panels: mosaic.panels.map(panel => ({ ...panel, progress: panel.progress && { ...panel.progress, acquired: 0, accepted: 0 } })) };
 
@@ -76,7 +77,7 @@ function mount(canWrite = true, withSeed = true, preferredRigIds: string[] = [],
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   function Wrapper({ children }: { children: ReactNode }) {
     const access = useAccess();
-    return <QueryClientProvider client={client}><AccessContext.Provider value={{ ...access, canWrite }}>{children}</AccessContext.Provider></QueryClientProvider>;
+    return <QueryClientProvider client={client}><AccessContext.Provider value={{ ...access, canWrite }}><MemoryRouter>{children}</MemoryRouter></AccessContext.Provider></QueryClientProvider>;
   }
   return render(<FramingView projectId="project" seed={withSeed ? seed : null} preferredRigIds={preferredRigIds} focusTargetSearch={focusTargetSearch} />, { wrapper: Wrapper });
 }
@@ -405,6 +406,23 @@ describe('Framing view', () => {
     expect(screen.getByLabelText('Stack shown')).toBeDisabled();
     expect(window.localStorage.getItem('psf-guard.framing.stacks')).toBe('off');
     window.localStorage.removeItem('psf-guard.framing.stacks');
+    window.localStorage.removeItem('psf-guard.framing.stack.project');
+  });
+
+  it('draws the stack fused from the rigs instead of the panels\' own', async () => {
+    fixture();
+    const fusedHa: SkyPreview = { ...solvedStack, url: '/api/db/fusion/stack-previews/job/0/preview?v=1' };
+    server.use(http.get('/api/director/v1/projects/project/mosaic', () => HttpResponse.json(ok({ ...mosaic, fused: [{ fused_project: 'fused-1', name: 'Andromeda: M31', stacks: [{ ...fusedHa, kind: 'color', key: 'color:HOO', label: 'HOO' }, fusedHa] }] }))));
+    mount();
+    // The panels' own stacks stay the first choice.
+    expect(await screen.findByTestId('framing-stack')).toHaveAttribute('href', solvedStack.url);
+    const pick = screen.getByLabelText('Stack shown');
+    expect([...pick.querySelectorAll('option')].map(option => option.textContent)).toEqual(['Best per panel', 'Ha', 'OIII', 'Fused color HOO', 'Fused Ha']);
+    fireEvent.change(pick, { target: { value: 'fused:mono:Ha' } });
+    await waitFor(() => expect(screen.getByTestId('framing-stack')).toHaveAttribute('href', fusedHa.url));
+    expect(screen.getByRole('link', { name: 'Andromeda: M31' })).toHaveAttribute('href', '/fused?id=fused-1');
+    expect(screen.getByTestId('framing-stacks')).toHaveTextContent('Andromeda: M31: fused Ha stack placed by its plate solve.');
+    expect(screen.getByText('r1c1, RedCat 61: 36/72 frames accepted.')).toBeInTheDocument();
     window.localStorage.removeItem('psf-guard.framing.stack.project');
   });
 

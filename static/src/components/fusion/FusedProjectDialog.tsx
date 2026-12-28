@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../api/client';
-import type { FusedProjectView, ProjectChoice } from '../../api/types';
+import type { FusedMemberView, FusedProjectView, ProjectChoice } from '../../api/types';
 import Dialog from '../shared/Dialog';
 import { canFuse, choiceKey, FUSION_KEY, fusedProjectHref, refreshFusion } from './fusionKeys';
 import { draftOf, formOf, formProblem, withRigs, type FusionForm } from './fusionDraft';
@@ -13,29 +13,39 @@ import './fusion.css';
 interface Props {
   /** The project to fuse with others, or the fused project to change. */
   of: { start: ProjectChoice; name: string } | { fused: FusedProjectView };
+  /** The rigs and targets to start from, matched already. A person still
+   *  looks them over, and saving also fuses. */
+  matched?: FusionForm;
+  /** Given by a page that stays open once it is saved. */
+  onSaved?: () => void;
   onClose: () => void;
 }
+
+/** The projects of the rigs that can be read now. */
+const readable = (rigs: FusedMemberView[]): ProjectChoice[] => rigs.flatMap((rig) =>
+  (rig.project_id === undefined ? [] : [{ catalog: rig.member.catalog, project_id: rig.project_id }]));
 
 const message = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
 
 /** Choose the rigs and match their targets, for a new fused project or one
  *  that exists. */
-export default function FusedProjectDialog({ of, onClose }: Props) {
+export default function FusedProjectDialog({ of, matched, onSaved, onClose }: Props) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const fused = 'fused' in of ? of.fused : null;
-  const reached = (fused?.members ?? []).flatMap((rig) =>
-    (rig.project_id === undefined ? [] : [{ catalog: rig.member.catalog, project_id: rig.project_id }]));
+  const reached = readable(fused?.members ?? []);
   const start = 'start' in of ? of.start : reached[0];
   const startName = 'start' in of
     ? of.name
     : fused?.members.find((rig) => rig.project_id !== undefined)?.member.catalog_name;
   const missing = (fused?.members ?? []).filter((rig) => rig.project_id === undefined);
 
-  const [form, setForm] = useState<FusionForm | null>(() => fused && formOf(fused.project, fused.members));
-  const [choosing, setChoosing] = useState(!fused);
+  const [form, setForm] = useState<FusionForm | null>(() => matched ?? (fused && formOf(fused.project, fused.members)));
+  const [choosing, setChoosing] = useState(!fused && !matched);
   const [chosen, setChosen] = useState<Set<string> | null>(
-    () => (fused ? new Set(reached.slice(1).map(choiceKey)) : null),
+    () => (matched
+      ? new Set(readable(matched.rigs).slice(1).map(choiceKey))
+      : fused ? new Set(reached.slice(1).map(choiceKey)) : null),
   );
   const candidates = useQuery({
     queryKey: [...FUSION_KEY, 'candidates', start && choiceKey(start)],
@@ -63,18 +73,18 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
   const save = useMutation({
     mutationFn: async () => {
       const draft = draftOf(form!);
-      if (fused) {
-        return apiClient.updateFusedProject(fused.project.id, { revision: fused.project.revision, draft });
-      }
-      const made = await apiClient.createFusedProject(draft);
+      const saved = fused
+        ? await apiClient.updateFusedProject(fused.project.id, { revision: fused.project.revision, draft })
+        : await apiClient.createFusedProject(draft);
       // The page offers Fuse again when this fails.
-      await apiClient.fuseProject(made.id).catch(() => undefined);
-      return made;
+      if (!fused || matched) await apiClient.fuseProject(saved.id).catch(() => undefined);
+      return saved;
     },
     onSuccess: (saved) => {
       void refreshFusion(client);
       onClose();
-      if (!fused) void navigate(fusedProjectHref(saved.id));
+      if (onSaved) onSaved();
+      else if (!fused) void navigate(fusedProjectHref(saved.id));
     },
   });
   const busy = match.isPending || save.isPending;
@@ -104,7 +114,7 @@ export default function FusedProjectDialog({ of, onClose }: Props) {
       )}
       <button type="button" className="header-button" onClick={onClose} disabled={busy}>Cancel</button>
       <button type="button" className="action-button accept" disabled={busy || !!problem} onClick={() => save.mutate()}>
-        {save.isPending ? 'Saving…' : fused ? 'Save' : 'Create and fuse'}
+        {save.isPending ? 'Saving…' : !fused ? 'Create and fuse' : matched ? 'Save and fuse' : 'Save'}
       </button>
     </>
   );

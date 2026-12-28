@@ -30,6 +30,7 @@ async fn suggested(state: &Arc<TestHost>) -> Vec<Candidate> {
 async fn matched(state: &Arc<TestHost>) -> FusedProjectDraft {
     let request = MatchProjectsRequest {
         projects: vec![choice("long"), choice("short")],
+        mosaic: false,
     };
     answer(match_projects(State(Arc::clone(state)), Json(request)).await).draft
 }
@@ -63,6 +64,7 @@ async fn a_project_of_the_same_sky_is_suggested_and_its_targets_are_matched() {
     assert_eq!(suggested(&state).await[0].shared_frames, 1);
     let request = MatchProjectsRequest {
         projects: vec![choice("long"), choice("short")],
+        mosaic: false,
     };
     let refused = match_projects(State(Arc::clone(&state)), Json(request))
         .await
@@ -135,12 +137,45 @@ async fn a_mosaic_s_panels_are_matched_by_the_nearest() {
 }
 
 #[tokio::test]
+async fn a_plan_can_say_that_its_rigs_shoot_one_mosaic() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    // Each rig shoots one panel, so no project is marked as a mosaic.
+    sql(&state, "short", "UPDATE target SET dec = 24");
+    let request = MatchProjectsRequest {
+        projects: vec![choice("long"), choice("short")],
+        mosaic: true,
+    };
+    let draft = answer(match_projects(State(Arc::clone(&state)), Json(request)).await).draft;
+    assert!(draft.mosaic);
+    assert_eq!(draft.targets.len(), 2);
+}
+
+#[tokio::test]
+async fn projects_are_asked_about_by_database_and_row() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = server(folder.path());
+    let of = |projects: &str| {
+        let query = TogetherQuery {
+            projects: projects.into(),
+        };
+        show_together(State(Arc::clone(&state)), Query(query))
+    };
+    assert_eq!(answer(of("long:1,short:1").await).left_out.len(), 2);
+    assert!(answer(of("").await).left_out.is_empty());
+    for wrong in ["long", "long:one"] {
+        assert!(matches!(of(wrong).await, Err(AppError::BadRequest(_))));
+    }
+}
+
+#[tokio::test]
 async fn a_project_without_a_guid_says_what_to_do() {
     let folder = tempfile::tempdir().unwrap();
     let state = server(folder.path());
     sql(&state, "short", "UPDATE project SET guid = NULL");
     let request = MatchProjectsRequest {
         projects: vec![choice("long"), choice("short")],
+        mosaic: false,
     };
     let refused = match_projects(State(Arc::clone(&state)), Json(request)).await;
     let Err(AppError::BadRequest(why)) = refused else {

@@ -1753,6 +1753,10 @@ a composition or a filter shows that stack on every panel that has one, and
 is kept for the plan in this browser. The list under the picker gives every
 panel with its rig, frames accepted against desired, and why its stack is
 not drawn: none built yet, none of the picked kind, or built but not solved.
+When the plan's projects are in a
+[fused project](STACKING_PREVIEWS.md#fuse-a-plans-rigs), the picker also
+lists its stacks, such as **Fused Ha**. A fused stack is drawn in place of the
+panels' own, and the list links to the fused project.
 Panels from different rigs are drawn side by side and never blended;
 overlaps show seams and depth differences, which is the point. When the
 framing has changed since the activation the list says so: the stacks stay
@@ -1760,7 +1764,7 @@ where their solves put them and the rectangles show the new plan.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
-| GET | `/projects/{id}/mosaic` | Per panel, activated or from a linked project (a linked project's lone target is `r1c1` and targets on a grid are their cells, as the framing taken in from them names them; others keep their names): `panel_id`, `rig`, `catalog_slug`, `target_id`, `progress` (`desired`, `acquired`, `accepted` over its exposure plans), `status` of the best stack (`ready`, `unsolved`, `no_stack`, `missing_target`, `missing_catalog`), `stacks` (each with `key` such as `color:SHO` or `mono:Ha`, `label`, and `wcs` when solved; best first) and `preview`, the first of them. `measured` lists, per framing panel with frames that are not rejected, where they were shot: `framing_rig_id` (`null` for the shared framing), `panel_id`, `geometry` (`center`, `position_angle_degrees`, `size`, `source` and `size_source` each `solved`, `header` or `plan`, and `frames`) and `target_angle_degrees`, the angle the panel's target is planned at in the rig database, which Sequence grades the frames against (`null` when the database records none). `activation_revision` is `null` before the first activation; `framing_stale` flags a framing saved since. |
+| GET | `/projects/{id}/mosaic` | Per panel, activated or from a linked project (a linked project's lone target is `r1c1` and targets on a grid are their cells, as the framing taken in from them names them; others keep their names): `panel_id`, `rig`, `catalog_slug`, `target_id`, `progress` (`desired`, `acquired`, `accepted` over its exposure plans), `status` of the best stack (`ready`, `unsolved`, `no_stack`, `missing_target`, `missing_catalog`), `stacks` (each with `key` such as `color:SHO` or `mono:Ha`, `label`, and `wcs` when solved; best first) and `preview`, the first of them. `measured` lists, per framing panel with frames that are not rejected, where they were shot: `framing_rig_id` (`null` for the shared framing), `panel_id`, `geometry` (`center`, `position_angle_degrees`, `size`, `source` and `size_source` each `solved`, `header` or `plan`, and `frames`) and `target_angle_degrees`, the angle the panel's target is planned at in the rig database, which Sequence grades the frames against (`null` when the database records none). `fused` lists each target of a fused project that uses the plan's projects: `fused_project` (its id), `name` and `stacks`, as a panel's. `activation_revision` is `null` before the first activation; `framing_stale` flags a framing saved since. |
 
 ### A mosaic as one view
 
