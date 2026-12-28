@@ -9,6 +9,6 @@
 - Add a finished picture to a project, as a JPEG, PNG or TIFF file or from PSF
   Studio, and the [Sky](../SKY_COVERAGE.md#show-a-finished-picture) shows it over
   the project's stacks. PSF Guard finds its place from its stars, or you place it
-  by hand. (#0000)
+  by hand. (#1408)
 - **Save PNG** on the Sky now includes the stacks and finished pictures that the
-  map shows. (#0000)
+  map shows. (#1408)
