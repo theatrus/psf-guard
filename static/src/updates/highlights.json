@@ -16,11 +16,15 @@
         "body": "At the next activation, automatically named mosaic targets will use panel numbers starting at 1. Activate on the rig applies renames without a preview. Custom names and existing files stay unchanged."
       },
       {
-        "title": "Color previews take longer to open once",
-        "body": "PSF Guard rebuilds each color preview the first time you open it. Your installed Gaia DR3 catalogs still work."
+        "title": "Allow time to rebuild stacks and masters",
+        "body": "Guard and Studio rebuild older stacks and calibration masters as needed. Guard also rebuilds each color preview the first time you open it. Your Gaia DR3 catalogs still work."
       }
     ],
     "highlights": [
+      {
+        "title": "Combine projects from several rigs",
+        "body": "On a project’s Stacks page, choose Fuse with other rigs. Check the matched targets and combine their stacks by filter. Each rig keeps its own frames and grades."
+      },
       {
         "title": "Compare the forecast with captures",
         "body": "Open a night’s details to compare planned and captured frames by target and filter. Check gaps between exposures and see how long Director spent centering, changing filters and dithering."
@@ -43,7 +47,7 @@
       },
       {
         "title": "Combine data from several telescopes",
-        "body": "With a star catalog installed, Studio can combine stacks of the same filter, giving sharper, cleaner stacks more weight."
+        "body": "Studio aligns filters from different cameras and pixel scales. Under Sky in the picture, choose All the sky covered to include the outer fields of a mosaic."
       },
       {
         "title": "Adjust stars and dust separately",
