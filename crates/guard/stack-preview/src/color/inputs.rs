@@ -30,6 +30,20 @@ pub(super) fn load_source_frame(
     Ok(frame)
 }
 
+/// The pixels of the largest channel stack, from the files' headers. A file
+/// that cannot be read counts as none: loading it reports why.
+pub(super) fn largest_source(stack_root: &FsPath, sources: &[StackColorSource]) -> usize {
+    sources
+        .iter()
+        .filter_map(|source| {
+            let path = super::super::fits_path(stack_root, &source.job_id, source.group_index);
+            let (width, height, _) = crate::made_elsewhere::fits_size(&path)?;
+            Some(width * height)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 /// A composition's prepared inputs, when they are cached whole: the manifest
 /// reads, matches this version, these roles and RC-Astro results, and every
 /// channel's FITS is there. Reads no pixels.

@@ -6,10 +6,10 @@
 //! largest step, not the sum of every step. An RC-Astro tool that runs on
 //! this machine needs its own process's memory beside PSF Guard's.
 //!
-//! The figures are bytes per reference pixel, measured on a four-panel
-//! mosaic of 88 to 90 megapixels and rounded up. They are a planning
-//! limit, not a limit on what the process uses: allocator overhead, sources
-//! larger than the reference and other jobs can need more.
+//! The figures are bytes per pixel of the largest channel stack, measured
+//! on a four-panel mosaic of 88 to 90 megapixels and rounded up. They are a
+//! planning limit, not a limit on what the process uses: allocator overhead
+//! and other jobs can need more.
 
 /// Each source channel's plane of `f32` samples.
 const PLANE_BYTES_PER_PIXEL: u64 = 4;
@@ -86,7 +86,7 @@ pub(super) struct ColorMemoryEstimate {
 }
 
 impl ColorMemoryPlan {
-    /// The estimate for a reference of `pixels`.
+    /// The estimate when the largest channel stack has `pixels`.
     pub fn estimate(&self, pixels: usize) -> ColorMemoryEstimate {
         let channels = self.channels as u64;
         let mut steps = vec![(
