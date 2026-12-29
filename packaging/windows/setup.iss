@@ -47,7 +47,7 @@ Source: "{#Payload}\psf-studio.exe"; DestDir: "{app}"; Flags: ignoreversion; Che
 Source: "{#Payload}\psf-studio-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: InstallingInno
 
 [Icons]
-Name: "{code:GuardStartLink}"; Filename: "{app}\psf-guard.exe"; AppUserModelID: "{#AppKey}"; Check: InstallingInno
+Name: "{code:GuardStartFolder}\{#Product}"; Filename: "{app}\psf-guard.exe"; AppUserModelID: "{#AppKey}"; Check: InstallingInno
 Name: "{group}\{#Studio}"; Filename: "{app}\psf-studio.exe"; Check: InstallingInno
 Name: "{userdesktop}\{#Product}"; Filename: "{app}\psf-guard.exe"; AppUserModelID: "{#AppKey}"; Tasks: desktopicon; Check: CanCreateDesktopLink('{#Product}')
 Name: "{userdesktop}\{#Studio}"; Filename: "{app}\psf-studio.exe"; Tasks: desktopicon; Check: CanCreateDesktopLink('{#Studio}')
@@ -108,7 +108,7 @@ begin
   Result := CompareText(Shell.CreateShortcut(Link).TargetPath, ExpandConstant('{app}\') + Binary) = 0;
 end;
 
-function GuardStartLink(Param: String): String;
+function GuardStartFolder(Param: String): String;
 var
   Original: String;
 begin
@@ -117,9 +117,9 @@ begin
   // keep the user's pinned shortcut in place.
   Original := ExpandConstant('{userprograms}\{#Product}');
   if PointsToApp(Original + '.lnk', 'psf-guard.exe') then
-    Result := Original
+    Result := ExpandConstant('{userprograms}')
   else
-    Result := ExpandConstant('{group}\{#Product}');
+    Result := ExpandConstant('{group}');
 end;
 
 function CanCreateDesktopLink(Name: String): Boolean;
