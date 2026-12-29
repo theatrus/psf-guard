@@ -69,6 +69,9 @@ async fn rig_limits_reach_every_project_on_apply_and_a_plans_own_limits_win() {
         let mut rig = Settings::empty(Scope::Rig, a.rig);
         rig.scheduling.minimum_altitude_degrees = Some(25.0);
         rig.scheduling.meridian_window_minutes = Some(20);
+        // The plan overrides altitude only. Its project must still inherit
+        // smart exposure order alongside both unlinked projects.
+        rig.scheduling.smart_exposure_order = Some(true);
         store.save_observing_settings(&rig).unwrap();
         let mut project = Settings::empty(Scope::Project, a.project);
         project.scheduling.minimum_altitude_degrees = Some(30.0);
@@ -90,15 +93,15 @@ async fn rig_limits_reach_every_project_on_apply_and_a_plans_own_limits_win() {
         [
             (
                 "Hand made".into(),
-                "minimum altitude 0° → 25°, meridian window 45 min → 20 min".into()
+                "minimum altitude 0° → 25°, meridian window 45 min → 20 min, smart exposure order off → on".into()
             ),
             (
                 "Heart Nebula".into(),
-                "minimum altitude 0° → 30°, meridian window off → 20 min".into()
+                "minimum altitude 0° → 30°, meridian window off → 20 min, smart exposure order off → on".into()
             ),
             (
                 "Old and closed".into(),
-                "minimum altitude 0° → 25°, meridian window off → 20 min".into()
+                "minimum altitude 0° → 25°, meridian window off → 20 min, smart exposure order off → on".into()
             ),
         ]
     );
@@ -124,6 +127,15 @@ async fn rig_limits_reach_every_project_on_apply_and_a_plans_own_limits_win() {
     };
     assert_eq!(altitude("Hand made"), 0.0);
 
+    let smart_projects = || {
+        a.db.query_row(
+            "SELECT count(*) FROM project WHERE smartexposureorder = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(smart_projects(), 0);
     let digest = data["digest"].as_str().unwrap().to_owned();
     let (status, applied) = call(
         &a.f.app,
@@ -135,6 +147,7 @@ async fn rig_limits_reach_every_project_on_apply_and_a_plans_own_limits_win() {
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     assert_eq!(applied["data"]["applied"], true);
+    assert_eq!(smart_projects(), 3);
     assert_eq!(
         (
             altitude("Hand made"),
