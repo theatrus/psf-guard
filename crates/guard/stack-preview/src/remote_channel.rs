@@ -452,6 +452,7 @@ pub fn execute(
             },
             orientation: spec.orientation.into_orientation(),
             outputs: integrate::ChannelOutputs {
+                filter: None,
                 fits: output_dir.join(STACK),
                 clipped: output_dir.join(CLIPPED),
                 maps: output_dir.join(MAPS),
@@ -918,6 +919,7 @@ pub mod testing {
 
     fn outputs(directory: &FsPath) -> integrate::ChannelOutputs {
         integrate::ChannelOutputs {
+            filter: None,
             fits: directory.join("stack.fits"),
             clipped: directory.join("clipped.fits"),
             maps: directory.join("maps.json"),

@@ -6,6 +6,11 @@
 
 ## Changes
 
+- PSF Studio can [group mosaic lights by solved position](../../studio/README.md#stack-a-mosaic)
+  when panel names are wrong or missing. Review calibration gaps by panel
+  and [correct a filter](../../studio/README.md#correct-a-filter-before-stacking)
+  for a folder of FITS lights without changing the original files.
+
 - PSF Guard recognizes connected mosaic grids with empty cells, including
   L-shaped fields. PSF Guard and Studio can save a partial mosaic when at
   least two panels contribute. The stack lists the panels left out and why.

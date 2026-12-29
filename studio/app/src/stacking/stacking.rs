@@ -23,9 +23,9 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context, PathPromptOptions, Sha
 use psf_stacking::calibration::CalibrationMode;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::workspace::{
-    display_target, mosaic_name, CalibrationCounts, ChannelSummary, FilterPlan, FilterResult,
-    InputsSeen, Progress, Request, RunOptions, StackingChoices, TargetSummary, Workspace,
-    NO_FILTER,
+    display_target, mosaic_name, CalibrationCounts, ChannelSummary, FilterCorrection, FilterPlan,
+    FilterResult, InputsSeen, Progress, Request, RunOptions, SolvedPanels, StackingChoices,
+    TargetSummary, Workspace, NO_FILTER,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -66,6 +66,9 @@ pub(super) struct Found {
     /// The light frames and the calibration frames in each chosen folder
     /// or file, in the order they were chosen.
     pub inputs: Vec<(usize, usize)>,
+    correctable: Vec<BTreeMap<String, usize>>,
+    solved: Option<Arc<SolvedPanels>>,
+    unsolved: Vec<PathBuf>,
     /// Why the calibration frames could not be matched to the lights.
     pub unmatched: Option<String>,
     pub calibration: CalibrationCounts,
@@ -90,6 +93,13 @@ pub(super) const STACKED_LIGHTS: &str = "These folders have stacked images and n
 /// The frame files a scan left out, a sentence for each reason.
 pub(super) fn left_out(found: &Found) -> Vec<String> {
     let mut notes = Vec::new();
+    if let Some(first) = found.unsolved.first() {
+        notes.push(format!(
+            "Studio could not solve {} and left them out. First file: {}. Check the star catalog in Setup or choose Header name.",
+            count(found.unsolved.len(), "light", "lights"),
+            first.display()
+        ));
+    }
     if found.unreadable > 0 {
         notes.push(format!(
             "{} could not be read and {} left out.",
@@ -123,6 +133,7 @@ pub(super) fn left_out(found: &Found) -> Vec<String> {
 struct Scanning {
     /// Headers read, of how many.
     read: (usize, usize),
+    solving: Option<(usize, usize)>,
     found: Option<Found>,
 }
 
@@ -239,6 +250,9 @@ pub struct Stacking {
     run: Option<StackingRun>,
     /// The folders and files a person chose.
     inputs: Vec<PathBuf>,
+    corrections: Vec<FilterCorrection>,
+    solve: bool,
+    editing_filters: bool,
     scan: Option<(Arc<Mutex<Scanning>>, Stop)>,
     /// The target a person chose among those the scan found. Without one,
     /// the target with the most frames is stacked.
@@ -390,11 +404,58 @@ pub(super) fn calibration_help(mode: CalibrationMode) -> &'static str {
     }
 }
 
+/// Show where the aggregate counts hide a panel with missing matches.
+fn panel_calibration(request: &Request, targets: &[TargetSummary]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for target in targets
+        .iter()
+        .filter(|t| request.panel_number(&t.name).is_some())
+    {
+        for channel in &target.channels {
+            if request.leaves_out(channel) {
+                continue;
+            }
+            let Some(matched) = channel.matched else {
+                continue;
+            };
+            let missing = [
+                ("bias", matched.bias),
+                ("darks", matched.dark),
+                ("flats", matched.flat),
+            ]
+            .into_iter()
+            .filter(|(_, n)| *n < channel.frames)
+            .map(|(kind, n)| format!("{kind} for {n} of {}", channel.frames))
+            .collect::<Vec<_>>();
+            if !missing.is_empty() {
+                lines.push(format!(
+                    "{} · {} — matched {}.",
+                    display_target(&target.name),
+                    filter_label(channel),
+                    missing.join(", ")
+                ));
+            }
+        }
+    }
+    lines
+}
+
 /// What a picture's request chose besides its folders, for Setup: a
 /// mosaic's panels, the filters left out and a calibration other than
 /// automatic. `None` when it chose none of them.
 pub(super) fn request_line(request: &Request) -> Option<String> {
     let mut chosen = Vec::new();
+    if request.solved_panels.is_some() {
+        chosen.push("Grouped by solved position.".into());
+    }
+    for change in &request.corrections {
+        chosen.push(format!(
+            "{} → {} in {}.",
+            change.from,
+            change.to,
+            change.input.display()
+        ));
+    }
     if request.is_mosaic() {
         chosen.push(format!(
             "Mosaic of {} panels: {}.",
@@ -464,6 +525,8 @@ pub(super) fn request_of(
     };
     let request = Request {
         inputs: inputs.to_vec(),
+        corrections: Vec::new(),
+        solved_panels: None,
         target,
         calibration,
         leave_out: chosen
@@ -558,6 +621,17 @@ pub(super) fn picture_name(request: &Request) -> String {
     for filter in &left_out {
         hash.update([0]);
         hash.update(filter.as_bytes());
+    }
+    if request.solved_panels.is_some() {
+        hash.update(b"\0solved-panels");
+    }
+    for change in &request.corrections {
+        hash.update([2]);
+        hash.update(change.input.as_os_str().as_encoded_bytes());
+        hash.update([0]);
+        hash.update(change.from.as_bytes());
+        hash.update([0]);
+        hash.update(change.to.as_bytes());
     }
     let identity: String = hash
         .finalize()
@@ -749,7 +823,12 @@ impl Studio {
         match &self.stacking.scan {
             Some((scan, _)) => {
                 let scan = scan.lock().expect("frame scan");
-                (scan.read.0, scan.read.1, scan.found.is_some(), outcome)
+                (
+                    scan.read.0,
+                    scan.read.1,
+                    scan.found.is_some(),
+                    outcome + scan.solving.map_or(0, |(n, _)| n + 1),
+                )
             }
             None => (0, 0, false, outcome),
         }
@@ -897,6 +976,8 @@ impl Studio {
         .map(|(request, target)| {
             (
                 Request {
+                    corrections: self.stacking.corrections.clone(),
+                    solved_panels: found.solved.as_deref().cloned(),
                     stacking: self.stacking.stack_with,
                     ..request
                 },
@@ -918,25 +999,71 @@ impl Studio {
     /// and matches the calibration frames to the lights. The start page
     /// shows what is found. A scan under way is stopped.
     pub(super) fn scan_frames(&mut self, inputs: Vec<PathBuf>) {
+        let mut solved = self.stacking.solve.then(|| {
+            self.stacking
+                .scan
+                .as_ref()
+                .and_then(|(scan, _)| {
+                    scan.lock()
+                        .expect("frame scan")
+                        .found
+                        .as_ref()?
+                        .solved
+                        .clone()
+                })
+                .unwrap_or_default()
+        });
+        let catalogs = super::settings::solve_folder();
+        self.stacking
+            .corrections
+            .retain(|change| inputs.contains(&change.input));
+        let corrections = self.stacking.corrections.clone();
         if let Some((_, stop)) = self.stacking.scan.take() {
             stop.request();
         }
         self.stacking.inputs = inputs.clone();
         self.stacking.choices += 1;
         if inputs.is_empty() {
+            self.stacking.solve = false;
+            self.stacking.panels = None;
+            self.stacking.editing_filters = false;
             return;
         }
         let scanning = Arc::new(Mutex::new(Scanning {
             read: (0, 0),
+            solving: None,
             found: None,
         }));
         let stop = Stop::new();
         self.stacking.scan = Some((scanning.clone(), stop.clone()));
         std::thread::spawn(move || {
-            let scan = psf_stacking::workspace::scan(&inputs, &stop, &mut |read, total| {
+            let mut scan = psf_stacking::workspace::scan(&inputs, &stop, &mut |read, total| {
                 scanning.lock().expect("frame scan").read = (read, total);
             });
             if stop.requested() {
+                return;
+            }
+            let correctable = (0..inputs.len()).map(|i| scan.correctable(i)).collect();
+            if scan.stacked_lights {
+                solved = None;
+            }
+            let unsolved = if let Some(grouping) = &mut solved {
+                scan.solve_panels(
+                    Arc::make_mut(grouping),
+                    catalogs.as_deref(),
+                    &stop,
+                    |done, total| {
+                        scanning.lock().expect("frame scan").solving = Some((done, total));
+                    },
+                )
+            } else {
+                Vec::new()
+            };
+            if scan
+                .correct_filters(&inputs, &corrections, None, &stop)
+                .is_err()
+                || stop.requested()
+            {
                 return;
             }
             let mut targets = scan.targets();
@@ -949,6 +1076,9 @@ impl Studio {
             }
             scanning.lock().expect("frame scan").found = Some(Found {
                 targets,
+                correctable,
+                solved,
+                unsolved,
                 inputs: (0..inputs.len())
                     .map(|input| scan.frames_in(input))
                     .collect(),
@@ -1123,6 +1253,9 @@ impl Studio {
             return Err("Not changed: wait for the run under way to end".to_string());
         }
         request.inputs.retain(|input| !remove.contains(input));
+        request
+            .corrections
+            .retain(|change| request.inputs.contains(&change.input));
         for input in add {
             if !request.inputs.contains(&input) {
                 request.inputs.push(input);
@@ -1319,6 +1452,7 @@ impl Studio {
             "found": scan.found.as_ref().map(|found| serde_json::json!({
                 "targets": found.targets,
                 "frames_in_inputs": found.inputs,
+                "unsolved": found.unsolved,
                 "unmatched": found.unmatched,
                 "calibration": found.calibration,
                 "unreadable": found.unreadable,
@@ -1398,12 +1532,12 @@ impl Studio {
         if self.stacking.inputs.is_empty() {
             return rows;
         }
-        let (read, found) = match &self.stacking.scan {
+        let (read, solving, found) = match &self.stacking.scan {
             Some((scan, _)) => {
                 let scan = scan.lock().expect("frame scan");
-                (scan.read, scan.found.clone())
+                (scan.read, scan.solving, scan.found.clone())
             }
-            None => ((0, 0), None),
+            None => ((0, 0), None, None),
         };
         // Folders with no light frames have their stacked images stacked.
         let stacked = found.as_ref().is_some_and(|found| found.stacked_lights);
@@ -1437,23 +1571,59 @@ impl Studio {
                 .into_any_element(),
             );
         }
+        if !stacked
+            && (found.as_ref().is_some_and(|f| !f.targets.is_empty()) || self.stacking.solve)
+        {
+            let solve = self.stacking.solve;
+            let buttons = Self::choice_row()
+                .child(Self::act(
+                    "Header name",
+                    "frames-object",
+                    !solve,
+                    cx,
+                    |this| this.group_lights(false),
+                ))
+                .child(Self::act(
+                    "Solved position",
+                    "frames-solve",
+                    solve,
+                    cx,
+                    |this| this.group_lights(true),
+                ));
+            rows.push(
+                SettingRow::new("Group lights by", buttons)
+                    .note("Solving checks the stars in each light and leaves out unsolved lights. Install the star catalog in Setup first.")
+                    .into_any_element(),
+            );
+        }
         let Some(found) = found else {
             rows.push(
                 div()
-                    .child(SharedString::from(if read.1 > 0 && read.0 >= read.1 {
-                        "Matching the calibration frames to the lights".to_string()
-                    } else {
-                        format!("Reading frame headers: {} of {}", read.0, read.1)
-                    }))
+                    .child(SharedString::from(
+                        if let Some((done, total)) = solving
+                            && done < total
+                        {
+                            format!("Solving lights: {done} of {total}")
+                        } else if read.1 > 0 && read.0 >= read.1 {
+                            "Matching the calibration frames to the lights".to_string()
+                        } else {
+                            format!("Reading frame headers: {} of {}", read.0, read.1)
+                        },
+                    ))
                     .into_any_element(),
             );
             return rows;
         };
+        rows.extend(self.filter_correction_rows(&found, cx));
         let chosen = self.chosen_request(&found);
         let Some((request, target)) = chosen else {
             rows.push(
                 div()
-                    .child("No light frames were found in these folders.")
+                    .child(if found.unsolved.is_empty() {
+                        "No light frames were found in these folders."
+                    } else {
+                        "Studio could not solve any of these lights."
+                    })
                     .into_any_element(),
             );
             rows.extend(Self::scan_notes(&found));
@@ -1600,6 +1770,11 @@ impl Studio {
             .into_any_element(),
         );
 
+        if mosaic && !found.stacked_lights && found.calibration.total() > 0 {
+            for line in panel_calibration(&request, &found.targets) {
+                rows.push(Self::note(SharedString::from(line)).into_any_element());
+            }
+        }
         let modes = [
             ("Automatic", CalibrationMode::Auto),
             ("Every master", CalibrationMode::On),
@@ -1668,6 +1843,103 @@ impl Studio {
                 .into_any_element(),
         );
         rows.extend(Self::scan_notes(&found));
+        rows
+    }
+
+    fn group_lights(&mut self, solve: bool) {
+        if self.stacking.solve != solve {
+            self.stacking.solve = solve;
+            self.stacking.panels = None;
+            self.stacking.target = None;
+            self.stacking.leave_out.clear();
+            self.scan_frames(self.stacking.inputs.clone());
+        }
+    }
+
+    fn filter_correction_rows(&self, found: &Found, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if found.correctable.iter().all(BTreeMap::is_empty) {
+            return Vec::new();
+        }
+        let mut rows = vec![Self::act(
+            "Correct filters",
+            "frames-filter-edit",
+            self.stacking.editing_filters,
+            cx,
+            |this| {
+                this.stacking.editing_filters = !this.stacking.editing_filters;
+            },
+        )
+        .into_any_element()];
+        if !self.stacking.editing_filters {
+            for change in &self.stacking.corrections {
+                rows.push(
+                    Self::note(SharedString::from(format!(
+                        "{} → {} in {}",
+                        change.from,
+                        change.to,
+                        change.input.display()
+                    )))
+                    .into_any_element(),
+                );
+            }
+            return rows;
+        }
+        rows.push(Self::note("Choose the actual filter for each group of FITS lights. Studio stacks working copies and leaves originals unchanged. Choose the original filter to undo.").into_any_element());
+        let mut choices = vec!["L", "R", "G", "B", "Ha", "OIII", "SII"];
+        for label in found.correctable.iter().flat_map(|counts| counts.keys()) {
+            if !choices.contains(&label.as_str()) {
+                choices.push(label)
+            }
+        }
+        let mut id = 0_usize;
+        for (input, filters) in self.stacking.inputs.iter().zip(&found.correctable) {
+            if filters.is_empty() {
+                continue;
+            }
+            rows.push(
+                Self::note(SharedString::from(input.display().to_string())).into_any_element(),
+            );
+            for (from, n) in filters {
+                let selected = self
+                    .stacking
+                    .corrections
+                    .iter()
+                    .find(|c| c.input == *input && c.from == *from)
+                    .map_or(from, |c| &c.to);
+                let mut buttons = Self::choice_flow();
+                for to in &choices {
+                    id += 1;
+                    let change = FilterCorrection {
+                        input: input.clone(),
+                        from: from.clone(),
+                        to: to.to_string(),
+                    };
+                    buttons = buttons.child(Self::act(
+                        to.to_string(),
+                        ("correct-filter", id),
+                        selected == *to,
+                        cx,
+                        move |this| {
+                            let changes = &mut this.stacking.corrections;
+                            changes.retain(|c| c.input != change.input || c.from != change.from);
+                            if change.to != change.from {
+                                changes.push(change.clone())
+                            }
+                            changes.sort_by(|a, b| (&a.input, &a.from).cmp(&(&b.input, &b.from)));
+                            this.stacking.leave_out.clear();
+                            this.scan_frames(this.stacking.inputs.clone());
+                        },
+                    ));
+                }
+                rows.push(
+                    SettingRow::new(
+                        format!("{from} · {}", count(*n, "light", "lights")),
+                        buttons,
+                    )
+                    .into_any_element(),
+                );
+            }
+        }
         rows
     }
 
@@ -2420,6 +2692,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_selected_panels_and_filters_report_missing_calibration() {
+        let found = found();
+        let request = Request {
+            panels: vec!["M42".into(), "M43".into()],
+            leave_out: vec![NO_FILTER.into()],
+            ..Default::default()
+        };
+        let lines = panel_calibration(&request, &found.targets);
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("M42 · Ha") && line.contains("flats for 30 of 40")),
+            "{lines:?}"
+        );
+        assert!(lines.iter().all(|line| !line.contains(NO_FILTER)));
+        let corrected = Request {
+            corrections: vec![FilterCorrection {
+                input: "lights".into(),
+                from: "L".into(),
+                to: "Ha".into(),
+            }],
+            ..request.clone()
+        };
+        assert_ne!(picture_name(&request), picture_name(&corrected));
+    }
+
+    #[test]
     fn the_same_folders_and_target_are_the_same_picture() {
         let request = |inputs: &[&str], target: Option<&str>| Request {
             inputs: inputs.iter().map(PathBuf::from).collect(),
@@ -2561,6 +2860,9 @@ mod tests {
                 },
             ],
             inputs: vec![(45, 0)],
+            correctable: Vec::new(),
+            solved: None,
+            unsolved: Vec::new(),
             unmatched: None,
             calibration: CalibrationCounts::default(),
             unreadable: 0,

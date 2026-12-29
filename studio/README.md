@@ -519,6 +519,8 @@ are stacked without calibration.
 3. Check the list of folders. Under each folder, Studio shows how many
    light frames and calibration frames it found there. Click the trash can
    to take a folder off the list. Its files are not deleted.
+   If a session was recorded under the wrong filter, [correct the filter](#correct-a-filter-before-stacking)
+   before you check calibration.
 4. When the frames are of more than one target, choose what the picture
    is of beside **Picture of**:
    - **One target**: click the target to stack beside **Target**. The
@@ -631,23 +633,62 @@ Studio reads the frames where they are and never changes them. The
 masters, the stacks and an index of the frames are kept beside the picture
 in Studio's pictures folder, in a folder named `NAME.stacking`.
 
+### Correct a filter before stacking
+
+Suppose the camera used Hα for one night but recorded `L` on every light.
+Add that night's folder separately under **New picture from light frames**.
+If a parent folder includes those files too, add the night's folder first.
+Studio counts a file only under the first input that includes it.
+
+1. Click **Correct filters**. Find that folder and check the number of FITS
+   lights beside **L**. The correction applies to every FITS light with that
+   label in the folder and its subfolders, including lights you add later.
+2. Choose **Ha**. Check **Lights**, **Darks** and **Flats** again. Studio
+   groups the lights with the other Ha exposures and matches Ha flats.
+   It still checks the camera, temperature and other calibration settings.
+3. To undo the correction before stacking, choose **L** again.
+
+Studio saves the rule with the picture. It uses disk space for a working
+copy of each corrected light in `NAME.stacking/.corrected-lights`. The
+original files, XISF lights, calibration frames and PSF Guard catalog
+stay unchanged. If the same folder contains genuine L lights too, use
+**Add frame files…** to select the mislabeled files first.
+
 ### Stack a mosaic
 
-A mosaic is one picture made from several overlapping panels. Each panel
-is a target of its own: its lights have their own `OBJECT` header, such as
-`M31 Panel 1` and `M31 Panel 2`. Studio tells the panels apart by that
-header, so the panels' frames can be in one folder or in several.
+A mosaic combines overlapping pointings on one canvas. The panels can
+form an L or another connected shape. You can use the names in the
+`OBJECT` headers or have Studio find panels from the stars in each light.
 
 1. Add the folders with every panel's lights, and the calibration frames,
    as [Stack light frames into a picture](#stack-light-frames-into-a-picture)
    describes.
-2. Beside **Picture of**, click **Mosaic**. Studio selects the targets
+2. Under **Group lights by**, choose **Header name** if each panel has a
+   distinct, reliable name. If names are missing, repeated or incorrect,
+   install the star catalog and blind index in **Setup**, then choose
+   **Solved position**. Studio checks each light against the star catalog.
+   Large sets can take time. Studio leaves out lights it cannot solve and
+   shows the count and an example file.
+3. Beside **Picture of**, click **Mosaic**. Studio selects the targets
    with `panel` in their names, or every target when none has.
-3. Beside **Panels**, click a target to add it to the mosaic or to take it
+4. Beside **Panels**, click a target to add it to the mosaic or to take it
    out. A mosaic needs at least two panels.
-4. Check the table of filters. Each row counts the lights of every chosen
-   panel.
-5. Click **Stack and open**.
+5. Check the filter table and any gaps in the calibration matches listed
+   by panel. A match means Studio found candidates. Building a master
+   can still fail.
+6. Click **Stack and open**. Find a merged FITS file for each successful
+   filter in `NAME.stacking/stacks`. Check that the file has a valid WCS
+   before using it as a sky overlay. If you replace the file in another
+   editor, preserve its WCS or solve the new image again.
+
+**Solved position** compares the sky center of each light with the first
+light of each panel. Centers less than a quarter of the smaller field's
+short side apart count as the same pointing. This tolerates small offsets
+and dithers. Use **Header name** if two intentionally close panels merge.
+Solving identifies pointings. The panels still need enough stars in common
+to align. Studio reuses solved positions for unchanged lights and keeps
+the panel selection when you update stacks. Start a new mosaic to include
+a new pointing outside the selected panels.
 
 Studio stacks each filter's lights of every panel onto one canvas, the way
 PSF Guard stacks a mosaic project. Each panel's frames are registered to
@@ -658,7 +699,7 @@ the panels' names share: `M31 Panel 1` and `M31 Panel 2` make `M31`.
 Studio lays the canvas out around one panel: that panel keeps its shape,
 and the panels farthest from it are stretched most. For a mosaic of three
 or more panels, Studio chooses the panel nearest the middle of them, from
-the `RA` and `DEC` headers of every panel's lights. When several panels
+the solved positions or the header coordinates. When several panels
 are equally near the middle, it takes the first of them by name. Picture
 setup shows the choice under the folders, such as **The canvas is laid out
 around M31 Panel 5.** Studio uses the first panel by name when the mosaic
