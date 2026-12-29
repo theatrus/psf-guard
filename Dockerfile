@@ -131,9 +131,17 @@ RUN find build.rs src crates -type f -exec touch {} + && \
 FROM debian:trixie-slim
 
 # Install runtime dependencies. curl serves the compose healthcheck.
+# Xvfb and the Qt libraries support a host-mounted PixInsight installation.
+# PixInsight.sh requests en_US.UTF-8 even on a headless server.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
+    ca-certificates curl locales xvfb xauth \
+    libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+    libxcb-randr0 libxcb-render0 libxcb-render-util0 libxcb-shape0 \
+    libxcb-xfixes0 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 \
+    libnspr4 libnss3 libdbus-1-3 libxcomposite1 libxdamage1 libxfixes3 \
+    libxtst6 libfontconfig1 libegl1 libglib2.0-0t64 libopengl0 \
+    && echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen \
+    && locale-gen \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
