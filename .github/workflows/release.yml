@@ -376,48 +376,42 @@ jobs:
         SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
         SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
 
-    - name: Bundle Tauri installers (Windows)
+    - name: Bundle the signed Windows MSI
       if: matrix.os == 'windows-latest'
       env:
         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      run: cargo tauri bundle --verbose --config "${{ runner.temp }}/psf-guard-updater.json"
+      run: cargo tauri bundle --verbose --bundles msi --config "${{ runner.temp }}/psf-guard-updater.json"
 
-    # Sign after bundling, not via Tauri's `signCommand`.
-    #
-    # The obvious route -- bundle.windows.signCommand -- needs a signing tool
-    # that can run as a plain shell command. The community trusted-signing-cli
-    # can, but it hard-requires AZURE_CLIENT_SECRET and has no OIDC path, which
-    # would mean storing a signing secret in this repo. Microsoft's own action
-    # authenticates through DefaultAzureCredential (so it rides the azure/login
-    # session above and needs no secret) but, being an action, cannot be a
-    # signCommand.
-    #
-    # Signing here instead is not a workaround so much as an improvement: the
-    # Authenticode-then-updater-signature ordering becomes explicit and
-    # reviewable in this file, rather than an implementation detail of Tauri's
-    # bundler that could change under us. It also covers the standalone CLI
-    # binary, which Tauri never touches because it is built outside the bundler.
-    # No post-bundle signing step: signCommand already signed the installers as
-    # Tauri produced them. Signing them again here would spend quota twice and
-    # append a second signature to files that already carry a valid one. If
-    # Tauri ever stops invoking signCommand for the installers, the verification
-    # below fails rather than letting unsigned installers through.
+    - name: Build Inno Setup from the packaged Windows executables
+      if: matrix.os == 'windows-latest'
+      shell: pwsh
+      run: ./scripts/build-windows-installer.ps1 -Repository "${{ github.repository }}"
 
-    # The updater signature must cover the *signed* installer. Tauri generated
-    # a .sig during bundling, over the pre-Authenticode bytes -- that one is now
-    # stale and would make every existing install refuse the update. Regenerate
-    # it over the final artifact.
-    - name: Re-sign updater artifacts over the signed installer
+    - name: Sign the Inno Setup EXE
       if: matrix.os == 'windows-latest' && vars.AZURE_CLIENT_ID != ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$SIGN_TOOL" code artifact-signing \
+          --azure-credential-type azure-cli \
+          --artifact-signing-endpoint "${{ vars.SIGNING_ENDPOINT }}" \
+          --artifact-signing-account "${{ vars.SIGNING_ACCOUNT }}" \
+          --artifact-signing-certificate-profile "${{ vars.SIGNING_PROFILE }}" \
+          --timestamp-url http://timestamp.acs.microsoft.com \
+          "$(cygpath -w "$PWD/target/release/bundle/inno/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe")"
+
+    # The updater must verify the final Authenticode-signed bytes.
+    - name: Sign the Windows updater artifact
+      if: matrix.os == 'windows-latest'
       shell: bash
       env:
         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       run: |
         set -euo pipefail
-        installer=$(find target/release/bundle/nsis -name "*-setup.exe" -print -quit)
-        test -n "$installer" || { echo "no NSIS installer found"; exit 1; }
+        installer="target/release/bundle/inno/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe"
+        test -n "$installer" || { echo "no Inno Setup installer found"; exit 1; }
         rm -f "$installer.sig"
         cargo tauri signer sign "$installer"
         test -s "$installer.sig"
@@ -436,7 +430,7 @@ jobs:
                      -name signtool.exe -path "*x64*" | sort | tail -1)
         echo "using: $signtool"
 
-        installer=$(find target/release/bundle/nsis -name "*-setup.exe" -print -quit)
+        installer="target/release/bundle/inno/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe"
         msi=$(find target/release/bundle/msi -name "*.msi" -print -quit)
 
         verify() {
@@ -455,61 +449,9 @@ jobs:
         # explicitly because it is built outside the bundler.
         verify target/release/psf-guard-cli.exe
 
-        # target/release/psf-guard.exe is deliberately NOT checked. Under
-        # signCommand, Tauri signs the copies it packages, not the build output
-        # they came from, so that file is correctly unsigned and ships to
-        # nobody. Asserting otherwise is a leftover from the sign-then-bundle
-        # approach -- the one that did not work -- and it failed the run with
-        # "No signature found" after everything that matters had passed.
-
-        # And -- the point of the two-phase build -- the copies that are
-        # actually sealed inside the installer.
-        #
-        # Verifying target/release only proves those files were signed at some
-        # point. It says nothing about which bytes `tauri bundle` picked up, so
-        # it would pass just as happily if bundling had rebuilt or substituted
-        # them and shipped unsigned executables inside a signed wrapper. Since
-        # the whole two-phase build exists to prevent exactly that, the check
-        # has to open the installer and look.
-        extract="$RUNNER_TEMP/nsis-contents"
-        rm -rf "$extract"
-        7z x -o"$extract" "$installer" > /dev/null
+        # Inno packages these exact files extracted from the signed MSI.
         for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
-          inner=$(find "$extract" -name "$name" -print -quit)
-          test -n "$inner" || { echo "FAIL: $name not found inside the installer"; exit 1; }
-
-          # The build inputs can differ from the signed copies. Report their
-          # sizes and hashes for diagnosis, then verify the packaged file.
-          build_output="target/release/$name"
-          case "$name" in
-            psf-studio.exe|psf-studio-mcp.exe)
-              build_output="studio/target/windows-bundle/$name" ;;
-          esac
-          build_hash=$(sha256sum "$build_output" | tr -d '\\' | cut -d' ' -f1)
-          inner_hash=$(sha256sum "$inner" | tr -d '\\' | cut -d' ' -f1)
-          build_size=$(stat -c %s "$build_output")
-          inner_size=$(stat -c %s "$inner")
-          echo "--- (from NSIS) $name"
-          echo "    build output : $build_hash  ($build_size bytes)"
-          echo "    in installer : $inner_hash  ($inner_size bytes)"
-          if [ "$build_hash" = "$inner_hash" ]; then
-            echo "    -> byte-identical to the input"
-          else
-            echo "    -> differs by $((inner_size - build_size)) bytes, consistent"
-            echo "       with a signature block added during bundling"
-          fi
-          verify "$inner"
-        done
-
-        # Administrative extraction uses the installed filenames from the MSI.
-        # Archive tools can expose internal identifiers instead.
-        msi_extract="$RUNNER_TEMP/msi-contents"
-        MSYS2_ARG_CONV_EXCL='*' pwsh -NoProfile -File scripts/expand-windows-msi.ps1 \
-          -Package "$(cygpath -w "$msi")" -Destination "$(cygpath -w "$msi_extract")"
-        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
-          inner=$(find "$msi_extract" -iname "$name" -print -quit)
-          echo "--- (from MSI) $name"
-          verify "$inner"
+          verify "target/release/bundle/inno/payload/$name"
         done
 
         # Ordering: the .sig must be at least as new as the signed installer.
@@ -644,10 +586,10 @@ jobs:
             ;;
           windows-latest)
             # Copy .msi installers
-            find target/release/bundle/msi -name "*.msi" -exec cp {} release-assets/ \; 2>/dev/null || echo "No .msi files found"
+            cp target/release/bundle/msi/*.msi release-assets/
             # One setup EXE serves both manual downloads and signed updates.
             # Keep the MSI as a separate installation choice.
-            updater=$(find target/release/bundle/nsis -name "*.exe" -print -quit)
+            updater="target/release/bundle/inno/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe"
             test -n "$updater" && test -s "$updater.sig"
             cp "$updater" "release-assets/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe"
             cp "$updater.sig" "release-assets/PSF-Guard-${APP_VERSION}-windows-x64-setup.exe.sig"

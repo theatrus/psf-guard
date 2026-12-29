@@ -7,14 +7,12 @@
     }
   },
   "bundle": {
+    "targets": ["msi"],
     "resources": {
       "studio/target/windows-bundle/psf-studio.exe": "psf-studio.exe",
       "studio/target/windows-bundle/psf-studio-mcp.exe": "psf-studio-mcp.exe"
     },
     "windows": {
-      "nsis": {
-        "installerHooks": "nsis/hooks.nsh"
-      },
       "wix": {
         "fragmentPaths": ["packaging/windows/studio.wxs"],
         "componentRefs": ["StudioProtocol", "StudioStartMenuShortcut"]
