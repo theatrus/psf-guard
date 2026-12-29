@@ -2,6 +2,17 @@
 # Exercise the same two-parent checkout that Actions builds for a PR.
 set -euo pipefail
 script=$(cd "$(dirname "$0")" && pwd)/package-inputs.sh
+# The dependency layer must be a complete Cargo workspace before Docker
+# copies the real sources. A missing manifest breaks both architectures.
+root=$(cd "$(dirname "$script")/.." && pwd)
+while read -r member; do
+    grep -Fqx "COPY $member/Cargo.toml ./$member/Cargo.toml" "$root/Dockerfile" &&
+        grep -Fq "> $member/src/lib.rs " "$root/Dockerfile" || {
+        echo "Docker dependency layer is missing the manifest or stub for $member" >&2
+        exit 1
+    }
+done < <(sed -n '/^members = \[/,/^\]/s/^[[:space:]]*"\(crates\/[^"]*\)",.*/\1/p' "$root/Cargo.toml")
+
 repo=$(mktemp -d)
 trap 'rm -rf "$repo"' EXIT
 cd "$repo"
