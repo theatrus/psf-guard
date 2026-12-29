@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -44,6 +44,16 @@ function wrapper(route: string) {
   };
 }
 
+beforeEach(() => {
+  server.use(http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+    const { scope } = await request.json() as { scope: string };
+    if (scope === "date >= '2024-01-15'") return HttpResponse.json({ success: true, data: [1] });
+    expect(scope).toContain("date >= '2024-01-15T06:00:00Z'");
+    expect(scope).toContain("date <= '2024-01-16T05:59:59Z'");
+    return HttpResponse.json({ success: true, data: [2, 3] });
+  }));
+});
+
 describe('GroupedImageGrid date filter', () => {
   afterEach(() => setDisplayPreferences({ ...preferences }));
 
@@ -70,7 +80,7 @@ describe('GroupedImageGrid date filter', () => {
     const params = new URLSearchParams(screen.getByTestId('where').textContent ?? '');
     expect(params.get('dateStart')).toBe('2024-01-15T06:00:00.000Z');
     expect(params.get('dateEnd')).toBe('2024-01-16T05:59:59.999Z');
-    expect(screen.getByText(/2 of 3 images/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/2 of 3 images/)).toBeInTheDocument());
   });
 
   it('keeps a day picked in the date inputs as a day', async () => {

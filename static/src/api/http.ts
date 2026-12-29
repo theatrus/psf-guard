@@ -61,6 +61,10 @@ const initializeApi = async () => {
             window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
           }
           const message = error.response?.data?.error;
+          if (message && typeof message === 'object') {
+            const detail = message as { message: string; position: number; input?: string };
+            return Promise.reject(Object.assign(new Error(detail.message), { position: detail.position, input: detail.input }));
+          }
           // Axios retains request bodies and one-time sign-in replies.
           if (error.config?.url?.match(/^\/director\/v1\/(?:collaboration\/|rigs\/[^/]+\/collaboration)/)) {
             console.error('Collaboration API error:', { status: error.response?.status });

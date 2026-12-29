@@ -410,6 +410,7 @@ async fn mcp_endpoint_serves_tools_behind_the_token_and_checks_write_per_tool() 
     for expected in [
         "list_databases",
         "list_images",
+        "query_fields",
         "analyze_sequence",
         "get_jobs",
         "grade_images",
@@ -444,6 +445,19 @@ async fn mcp_endpoint_serves_tools_behind_the_token_and_checks_write_per_tool() 
     let databases = client.tool("list_databases", json!({})).await;
     assert_ne!(databases["isError"], true, "{databases}");
     assert!(tool_text(&databases).contains(db_id.as_str()));
+
+    let fields = client
+        .tool("query_fields", json!({"database": db_id}))
+        .await;
+    assert!(tool_text(&fields).contains("hfr"), "{fields}");
+    let bad = client
+        .tool(
+            "list_images",
+            json!({"database": db_id, "where": "unknown_field > 1"}),
+        )
+        .await;
+    assert_eq!(bad["isError"], true, "{bad}");
+    assert!(tool_text(&bad).contains("Unknown field"), "{bad}");
 
     let jobs = client.tool("get_jobs", json!({ "database": db_id })).await;
     assert_ne!(jobs["isError"], true, "{jobs}");

@@ -14,7 +14,7 @@ psf-guard-core = { path = "../core" }
 psf-guard-calibration = { path = "../calibration" }
 psf-guard-catalog = { path = "../catalog" }
 psf-guard-stack-preview = { path = "../stack-preview" }
-psf-stacking = { path = "../../shared/psf-stacking" }
+psf-stacking = { path = "../../shared/psf-stacking", features = ["schema"] }
 axum = { version = "0.8", features = ["multipart", "macros"] }
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }

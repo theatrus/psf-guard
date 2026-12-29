@@ -19,6 +19,7 @@ categories = ["command-line-utilities", "science"]
 
 [workspace]
 members = [
+    "crates/frame-query",
     # Shared with PSF Studio
     "crates/shared/psf-stacking",
     "crates/shared/psf-studio-core",

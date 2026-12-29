@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { FrameQuery } from '../images/FrameQuery';
+import type { useFrameQuery } from '../../hooks/useFrameQuery';
+import { useNavigate } from 'react-router-dom';
 import type { Image, ProjectMosaic } from '../../api/types';
 import ImageCard from '../images/ImageCard';
 import { imageDetailPath } from '../../utils/imageDetailRoutes';
@@ -15,18 +17,18 @@ interface MosaicSequenceProps {
   dbId: string;
   mosaic: ProjectMosaic;
   images: Image[];
+  selection: ReturnType<typeof useFrameQuery>;
+  filterName?: string;
 }
 
 /** A mosaic's frames in capture order, or newest first, every panel's
  *  interleaved and each card named by its panel. Scoring stays per panel:
  *  each panel's own sequence is one click away. */
-export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceProps) {
+export default function MosaicSequence({ dbId, mosaic, images, selection, filterName }: MosaicSequenceProps) {
   const navigate = useNavigate();
   const navigateNow = useNavigateNow();
-  const [searchParams] = useSearchParams();
   // Moves start from the URL as it stands; see useLatestSearchParams.
   const latestParams = useLatestSearchParams();
-  const filterName = searchParams.get('filterName') || undefined;
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const {
     showCalibrationChip,
@@ -45,10 +47,10 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
     [images, panelOf],
   );
   const frames = useMemo(
-    () => images
-      .filter(image => panelOf.has(image.target_id) && (!filterName || image.filter_name === filterName))
+    () => selection.matches
+      .filter(image => panelOf.has(image.target_id))
       .sort((a, b) => ((a.acquired_date ?? 0) - (b.acquired_date ?? 0) || a.id - b.id) * (order === 'newest' ? -1 : 1)),
-    [images, panelOf, filterName, order],
+    [selection.matches, panelOf, order],
   );
 
   const withParams = (change: (params: URLSearchParams) => void) => {
@@ -75,8 +77,9 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
               <select
                 value={filterName ?? 'all'}
                 onChange={event => withParams(params => {
-                  if (event.target.value === 'all') params.delete('filterName');
-                  else params.set('filterName', event.target.value);
+                  params.delete('filterName');
+                  if (event.target.value === 'all') params.delete('filter');
+                  else params.set('filter', encodeURIComponent(event.target.value));
                 })}
               >
                 <option value="all">All</option>
@@ -95,8 +98,9 @@ export default function MosaicSequence({ dbId, mosaic, images }: MosaicSequenceP
           </div>
         </div>
       </div>
-      {frames.length === 0 ? (
-        <div className="empty-state">No frames for this mosaic yet.</div>
+      <FrameQuery selection={selection} />
+      {frames.length === 0 && !selection.pending ? (
+        <div className="empty-state">{selection.active ? 'No frames match the query.' : 'No frames for this mosaic yet.'}</div>
       ) : (
         <ol className="mosaic-sequence-frames" aria-label={order === 'newest' ? 'Frames, newest first' : 'Frames in capture order'}>
           {frames.map(image => {

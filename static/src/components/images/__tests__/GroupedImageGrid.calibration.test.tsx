@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -65,6 +65,15 @@ function serve(asked: string[] = []) {
     }),
   );
 }
+
+beforeEach(() => {
+  server.use(http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+    const { scope } = await request.json() as { scope: string };
+    if (scope.includes("calibration == 'check'")) return HttpResponse.json({ success: true, data: [8, 9] });
+    expect(scope).toMatch(/calibration == 'poor'|,cannot_calibrate,/);
+    return HttpResponse.json({ success: true, data: [8] });
+  }));
+});
 
 describe('GroupedImageGrid calibration marks', () => {
   afterEach(() => setDisplayPreferences({ ...preferences }));

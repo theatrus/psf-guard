@@ -18,6 +18,8 @@ import ImageCard from './ImageCard';
 import LazyImageCard from './LazyImageCard';
 import CardWindow from './CardWindow';
 import { WINDOWED_CARD_THRESHOLD } from './cardWindowLayout';
+import { FrameQuery } from './FrameQuery';
+import { useFrameQuery } from '../../hooks/useFrameQuery';
 import FilterControls, { type FilterOptions } from './FilterControls';
 import { imageFilterCount } from './imageFilterCount';
 import ViewToolbar from '../toolbar/ViewToolbar';
@@ -26,7 +28,7 @@ import ScopeChip from '../toolbar/ScopeChip';
 import RescanImageFolders from '../toolbar/RescanImageFolders';
 import SelectionBar from '../toolbar/SelectionBar';
 import ImageOrderToggle from '../toolbar/ImageOrderToggle';
-import { availableFlags, matchesFlagFilter } from '../../utils/flagFilter';
+import { availableFlags } from '../../utils/flagFilter';
 import StatsDashboard from './StatsDashboard';
 import UndoRedoToolbar from '../shared/UndoRedoToolbar';
 import ProjectExposureGrouping from '../shared/ProjectExposureGrouping';
@@ -60,7 +62,7 @@ import SimplifyCardsChoice from '../shared/SimplifyCardsChoice';
 import { useCalibrationMarks } from '../../hooks/useCalibrationMarks';
 import { useNavigateNow } from '../../hooks/useNavigateNow';
 import { chipFocus } from '../../utils/calibrationFocus';
-import { calibrationFilterLabel, matchesCalibrationFilter } from '../../utils/calibrationFilter';
+import { calibrationFilterLabel } from '../../utils/calibrationFilter';
 import { useFlatGroupLights } from '../../hooks/useFlatGroupLights';
 import OrganizationDialog, { type OrganizationScope } from '../library/OrganizationDialog';
 import FlatSideDialog from './FlatSideDialog';
@@ -70,7 +72,7 @@ import TimeBreakMark from '../shared/TimeBreakMark';
 import TimeMarksChoice from '../shared/TimeMarksChoice';
 import NightSplitChoice from '../shared/NightSplitChoice';
 import { timeMarks, timeSlotAttributes } from '../../utils/timeBreaks';
-import { matchesStatusFilter, statusFilterLabel } from '../../utils/statusFilter';
+import { statusFilterLabel } from '../../utils/statusFilter';
 import { keepAcrossNightSplit, nightSplitNote, useNightSplit } from '../../hooks/useNightSplit';
 import { pressesFocusedControl } from '../../utils/focusedControl';
 
@@ -105,7 +107,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     setShowStats,
     expandedGroups,
     currentImageId: urlCurrentImageId,
-    selectedImages,
+    selectedImages: storedSelection,
     setGroupingMode,
     resetGroupingMode,
     setImageSize,
@@ -181,11 +183,6 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     refetchIntervalInBackground: true,
   });
 
-  const imagesToMove = allImages.filter(image => selectedImages.has(image.id));
-  const canMoveImages = imagesToMove.length > 0
-    && imagesToMove.length === selectedImages.size
-    && imagesToMove.every(image => image.target_id === imagesToMove[0].target_id);
-
   // One filter chosen narrows the server's reads to it; with several, all
   // are read and narrowed here.
   const onlyFilter = filters.filterNames.length === 1 ? filters.filterNames[0] : undefined;
@@ -196,85 +193,23 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     onlyFilter,
   );
 
-  const flagFilterActive = filters.flags.length > 0;
-  const flagFilterReady = !quality.isLoading && !quality.error;
   const calibrationFilterActive = filters.calibration.length > 0;
   const calibration = useCalibrationMarks(dbId, projectId, calibrationFilterActive || showCalibrationChip);
-  const calibrationFilterReady = !calibration.isLoading && !calibration.error;
   // One flat group's lights, from the Calibration page's group detail.
   const flatGroup = useFlatGroupLights(dbId ?? null, filters.flatGroup);
   const { updateParams } = useUrlParams();
   const clearFlatGroup = useCallback(() => updateParams({ flatGroup: null }), [updateParams]);
 
-  // Filter images based on current filters
-  const filteredImages = useMemo(() => {
-    return allImages.filter(image => {
-      // Status filter
-      if (!matchesStatusFilter(filters.status, image.grading_status)) {
-        return false;
-      }
-      
-      // Filter name filter: any of the chosen filters.
-      if (filters.filterNames.length > 0 && !filters.filterNames.includes(image.filter_name ?? '')) {
-        return false;
-      }
-      
-      // Date range filter
-      if (filters.dateRange.start && image.acquired_date) {
-        const imageDate = new Date(image.acquired_date * 1000);
-        const startDate = new Date(filters.dateRange.start);
-        if (imageDate < startDate) return false;
-      }
-      if (filters.dateRange.end && image.acquired_date) {
-        const imageDate = new Date(image.acquired_date * 1000);
-        const endDate = new Date(filters.dateRange.end);
-        if (imageDate > endDate) return false;
-      }
-      
-      // Search filter
-      if (filters.searchTerm) {
-        const searchLower = filters.searchTerm.toLowerCase();
-        if (!image.target_name.toLowerCase().includes(searchLower)) {
-          return false;
-        }
-      }
-
-      // Quality flag filter. While the analysis is still loading, or could
-      // not load, nothing is hidden: an empty grid would read as "no such
-      // frames" rather than "not known yet".
-      if (flagFilterActive && flagFilterReady
-        && !matchesFlagFilter(filters.flags, quality.qualityByImage.get(image.id))) {
-        return false;
-      }
-
-      // Calibration filter, the same way: nothing is hidden until the
-      // marks are in.
-      if (calibrationFilterActive && calibrationFilterReady
-        && !matchesCalibrationFilter(filters.calibration, calibration.marks.get(image.id))) {
-        return false;
-      }
-
-      // Flat group filter: none until its lights are known, so nothing
-      // the bulk actions reach is outside the group.
-      if (flatGroup.active && (!flatGroup.ready || !flatGroup.ids.has(image.id))) {
-        return false;
-      }
-      
-      return true;
-    });
-  }, [
-    allImages,
-    filters,
-    flagFilterActive,
-    flagFilterReady,
-    quality.qualityByImage,
-    calibrationFilterActive,
-    calibrationFilterReady,
-    calibration.marks,
-    flatGroup.active,
-    flatGroup.ready,
-    flatGroup.ids,
-  ]);
+  const selection = useFrameQuery(allImages, !flatGroup.active || flatGroup.ready);
+  const filteredImages = selection.matches;
+  // A stale URL selection must never grade or move a hidden frame.
+  const selectedImages = useMemo(() => selection.ids
+    ? new Set([...storedSelection].filter(id => selection.ids!.has(id)))
+    : storedSelection, [selection.ids, storedSelection]);
+  const imagesToMove = allImages.filter(image => selectedImages.has(image.id));
+  const canMoveImages = imagesToMove.length > 0
+    && imagesToMove.length === selectedImages.size
+    && imagesToMove.every(image => image.target_id === imagesToMove[0].target_id);
 
   const availableFlagsForScope = useMemo(
     () => availableFlags(quality.qualityByImage.values()),
@@ -760,7 +695,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
 
   // Smart date suggestion: Show info if no images are visible due to date filtering
   const hasDateFilters = filters.dateRange.start || filters.dateRange.end;
-  const shouldShowDateHint = hasDateFilters && filteredImages.length === 0 && allImages.length > 0;
+  const shouldShowDateHint = !selection.pending && !selection.error && hasDateFilters && filteredImages.length === 0 && allImages.length > 0;
 
   // Clear selection when actual filter values change, but preserve URL-backed
   // selection on mount and when unrelated URL state changes.
@@ -773,6 +708,8 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
     filters.flags,
     filters.calibration,
     filters.flatGroup ?? '',
+    selection.scope,
+    selection.expression,
   ].join('\u0000');
   const previousSelectionFilterKey = useRef(selectionFilterKey);
   useEffect(() => {
@@ -1208,6 +1145,7 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
         />
 
 
+        <FrameQuery selection={selection} />
         {showStats && (
           <div id="grid-stats-dashboard">
             <StatsDashboard images={filteredImages} />

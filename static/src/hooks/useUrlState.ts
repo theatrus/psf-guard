@@ -198,7 +198,7 @@ export function useUrlParams() {
     if (changes === null) return;
 
     Object.entries(changes).forEach(([key, value]) => {
-      if (value === null || value === undefined || value === '' || value === 'all') {
+      if (value === null || value === undefined || value === '' || (value === 'all' && key !== 'scopeExpr' && key !== 'where')) {
         newParams.delete(key);
       } else if (Array.isArray(value)) {
         if (value.length === 0) {
@@ -449,8 +449,10 @@ export function useFilters() {
   
   const filters = useMemo(() => ({
     status: parseStatusFilter(getParam('status')),
+    expression: getParam('where') ?? '',
+    scope: getParam('scopeExpr') ?? '',
     // Filters and flags to keep; none keeps them all.
-    filterNames: listFilterOf(getParam('filter')),
+    filterNames: listFilterOf(getParam('filter') ?? getParam('filterName')),
     dateRange: {
       start: getParam('dateStart') || null,
       end: getParam('dateEnd') || null,
@@ -475,6 +477,7 @@ export function useFilters() {
     updateParams({
       status: updates.status,
       filter: updates.filterNames,
+      filterName: null,
       dateStart: updates.dateStart,
       dateEnd: updates.dateEnd, 
       search: updates.searchTerm,
@@ -488,6 +491,10 @@ export function useFilters() {
   const clearFilters = useCallback(() => {
     updateParams({
       status: null,
+      where: null,
+      scopeExpr: null,
+      filterName: null,
+      queryGroup: null,
       filter: null,
       dateStart: null,
       dateEnd: null,

@@ -1743,6 +1743,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "frame-query"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde",
+]
+
+[[package]]
 name = "fs2"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4655,6 +4664,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "dunce",
+ "frame-query",
  "humantime",
  "image",
  "psf-guard-api",

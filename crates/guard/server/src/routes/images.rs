@@ -7,7 +7,19 @@ pub(super) fn db_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/images",
-            get(psf_guard_catalog::routes::images::get_images),
+            get(psf_guard_catalog::routes::images::get_images::<AppState>),
+        )
+        .route(
+            "/images/query",
+            post(psf_guard_catalog::routes::images::post_images::<AppState>),
+        )
+        .route(
+            "/images/query/ids",
+            post(psf_guard_catalog::routes::images::matching_ids::<AppState>),
+        )
+        .route(
+            "/query/fields",
+            get(psf_guard_catalog::routes::images::query_fields),
         )
         .route(
             "/images/upload",

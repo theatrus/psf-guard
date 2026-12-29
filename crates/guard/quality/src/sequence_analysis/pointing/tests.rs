@@ -15,6 +15,7 @@ fn solved_astrometry(
         image_quality_evidence: true,
         solved_center_ra_deg: None,
         solved_center_dec_deg: None,
+        solved_geometry: None,
         east_offset_arcsec: Some(east),
         north_offset_arcsec: Some(north),
         separation_arcsec: Some(east.hypot(north)),

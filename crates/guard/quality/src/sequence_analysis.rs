@@ -191,6 +191,9 @@ pub struct AstrometryFrameMetrics {
     pub solved_center_ra_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solved_center_dec_deg: Option<f64>,
+    /// Pixel scale and image dimensions on the solved grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solved_geometry: Option<(f64, u32, u32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub east_offset_arcsec: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -45,6 +45,17 @@ pub fn astrometry_metrics_from_analysis(
         pixel_solved,
         solve_failed,
         image_quality_evidence: attempt.image_quality_evidence,
+        solved_geometry: analysis
+            .solution
+            .as_ref()
+            .filter(|_| pixel_solved)
+            .map(|s| {
+                (
+                    s.pixel_scale_arcsec_per_pixel,
+                    s.image_width,
+                    s.image_height,
+                )
+            }),
         solved_center_ra_deg: analysis.solution.as_ref().map(|s| s.center_ra_deg),
         solved_center_dec_deg: analysis.solution.as_ref().map(|s| s.center_dec_deg),
         east_offset_arcsec: analysis

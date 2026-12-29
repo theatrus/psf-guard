@@ -1862,6 +1862,38 @@ fn frame_metadata_json(frame: &FrameMeta) -> String {
         put("Airmass", airmass.into());
     }
 
+    // Keep header geometry for catalog queries. A pointing in the
+    // header is a hint, never a pixel solve or evidence for grading.
+    for (key, value) in [
+        ("PsfGuardWidth", frame.width),
+        ("PsfGuardHeight", frame.height),
+        ("PsfGuardChannels", frame.channels),
+    ] {
+        if let Some(value) = value {
+            put(key, value.into());
+        }
+    }
+    for (key, value) in [
+        ("PsfGuardSiteLatitude", frame.site_latitude),
+        ("PsfGuardSiteLongitude", frame.site_longitude),
+        ("PsfGuardRaDeg", frame.ra_deg),
+        ("PsfGuardDecDeg", frame.dec_deg),
+        ("PsfGuardScale", frame.image_scale_arcsec),
+        ("PsfGuardFocalMm", frame.focal_length_mm),
+    ] {
+        if let Some(value) = value {
+            put(key, value.into());
+        }
+    }
+    for (key, value) in [
+        ("PsfGuardTelescope", &frame.telescope),
+        ("PsfGuardCamera", &frame.camera),
+        ("PsfGuardBayer", &frame.bayer_pattern),
+    ] {
+        if let Some(value) = value {
+            put(key, value.clone().into());
+        }
+    }
     serde_json::Value::Object(map).to_string()
 }
 
@@ -2985,6 +3017,24 @@ mod tests {
                 ("Ha".into(), 120, 25, 2, 3, 300.0)
             ]
         );
+    }
+
+    #[test]
+    fn query_metadata_preserves_header_geometry_and_camera() {
+        let mut frame = light("M31", "R", 1_000);
+        frame.ra_deg = Some(10.68);
+        frame.dec_deg = Some(41.27);
+        frame.camera = Some("Camera A".into());
+        frame.image_scale_arcsec = Some(1.26);
+        frame.width = Some(2048);
+        frame.channels = Some(1);
+        let meta: serde_json::Value = serde_json::from_str(&frame_metadata_json(&frame)).unwrap();
+        assert_eq!(meta["PsfGuardRaDeg"], 10.68);
+        assert_eq!(meta["PsfGuardDecDeg"], 41.27);
+        assert_eq!(meta["PsfGuardCamera"], "Camera A");
+        assert_eq!(meta["PsfGuardScale"], 1.26);
+        assert_eq!(meta["PsfGuardWidth"], 2048);
+        assert_eq!(meta["PsfGuardChannels"], 1);
     }
 
     #[test]

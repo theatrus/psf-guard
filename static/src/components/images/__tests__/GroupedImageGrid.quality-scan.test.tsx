@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -88,6 +88,14 @@ function imagesResponse() {
     status: 'ready',
   };
 }
+
+beforeEach(() => {
+  server.use(http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+    const { scope } = await request.json() as { scope: string };
+    expect(scope).toBe("filter in ('R')");
+    return HttpResponse.json({ success: true, data: [7] });
+  }));
+});
 
 describe('GroupedImageGrid quality analysis', () => {
   it('starts analysis for the selected target and filter', async () => {

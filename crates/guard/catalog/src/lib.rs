@@ -17,6 +17,7 @@ pub mod catalog_upkeep;
 pub mod export_job;
 pub mod files;
 pub mod frame_files;
+pub mod frame_query;
 pub mod frame_shapes;
 pub mod host;
 pub mod image_artifacts;

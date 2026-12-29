@@ -90,7 +90,8 @@ read, below `/api`, as you.
 | `list_databases` | Open catalogs: id, name, path, image folders | |
 | `list_projects` | Projects with targets, plans, progress, recent frames | |
 | `list_targets` | Targets with coordinates, grade counts, last capture | |
-| `list_images` | Lights with grade, filter, exposure and stored metrics; filter by project, target, grade and filter name; keep only the `metadata_keys` asked for; page with `limit` and `offset` | |
+| `query_fields` | List the available light frame fields, types, units, sources and aliases | |
+| `list_images` | [Select lights](QUERY.md) with `scope`, `where` and `sort`, or filter by project, target, grade and filter name. Choose `metadata_keys` and page with `limit` and `offset`. | |
 | `get_image` | One image: grade, location, header metadata, metrics | |
 | `get_image_quality` | Score, issues, and place in the sequence, from stored evidence | |
 | `analyze_sequence` | Relative scores and suggested rejects for a target, project, or the database | |

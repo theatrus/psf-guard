@@ -51,6 +51,7 @@ pub fn main() -> Result<()> {
     let cli = GlobalArgs { database };
 
     match command {
+        Commands::Query(args) => catalog::run_query(args)?,
         Commands::DumpGrading(args) => run_dump_grading(&cli, args)?,
         Commands::AstrobinCsv(args) => run_astrobin_csv(args)?,
         Commands::ListProjects => run_list_projects(&cli)?,

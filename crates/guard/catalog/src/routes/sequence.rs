@@ -19,9 +19,22 @@ pub async fn analyze_sequence(
     ctx: RouteCatalog,
     Query(params): Query<crate::api::SequenceAnalysisQuery>,
 ) -> Result<Json<ApiResponse<crate::api::SequenceAnalysisResponse>>, AppError> {
-    use psf_guard_quality::sequence_analysis::{
-        extract_light_metrics, QualityWeights, SequenceAnalyzer, SequenceAnalyzerConfig,
-    };
+    let (response, _) = analyze(ctx, params, false).await?;
+    Ok(Json(ApiResponse::success(response)))
+}
+
+pub(super) async fn analyze(
+    ctx: RouteCatalog,
+    params: crate::api::SequenceAnalysisQuery,
+    keep_metrics: bool,
+) -> Result<
+    (
+        crate::api::SequenceAnalysisResponse,
+        crate::frame_query::Metrics,
+    ),
+    AppError,
+> {
+    use psf_guard_quality::sequence_analysis::{QualityWeights, SequenceAnalyzerConfig};
 
     let filter_name = params.filter_name.clone();
     let session_gap = params.session_gap_minutes;
@@ -122,12 +135,13 @@ pub async fn analyze_sequence(
         .await?;
 
     if images_data.is_empty() {
-        return Ok(Json(ApiResponse::success(
+        return Ok((
             crate::api::SequenceAnalysisResponse {
                 sequences: vec![],
                 target_filter_rollups: vec![],
             },
-        )));
+            Default::default(),
+        ));
     }
 
     // Extract metrics and group by filter. A prior quality scan supplies fresh
@@ -168,88 +182,19 @@ pub async fn analyze_sequence(
         // and temporal evidence hits the score) and absolute reject limits.
         scoring_overrides.apply_to(&mut config);
 
-        let session_gap_minutes = config.session_gap_minutes;
-        let analyzer = SequenceAnalyzer::new(config);
-
-        // Group by target and filter so project analysis preserves the same
-        // comparison boundaries as one-target Sequence analysis.
-        let mut by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
-            std::collections::HashMap::new();
-        let mut entries_by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
-            std::collections::HashMap::new();
-        let mut display_filter_names: std::collections::HashMap<
-            (TargetId, String, String),
-            String,
-        > = std::collections::HashMap::new();
-        for (img, _project_name, target_name) in &images_data {
-            let mut metrics = extract_light_metrics(img);
-            let mapped_source = mapped_sources.get(&img.id);
-            let mapped_source_revision = mapped_sources.quality_revision(img.id);
-            merge_spatial_metrics(
-                &mut metrics,
-                &spatial_store,
-                &img.metadata,
-                mapped_source_revision,
-            );
-            merge_astrometry_metrics(
-                &mut metrics,
-                &astrometry_cache_dir,
-                &astrometry_evidence,
-                SolvedLight {
-                    metadata_json: &img.metadata,
-                    expected_target: expected_by_image.get(&img.id).copied().flatten(),
-                    planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
-                    mapped_source_path: mapped_source.map(|source| source.path.as_path()),
-                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
-                },
-            );
-            // Key on the normalized filter so case or whitespace variants of
-            // one physical filter form ONE comparison cohort; the raw name
-            // of the group's first frame stays as the display name.
-            let group = (
-                img.target_id,
-                target_name.clone(),
-                psf_stacking::utils::normalized_filter_name(&img.filter_name),
-            );
-            display_filter_names
-                .entry(group.clone())
-                .or_insert_with(|| img.filter_name.clone());
-            entries_by_group
-                .entry(group.clone())
-                .or_default()
-                .push(stored_entry_for(
-                    &spatial_store,
-                    img.id,
-                    &img.metadata,
-                    mapped_source_revision,
-                ));
-            by_group.entry(group).or_default().push(metrics);
-        }
-
-        let mut all_sequences = Vec::new();
-        let mut target_filter_rollups = Vec::new();
-        for ((target_id, target_name, filter), mut metrics) in by_group {
-            let key = (target_id, target_name.clone(), filter.clone());
-            if let Some(entries) = entries_by_group.get(&key) {
-                merge_photometric_signals(&mut metrics, entries, session_gap_minutes);
-            }
-            let display_filter = display_filter_names
-                .get(&key)
-                .cloned()
-                .unwrap_or_else(|| filter.clone());
-            let (scored, rollup) = analyzer.analyze_with_target_filter_rollup(
-                &metrics,
-                target_id,
-                &target_name,
-                &display_filter,
-            );
-            all_sequences.extend(scored);
-            if let Some(rollup) = rollup {
-                target_filter_rollups.push(rollup);
-            }
-        }
-
-        (all_sequences, target_filter_rollups)
+        score(
+            &images_data,
+            Sources {
+                spatial_store: &spatial_store,
+                astrometry_cache_dir: Some(&astrometry_cache_dir),
+                astrometry_evidence: &astrometry_evidence,
+                expected_by_image,
+                planned_rotation_by_image,
+                mapped_sources,
+            },
+            config,
+            keep_metrics,
+        )
     })
     .await
     .map_err(|e| AppError::InternalError(format!("Analysis task failed: {}", e)))?;
@@ -276,12 +221,13 @@ pub async fn analyze_sequence(
             .then_with(|| a.filter_name.cmp(&b.filter_name))
     });
 
-    Ok(Json(ApiResponse::success(
+    Ok((
         crate::api::SequenceAnalysisResponse {
             sequences,
             target_filter_rollups,
         },
-    )))
+        result.2,
+    ))
 }
 
 pub async fn get_image_quality(
@@ -476,4 +422,123 @@ pub async fn get_image_quality(
             reference_values: None,
         },
     )))
+}
+
+/// The evidence for the same comparison cohorts in Sequence and light queries.
+pub(crate) struct Sources<'a> {
+    pub spatial_store: &'a psf_guard_quality::spatial_scan::SharedSpatialStore,
+    pub astrometry_cache_dir: Option<&'a std::path::Path>,
+    pub astrometry_evidence: &'a psf_guard_quality::astrometry::AstrometryEvidenceCache,
+    pub expected_by_image: std::collections::HashMap<ImageId, Option<(f64, f64)>>,
+    pub planned_rotation_by_image: std::collections::HashMap<ImageId, Option<f64>>,
+    pub mapped_sources: psf_guard_frames::remote_mappings::MappedLightSources,
+}
+pub(crate) fn score(
+    images_data: &[crate::frame_query::Light],
+    sources: Sources<'_>,
+    config: psf_guard_quality::sequence_analysis::SequenceAnalyzerConfig,
+    keep_metrics: bool,
+) -> (
+    Vec<psf_guard_quality::sequence_analysis::ScoredSequence>,
+    Vec<psf_guard_quality::sequence_analysis::TargetFilterRollup>,
+    crate::frame_query::Metrics,
+) {
+    use psf_guard_quality::sequence_analysis::{extract_light_metrics, SequenceAnalyzer};
+    let Sources {
+        spatial_store,
+        astrometry_cache_dir,
+        astrometry_evidence,
+        expected_by_image,
+        planned_rotation_by_image,
+        mapped_sources,
+    } = sources;
+    let session_gap_minutes = config.session_gap_minutes;
+    let analyzer = SequenceAnalyzer::new(config);
+
+    // Group by target and filter so project analysis preserves the same
+    // comparison boundaries as one-target Sequence analysis.
+    let mut by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
+        std::collections::HashMap::new();
+    let mut entries_by_group: std::collections::HashMap<(TargetId, String, String), Vec<_>> =
+        std::collections::HashMap::new();
+    let mut display_filter_names: std::collections::HashMap<(TargetId, String, String), String> =
+        std::collections::HashMap::new();
+    for (img, _project_name, target_name) in images_data {
+        let mut metrics = extract_light_metrics(img);
+        let mapped_source = mapped_sources.get(&img.id);
+        let mapped_source_revision = mapped_sources.quality_revision(img.id);
+        merge_spatial_metrics(
+            &mut metrics,
+            spatial_store,
+            &img.metadata,
+            mapped_source_revision,
+        );
+        if let Some(astrometry_cache_dir) = astrometry_cache_dir {
+            merge_astrometry_metrics(
+                &mut metrics,
+                astrometry_cache_dir,
+                astrometry_evidence,
+                SolvedLight {
+                    metadata_json: &img.metadata,
+                    expected_target: expected_by_image.get(&img.id).copied().flatten(),
+                    planned_rotation_deg: planned_rotation_by_image.get(&img.id).copied().flatten(),
+                    mapped_source_path: mapped_source.map(|source| source.path.as_path()),
+                    mapped_source_invalid: mapped_sources.is_invalid(img.id),
+                },
+            );
+        }
+        // Key on the normalized filter so case or whitespace variants of
+        // one physical filter form ONE comparison cohort; the raw name
+        // of the group's first frame stays as the display name.
+        let group = (
+            img.target_id,
+            target_name.clone(),
+            psf_stacking::utils::normalized_filter_name(&img.filter_name),
+        );
+        display_filter_names
+            .entry(group.clone())
+            .or_insert_with(|| img.filter_name.clone());
+        entries_by_group
+            .entry(group.clone())
+            .or_default()
+            .push(stored_entry_for(
+                spatial_store,
+                img.id,
+                &img.metadata,
+                mapped_source_revision,
+            ));
+        by_group.entry(group).or_default().push(metrics);
+    }
+
+    let mut raw = crate::frame_query::Metrics::default();
+    let mut all_sequences = Vec::new();
+    let mut target_filter_rollups = Vec::new();
+    for ((target_id, target_name, filter), mut metrics) in by_group {
+        let key = (target_id, target_name.clone(), filter.clone());
+        if let Some(entries) = entries_by_group.get(&key) {
+            merge_photometric_signals(&mut metrics, entries, session_gap_minutes);
+        }
+        let display_filter = display_filter_names
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| filter.clone());
+        let (scored, rollup) = analyzer.analyze_with_target_filter_rollup(
+            &metrics,
+            target_id,
+            &target_name,
+            &display_filter,
+        );
+        if keep_metrics {
+            for mut metric in metrics {
+                metric.spatial_evidence = None;
+                raw.insert(metric.image_id, metric);
+            }
+        }
+        all_sequences.extend(scored);
+        if let Some(rollup) = rollup {
+            target_filter_rollups.push(rollup);
+        }
+    }
+
+    (all_sequences, target_filter_rollups, raw)
 }

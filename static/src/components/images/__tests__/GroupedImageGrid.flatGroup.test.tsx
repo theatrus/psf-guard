@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -69,6 +69,15 @@ function serve(asked: string[] = [], computed = true) {
     }),
   );
 }
+
+beforeEach(() => {
+  server.use(http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+    const { scope } = await request.json() as { scope: string };
+    if (scope === "filter in ('R')") return HttpResponse.json({ success: true, data: [7, 8, 10] });
+    expect(scope).toContain("flat_group == 'g1'");
+    return HttpResponse.json({ success: true, data: scope.includes('flat_flagged') ? [8] : [7, 8] });
+  }));
+});
 
 describe('the Images flat-group filter', () => {
   it('reads its value, and refuses a malformed one', () => {

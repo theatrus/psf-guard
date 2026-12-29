@@ -52,6 +52,8 @@ impl From<StackOrderArg> for psf_stacking::stacking::snr::StackFrameOrder {
 
 #[derive(Subcommand)]
 pub enum Commands {
+    /// Find light frames with a selection expression.
+    Query(QueryArgs),
     /// Dump grading results for all images
     DumpGrading(DumpGradingArgs),
 

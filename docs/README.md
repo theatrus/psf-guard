@@ -22,6 +22,7 @@ Use this index for detailed behavior and engineering records.
 
 ## Quality and sky analysis
 
+- [Find light frames with a query](QUERY.md)
 - [Quality screening](SCREENING.md)
 - [Astrometry quality grading](ASTROMETRY_QUALITY.md)
 - [Satellite track prediction](SATELLITES.md)

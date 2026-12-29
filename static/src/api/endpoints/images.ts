@@ -7,7 +7,27 @@ import { RENDERED_ARTIFACT_URL_VERSION, dbPath, getApi, getCachedServerUrl } fro
 /** Lights per request when a view reads every light of a catalog. */
 export const IMAGE_PAGE_SIZE = 5000;
 
+export interface QueryField {
+  name: string;
+  type: 'number' | 'time' | 'string' | 'bool';
+  unit: string;
+  description: string;
+  aliases: string[];
+  provider: string;
+}
+
 export const imagesApi = {
+  getQueryFields: async (dbId: string): Promise<QueryField[]> => {
+    const api = await getApi();
+    const { data } = await api.get<ApiResponse<QueryField[]>>(dbPath(dbId, '/query/fields'));
+    return data.data ?? [];
+  },
+  matchingImageIds: async (dbId: string, query: ImageQuery, signal: AbortSignal): Promise<number[]> => {
+    const api = await getApi();
+    const { data } = await api.post<ApiResponse<number[]>>(dbPath(dbId, '/images/query/ids'), query, { signal });
+    if (!data.data) throw new Error('Could not load matching frames.');
+    return data.data;
+  },
   /** Which frames calibrate one light, and what the health check finds. */
   getImageCalibration: async (
     dbId: string,

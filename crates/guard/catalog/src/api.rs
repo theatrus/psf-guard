@@ -216,6 +216,19 @@ impl From<&psf_guard_frames::frame_derivatives::DerivativeRecord> for ImageCopy 
 #[derive(Debug, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
 pub struct ImageQuery {
+    /// Comma-separated query fields to return instead of complete image records.
+    pub fields: Option<String>,
+    /// Use the same score settings as the Sequence view.
+    pub scoring: Option<ScoringOverrideQuery>,
+    /// Flat group or session key for flat_group and flat_flagged.
+    pub group: Option<String>,
+    /// Narrow the rows before evaluating aggregates in the expression.
+    pub scope: Option<String>,
+    #[serde(rename = "where")]
+    #[ts(rename = "where")]
+    pub expression: Option<String>,
+    /// Comma-separated fields. Prefix a field with - for descending order.
+    pub sort: Option<String>,
     /// Group exposure families across the project’s mosaic panels.
     #[serde(default)]
     #[ts(optional, as = "Option<_>")]
