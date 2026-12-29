@@ -1718,8 +1718,9 @@ into GPUI's target could show neither a wide gamut nor HDR.
   The swap chain belongs to a DirectComposition surface that GPUI shows
   beneath the window's content wherever the canvas's element is painted
   (`composed_canvas.rs`). Upstream GPUI composites such a view only on
-  macOS; Studio pins a fork of Zed (`theatrus/zed`, branch
-  `windows-native-view`) that adds it to the Windows renderer. The render
+  macOS. Studio pins [GPUI 0.3.0 with the Windows patch](https://github.com/theatrus/gpui/commit/1c78f1024afcc6884fa678842778eb06697e57f5).
+  The patch attaches the surface to the window and clips it in the
+  Direct3D 11 renderer. The render
   thread reads the display's state once a second: SDR white is drawn at
   the display's SDR white level, and the picture is mapped into Display P3
   when the display is in HDR mode and shows that gamut, into sRGB
