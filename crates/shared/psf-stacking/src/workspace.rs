@@ -869,22 +869,36 @@ impl Scan {
     /// The target a request stacks: the one it names, or the only one the
     /// inputs have.
     pub fn target_of(&self, request: &Request) -> Result<TargetSummary, String> {
+        self.select_target(request, false)
+    }
+
+    fn select_target(
+        &self,
+        request: &Request,
+        updating_mosaic: bool,
+    ) -> Result<TargetSummary, String> {
         let targets = self.targets();
         if request.is_mosaic() {
             let mut panels: Vec<&TargetSummary> = Vec::new();
-            for wanted in &request.panels {
-                // Each panel has a number of its own in the stack.
-                if panels
+            for (index, wanted) in request.panels.iter().enumerate() {
+                if request.panels[..index]
                     .iter()
-                    .any(|panel| same_name(&panel.name, wanted.trim()))
+                    .any(|panel| same_name(panel.trim(), wanted.trim()))
                 {
                     return Err(format!("The panel {wanted} is listed twice"));
                 }
-                let panel = targets
+                match targets
                     .iter()
                     .find(|target| same_name(&target.name, wanted.trim()))
-                    .ok_or_else(|| format!("No light frames of the panel {wanted} were found"))?;
-                panels.push(panel);
+                {
+                    Some(panel) => panels.push(panel),
+                    // Keep the original panel numbers in the request. Each
+                    // channel reports its own gaps, including this one.
+                    None if updating_mosaic => continue,
+                    None => {
+                        return Err(format!("No light frames of the panel {wanted} were found"))
+                    }
+                }
             }
             if panels.len() < 2 {
                 return Err(
@@ -1814,6 +1828,34 @@ impl Workspace {
         (built && request.same_panels(&previous)).then_some(previous.anchor)
     }
 
+    // A request can be saved even if the run fails. Only a completed
+    // stack can confirm that a missing name was a panel of this mosaic.
+    fn built_panels(&self, request: &Request) -> bool {
+        #[derive(Deserialize)]
+        struct Coverage {
+            panels: Vec<String>,
+        }
+        let wanted = request.panel_names();
+        std::fs::read_dir(self.work())
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.to_string_lossy().ends_with(".built.json"))
+            .chain(std::iter::once(self.canvas_path()))
+            .filter_map(|path| std::fs::read(path).ok())
+            .filter_map(|bytes| serde_json::from_slice::<Coverage>(&bytes).ok())
+            .any(|coverage| {
+                Request {
+                    panels: coverage.panels,
+                    ..Default::default()
+                }
+                .panel_names()
+                    == wanted
+            })
+    }
+
     fn record_path(&self, key: &str) -> PathBuf {
         self.work().join(format!("{key}.built.json"))
     }
@@ -1865,6 +1907,7 @@ impl Workspace {
         // stay where they are.
         let laid_out = self.laid_out_around(request);
         let stacked_before = laid_out.is_some();
+        let updating_mosaic = stacked_before && self.built_panels(request);
         if options.fresh {
             self.forget_builds();
         }
@@ -1936,7 +1979,7 @@ impl Workspace {
             }
             false => request,
         };
-        let target = scan.target_of(request)?;
+        let target = scan.select_target(request, updating_mosaic)?;
         // A mosaic's lights are those of every panel.
         let lights: Vec<&FrameMeta> = scan
             .lights
@@ -3877,6 +3920,24 @@ mod tests {
         let reused = run().unwrap();
         assert!(!reused.channels[0].built);
         assert_eq!(reused.channels[0].notes, ha.notes);
+
+        // Even when no filter has the fourth panel any more, the saved
+        // selection still describes the intended coverage.
+        for repeat in 0..2 {
+            std::fs::remove_file(lights.join(format!("panel-3-{repeat}.fits"))).unwrap();
+        }
+        let missing = run().unwrap();
+        assert_eq!(missing.request.panels, panels);
+        assert_eq!(missing.channels[0].notes, ha.notes);
+        let typo = Request {
+            panels: [panels[..3].to_vec(), vec!["Field Panel 9".into()]].concat(),
+            ..request.clone()
+        };
+        workspace.save_request(&typo).unwrap();
+        assert!(workspace
+            .run(&typo, RunOptions::default(), &Stop::new(), &mut |_| {})
+            .unwrap_err()
+            .contains("Field Panel 9"));
 
         // The same Ha files now cover the entire request.
         let complete = workspace

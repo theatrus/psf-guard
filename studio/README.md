@@ -720,6 +720,43 @@ A mosaic's stack is built again
 from every frame when its frames change, because the canvas is planned
 from all of them.
 
+### Keep three rigs separate on an irregular field
+
+For a field such as LDN 1163, start a separate picture for each rig.
+For example, put the 1300 mm mono lights in one picture, the 500 mm
+color lights in another and the 243 mm wide-field lights in a third.
+Studio can fuse several telescopes in one picture, so separate the
+inputs if you want independent results.
+
+- Add the selected lights and calibration files directly. You can skip
+  catalog import. Studio reads the files you add, builds its own masters
+  and cannot see grades in a separate PSF Guard catalog. Use a folder of
+  accepted lights if the original folder still includes rejected frames.
+- In the wide-field picture, [correct the filter](#correct-a-filter-before-stacking)
+  for any Hα lights recorded as L. The 60, 300 and 600 second Hα lights
+  can contribute to the same stack. Studio checks each light against the
+  calibration library. Correcting a filter can restore a flat match but
+  cannot make a cold dark match a warm light. Review gaps before stacking.
+- Choose **Solved position** when two nights share a panel name but cover
+  different sky. Check **Panels** before stacking. A solved pointing can
+  still be disconnected. If an update finds no lights at all for a
+  previously stacked panel, the missing panel stays in the coverage
+  report. At least two panels must still join for a single-rig mosaic.
+
+Studio uses Seiza's expanding reference, as in `seiza stack --reference expand`.
+The minimum overlap is 5%. Stars must also match across the overlap.
+Use demosaiced color for a mosaic. Bayer drizzle is unavailable.
+
+For a mono canvas two to three times the area of a 9576 × 6388 frame,
+allow about 11–16.4 GiB for the canvas alone. Studio budgets 96 bytes per
+output sample. By default it uses 75% of available memory, less space
+for the calibration masters and twice the largest session's masters.
+Check available RAM before starting a large mosaic.
+
+For a Stellarium overlay, check the WCS on the final merged FITS file.
+If another editor crops or resamples the image, use the updated WCS or
+solve that output again. Copying the old coordinates can misplace it.
+
 ### Stack a mosaic from stacked panels
 
 When each panel of a mosaic is already a stacked image, made in Studio or
