@@ -17,8 +17,9 @@ seiza-compose.workspace = true
 seiza-fits.workspace = true
 seiza-image-io = { workspace = true, features = ["avif"] }
 wgpu.workspace = true
-gpui = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff" }
-gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit"] }
+# GPUI v0.3.0 with DirectComposition support for Studio's Windows HDR canvas.
+gpui = { git = "https://github.com/theatrus/gpui", rev = "1c78f1024afcc6884fa678842778eb06697e57f5" }
+gpui_platform = { git = "https://github.com/theatrus/gpui", rev = "1c78f1024afcc6884fa678842778eb06697e57f5", features = ["runtime_shaders", "font-kit"] }
 pollster = "1.0"
 # The stretch the canvas shows is resolved and evaluated by Seiza.
 seiza-stretch.workspace = true
@@ -60,7 +61,7 @@ security-framework = "3"
 
 # GPUI's Linux windows, on X11 and on Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
+gpui_platform = { git = "https://github.com/theatrus/gpui", rev = "1c78f1024afcc6884fa678842778eb06697e57f5", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
 
 
 [target.'cfg(windows)'.dependencies]

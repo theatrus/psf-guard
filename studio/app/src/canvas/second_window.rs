@@ -60,6 +60,8 @@ pub(super) struct SecondView {
     pub split: Split,
     /// The open window, until it closes.
     window: Option<WeakEntity<SecondWindow>>,
+    /// GPUI can create the window before the task returns its handle.
+    pending: Option<PendingWindow>,
     /// Set to open the window (`true`) or close it, where that is asked
     /// with no `Context` in hand: a key, or the control socket.
     pub wanted: Option<bool>,
@@ -72,12 +74,29 @@ impl Default for SecondView {
             // One pane: the window is for looking at one picture large.
             split: Split::One,
             window: None,
+            pending: None,
             wanted: None,
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PendingWindow {
+    Show,
+    CloseOnArrival,
+}
+
 impl SecondView {
+    fn begin_open(&mut self) -> bool {
+        self.pending.replace(PendingWindow::Show).is_none()
+    }
+
+    fn request_close(&mut self) {
+        if self.pending.is_some() {
+            self.pending = Some(PendingWindow::CloseOnArrival);
+        }
+    }
+
     pub fn open(&self) -> bool {
         self.window
             .as_ref()
@@ -108,6 +127,9 @@ impl Studio {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
             return;
         }
+        if !self.second.begin_open() {
+            return;
+        }
         let (canvas, studio) = (self.canvas.clone(), cx.entity());
         // A second window has a surface of its own for the canvas where
         // the main window has one: the renderer then presents to surfaces.
@@ -115,37 +137,37 @@ impl Studio {
         let instance = self.composed.is_some().then(|| self.instance.clone());
         #[cfg(target_os = "macos")]
         let instance = self.instance.clone();
-        // The window is opened once this update of the main window is
-        // over: its first frame reads the main window.
-        cx.defer(move |cx| {
-            let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
-            let opened = cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                {
-                    let studio = studio.clone();
-                    move |window, cx| {
-                        cx.new(|cx| {
-                            SecondWindow::new(
-                                studio,
-                                canvas,
-                                #[cfg(target_os = "macos")]
-                                &instance,
-                                #[cfg(not(target_os = "macos"))]
-                                instance.as_ref(),
-                                window,
-                                cx,
-                            )
-                        })
+        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+        let opened = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            move |window, cx| {
+                cx.new(|cx| {
+                    SecondWindow::new(
+                        studio,
+                        canvas,
+                        #[cfg(target_os = "macos")]
+                        &instance,
+                        #[cfg(not(target_os = "macos"))]
+                        instance.as_ref(),
+                        window,
+                        cx,
+                    )
+                })
+            },
+        );
+        cx.spawn(async move |this, cx| {
+            let opened = opened.await;
+            let _ = this.update(cx, |studio, cx| {
+                if studio.second.pending.take() == Some(PendingWindow::CloseOnArrival) {
+                    if let Ok(handle) = opened {
+                        let _ = handle.update(cx, |_, window, _| window.remove_window());
                     }
-                },
-            );
-            let window = opened
-                .map_err(|error| error.to_string())
-                .and_then(|handle| handle.entity(cx).map_err(|error| error.to_string()));
-            studio.update(cx, |studio, cx| {
+                    return;
+                }
+                let window = opened.and_then(|handle| handle.entity(cx));
                 match window {
                     Ok(window) => {
                         studio.second.window = Some(window.downgrade());
@@ -155,11 +177,13 @@ impl Studio {
                 }
                 cx.notify();
             });
-        });
+        })
+        .detach();
     }
 
     /// Closes the second window, when it is open.
     pub(super) fn close_second_window(&mut self, cx: &mut Context<Self>) {
+        self.second.request_close();
         if let Some(window) = self
             .second
             .window
@@ -781,5 +805,23 @@ impl Render for SecondWindow {
                         ),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rapid_requests_share_one_window_and_honor_the_last_request() {
+        let mut view = SecondView::default();
+        view.request_close();
+        assert!(view.begin_open());
+        assert!(!view.begin_open());
+        view.request_close();
+        assert_eq!(view.pending, Some(PendingWindow::CloseOnArrival));
+        assert!(!view.begin_open());
+        assert_eq!(view.pending.take(), Some(PendingWindow::Show));
+        assert!(view.begin_open());
     }
 }

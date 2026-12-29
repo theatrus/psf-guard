@@ -4063,15 +4063,18 @@ pub fn run(options: Options) {
             )
         });
         let bounds = Bounds::centered(None, dimensions, cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
             |window, cx| cx.new(|cx| Studio::new(options, window, cx)),
-        )
-        .expect("opening the window");
-        cx.activate(true);
+        );
+        cx.spawn(async move |cx| {
+            opened.await.expect("opening the window");
+            cx.update(|cx| cx.activate(true));
+        })
+        .detach();
     });
 }
 
