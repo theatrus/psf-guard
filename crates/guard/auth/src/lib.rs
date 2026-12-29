@@ -1079,6 +1079,17 @@ fn requires_write(method: &Method, path: &str, can_compute: bool) -> bool {
         return true;
     }
 
+    // Light selection is the read-only images list with a longer request body.
+    if matches!(
+        path.trim_start_matches('/')
+            .split('/')
+            .collect::<Vec<_>>()
+            .as_slice(),
+        ["db", _, "images", "query"] | ["db", _, "images", "query", "ids"]
+    ) {
+        return false;
+    }
+
     // A duplicate check reads rows and files and writes nothing. Its list
     // was a GET any reader could load before it became a job, so a
     // read-only account may run it too; the repair is an editor's.
@@ -1344,6 +1355,19 @@ mod tests {
             ),
             Some(READ_ONLY_REFUSAL)
         );
+    }
+
+    #[test]
+    fn viewers_can_select_lights_but_cannot_modify_them() {
+        for path in ["/db/main/images/query", "/db/main/images/query/ids"] {
+            assert!(!requires_write(&Method::POST, path, false));
+            assert!(requires_write(&Method::DELETE, path, false));
+        }
+        assert!(requires_write(
+            &Method::POST,
+            "/db/main/images/query/grade",
+            false
+        ));
     }
 
     /// A reader reads a picture's tree. An edit and a save of a picture on

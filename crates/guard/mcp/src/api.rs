@@ -119,7 +119,10 @@ pub(super) fn data(reply: Reply) -> Result<Value, String> {
             if failed {
                 let message = value
                     .get("error")
-                    .and_then(Value::as_str)
+                    .and_then(|e| {
+                        e.as_str()
+                            .or_else(|| e.get("message").and_then(Value::as_str))
+                    })
                     .map(str::to_owned)
                     .unwrap_or_else(|| describe_status(status));
                 return Err(message);

@@ -120,6 +120,17 @@ pub struct PauseArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ImageListArgs {
+    /// Return only these comma-separated query fields, for example "id,hfr,quality".
+    pub fields: Option<String>,
+    /// Selection expression, for example "accepted and hfr < median(hfr)".
+    #[serde(rename = "where")]
+    pub expression: Option<String>,
+    /// An expression that limits the rows used by aggregates.
+    pub scope: Option<String>,
+    /// Flat group key for flat_group and flat_flagged queries.
+    pub group: Option<String>,
+    /// Comma-separated fields. Prefix with - for descending order.
+    pub sort: Option<String>,
     /// Database id (slug) or name.
     pub database: String,
     /// Restrict to one project.
@@ -998,7 +1009,25 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Images (light frames) with grade, filter, exposure and stored metrics. Filter by project, target, grade or filter name; keep only the metadata keys asked for; page with limit and offset."
+        description = "List the available light frame fields, aliases, units and types for list_images expressions."
+    )]
+    async fn query_fields(
+        &self,
+        Parameters(args): Parameters<DatabaseArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> ToolResult {
+        let db = database!(self, &args.database);
+        self.answer(
+            &ctx,
+            Method::GET,
+            &format!("/db/{}/query/fields", api::encode(&db.id)),
+            None,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Use where with comparisons, and/or/not, in, like, between, missing(field), median and mad. Only true matches. Use query_fields for names. Images (light frames) with grade, filter, exposure and stored metrics. Filter by project, target, grade or filter name; keep only the metadata keys asked for; page with limit and offset."
     )]
     async fn list_images(
         &self,
@@ -1015,6 +1044,11 @@ impl PsfGuardMcp {
             [
                 ("project_id", args.project_id.map(|id| id.to_string())),
                 ("target_id", args.target_id.map(|id| id.to_string())),
+                ("fields", args.fields),
+                ("where", args.expression),
+                ("scope", args.scope),
+                ("group", args.group),
+                ("sort", args.sort),
                 ("status", args.status),
                 ("filter_name", args.filter_name),
                 ("limit", Some(limit.to_string())),

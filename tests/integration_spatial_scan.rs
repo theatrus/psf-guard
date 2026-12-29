@@ -96,7 +96,19 @@ fn create_test_app(conn: Connection, cache_dir: &std::path::Path) -> (Router, Ar
     let db_routes: Router<Arc<AppState>> = Router::new()
         .route(
             "/images",
-            get(psf_guard_catalog::routes::images::get_images),
+            get(psf_guard_catalog::routes::images::get_images::<AppState>),
+        )
+        .route(
+            "/images/query",
+            post(psf_guard_catalog::routes::images::post_images::<AppState>),
+        )
+        .route(
+            "/images/query/ids",
+            post(psf_guard_catalog::routes::images::matching_ids::<AppState>),
+        )
+        .route(
+            "/query/fields",
+            get(psf_guard_catalog::routes::images::query_fields),
         )
         .route(
             "/analysis/sequence",
@@ -775,4 +787,131 @@ async fn the_image_list_names_each_lights_night_at_its_rigs_local_noon() {
         nights,
         vec![(1, "2024-01-15".to_string()), (2, "2024-01-15".to_string())]
     );
+}
+
+#[tokio::test]
+async fn frame_query_uses_one_scope_for_views_and_pages() {
+    let conn = Connection::open_in_memory().unwrap();
+    create_test_schema(&conn);
+    seed_target_with_images(&conn, 6);
+    conn.execute("UPDATE acquiredimage SET filtername='B' WHERE Id > 4", [])
+        .unwrap();
+    conn.execute(
+        "UPDATE acquiredimage SET metadata=json_set(metadata,
+         '$.PsfGuardCamera','Camera A', '$.PsfGuardChannels',1,
+         '$.PsfGuardRaDeg',359.9, '$.PsfGuardDecDeg',0.0,
+         '$.PsfGuardScale',1.8, '$.PsfGuardWidth',2000,
+         '$.PsfGuardSiteLatitude',37.1, '$.PsfGuardSiteLongitude',-122.0) WHERE Id=1",
+        [],
+    )
+    .unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, _) = create_test_app(conn, tmp.path());
+    let (status, body) = get_json(app.clone(), "/api/db/test/query/fields").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["name"] == "hfr" && f["unit"] == "px"));
+    let (status, sky) = post_json(
+        app.clone(),
+        "/api/db/test/images/query",
+        &serde_json::json!({
+            "where": "mono and angsep(0,0) < 0.2 and missing(wcs_scale) and present(altitude) and present(moonsep)",
+            "fields": "id,camera,fov_w",
+        }),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{sky}");
+    assert_eq!(
+        sky["data"],
+        serde_json::json!([{"id":1, "camera":"Camera A", "fov_w":1.0}])
+    );
+    let q =
+        serde_json::json!({"scope":"filter in ('r')","where":"stars > median(stars)","sort":"-id"});
+    let (status, body) = post_json(app.clone(), "/api/db/test/images/query/ids", &q).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], serde_json::json!([2, 1]));
+    let (_, projected) = get_json(
+        app.clone(),
+        "/api/db/test/images?fields=id,filter,stars,scan_hfr&sort=-stars&limit=1",
+    )
+    .await;
+    assert_eq!(
+        projected["data"],
+        serde_json::json!([{"id":1, "filter":"R", "stars":4500.0, "scan_hfr":null}])
+    );
+    let (status, error) = get_json(app.clone(), "/api/db/test/images?fields=id,bad").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"]["input"], "fields");
+    let mut page = q;
+    page["limit"] = 1.into();
+    page["offset"] = 1.into();
+    let (_, post) = post_json(app.clone(), "/api/db/test/images/query", &page).await;
+    let (_, get) = get_json(
+        app.clone(),
+        "/api/db/test/images?filter_name=R&where=stars%20%3E%20median(stars)&sort=-id&limit=1&offset=1",
+    ).await;
+    assert_eq!(post["data"], get["data"]);
+    assert_eq!(get["data"][0]["id"], 1, "{get}");
+    let (status, body) = post_json(
+        app.clone(),
+        "/api/db/test/images/query/ids",
+        &serde_json::json!({
+            "target_id": 1,
+            "where": "present(quality) and missing(wcs_scale) and not analyzed and missing(possible_obstruction) and missing(off_target)"
+        }),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 6, "{body}");
+    let (status, body) = get_json(app, "/api/db/test/images?where=stars%20%3E%20oops").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "invalid_expression");
+    assert_eq!(body["error"]["position"], 9);
+    assert_eq!(body["error"]["input"], "where");
+}
+
+#[test]
+fn query_cli_selects_before_printing_rows_or_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("frames.sqlite");
+    let conn = Connection::open(&db).unwrap();
+    create_test_schema(&conn);
+    seed_target_with_images(&conn, 6);
+    conn.execute(
+        "UPDATE acquiredimage SET filtername='B,blue' WHERE Id > 4",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let query = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_psf-guard"))
+            .arg("query")
+            .arg(&db)
+            .arg("stars > median(stars) and date == '2024-01-15'")
+            .arg("--registry")
+            .arg(tmp.path().join("registry.json"))
+            .args(["--sort", "-id"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let rows: Value =
+        serde_json::from_str(&query(&["--format", "json", "--scope", "filter == 'R'"])).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["id"], 2);
+    assert_eq!(
+        query(&["--paths"]),
+        "frame_0002.fits\nframe_0001.fits\nframe_0000.fits\n"
+    );
+    let csv = query(&["--format", "csv", "--scope", "filter like 'b%'"]);
+    assert!(csv.contains("\"B,blue\""), "{csv}");
+    assert_eq!(query(&[]).lines().count(), 4);
+    assert!(!tmp.path().join("registry.json").exists());
 }

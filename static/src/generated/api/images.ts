@@ -625,6 +625,27 @@ export type SatelliteAnalysisStatus = {
 
 export type ImageQuery = {
   /**
+   * Comma-separated query fields to return instead of complete image records.
+   */
+  fields?: string;
+  /**
+   * Use the same score settings as the Sequence view.
+   */
+  scoring?: PenaltyScaleParams;
+  /**
+   * Flat group or session key for flat_group and flat_flagged.
+   */
+  group?: string;
+  /**
+   * Narrow the rows before evaluating aggregates in the expression.
+   */
+  scope?: string;
+  where?: string;
+  /**
+   * Comma-separated fields. Prefix a field with - for descending order.
+   */
+  sort?: string;
+  /**
    * Group exposure families across the project’s mosaic panels.
    */
   mosaic?: boolean;

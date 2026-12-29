@@ -13,6 +13,8 @@ import { useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { apiClient } from '../../api/client';
+import { useFrameQuery } from '../../hooks/useFrameQuery';
+import { FrameQuery } from '../images/FrameQuery';
 import { useSequenceAnalysis } from '../../hooks/useSequenceAnalysis';
 import { useSpatialScan } from '../../hooks/useSpatialScan';
 import ScoringPenaltyControl from './ScoringPenaltyControl';
@@ -25,6 +27,7 @@ import {
   useLatestSearchParams,
   useSequenceSelectionRule,
   useUrlParams,
+  useFilters,
 } from '../../hooks/useUrlState';
 import { useCursorRef } from '../../hooks/useCursorRef';
 import { cardIsOnScreen, useReorderAnchor, viewIsAtRest } from '../../hooks/useReorderAnchor';
@@ -183,10 +186,12 @@ export default function SequenceView() {
   const grading = useGrading(dbId!);
   // Calibration marks for the chips and the Poor calibration choice.
   const calibration = useCalibrationMarks(dbId, projectId, targetId != null);
-  const filterName = searchParams.get('filterName') || undefined;
+  const { filters: viewFilters } = useFilters();
+  const filterName = viewFilters.filterNames.length === 1 ? viewFilters.filterNames[0]
+    : viewFilters.filterNames.length ? undefined : searchParams.get('filterName') || undefined;
   const {
     data: analysisData,
-    isLoading: isAnalyzing,
+    isLoading: analyzing,
     error: analysisError,
   } = useSequenceAnalysis(dbId, targetId, filterName);
   const requestedScoreScope = searchParams.get('scoreScope');
@@ -235,6 +240,8 @@ export default function SequenceView() {
     placeholderData: keepAcrossNightSplit(['db', dbId, 'all-images', projectId, targetId]),
   });
 
+  const selection = useFrameQuery(images, !!targetId || !!mosaic);
+  const isAnalyzing = analyzing || selection.pending;
   // Build image lookup map
   const imageMap = useMemo(() => {
     const map = new Map<number, typeof images[0]>();
@@ -279,7 +286,7 @@ export default function SequenceView() {
 
   // A selection may span sessions for one target, but never survives a scope
   // change where its quality evidence is no longer loaded.
-  const selectionScope = `${dbId ?? ''}:${projectId ?? ''}:${targetId ?? ''}:${filterName ?? ''}`;
+  const selectionScope = `${dbId ?? ''}:${projectId ?? ''}:${targetId ?? ''}:${filterName ?? ''}:${selection.scope}:${selection.expression}`;
   const selectionScopeRef = useRef(selectionScope);
   useEffect(() => {
     if (selectionScopeRef.current !== selectionScope) {
@@ -296,7 +303,16 @@ export default function SequenceView() {
     }
   }, [selectionScope, setSelectedImages]);
 
-  const sequences = useMemo(() => analysisData?.sequences ?? [], [analysisData?.sequences]);
+  // Preserve the comparison cohort. Only the visible frames and counts
+  // change, so narrowing by score cannot change the scores themselves.
+  const sequences = useMemo(() => {
+    const sessions = analysisData?.sequences ?? [];
+    if (!selection.ids) return sessions;
+    return sessions.flatMap(session => {
+      const images = session.images.filter(image => selection.ids!.has(image.image_id));
+      return images.length ? [{ ...session, images, image_count: images.length }] : [];
+    });
+  }, [analysisData?.sequences, selection.ids]);
   const rollups = useMemo(
     () => analysisData?.target_filter_rollups ?? [],
     [analysisData?.target_filter_rollups],
@@ -344,12 +360,12 @@ export default function SequenceView() {
           images,
           summary: rollup.summary,
         };
-        choices.push({
+        if (images.length > 0) choices.push({
           key: `target-filter:${filter}`,
-          label: `${filter} · All sessions (${rollup.image_count})`,
+          label: `${filter} · All sessions (${images.length})`,
           sequence,
           scoreScope: 'target_filter',
-          unavailableImageCount: rollup.unavailable_image_count,
+          unavailableImageCount: selection.ids ? sessions.reduce((n, s) => n + s.images.length, 0) - images.length : rollup.unavailable_image_count,
         });
       }
       sessions.forEach(sequence => choices.push({
@@ -361,7 +377,7 @@ export default function SequenceView() {
       }));
     });
     return choices;
-  }, [order, rollups, sequences]);
+  }, [order, rollups, sequences, selection.ids]);
 
   // Grid selection shares URL state with Sequence. Normalize that initial
   // selection once the active target's analysis has loaded. Later Sequence
@@ -402,6 +418,18 @@ export default function SequenceView() {
       ?? sequenceChoices[0];
   }, [requestedScoreScope, sequenceChoices, urlCurrentImageId]);
   const activeSequence = activeChoice?.sequence;
+  const counts = useMemo(() => {
+    if (!selection.ids && activeSequence) {
+      const summary = activeSequence.summary;
+      return [summary.excellent_count, summary.good_count, summary.fair_count, summary.poor_count, summary.bad_count];
+    }
+    const bins = [0, 0, 0, 0, 0];
+    for (const frame of activeSequence?.images ?? []) {
+      const score = frame.quality_score;
+      bins[score >= 0.9 ? 0 : score >= 0.7 ? 1 : score >= 0.5 ? 2 : score >= 0.3 ? 3 : 4]++;
+    }
+    return bins;
+  }, [activeSequence, selection.ids]);
   // The strip's frames in the order chosen; the score chart keeps capture
   // order, its time axis left to right.
   const orderedImages = useMemo(
@@ -921,10 +949,11 @@ export default function SequenceView() {
 
   const chooseFilter = useCallback((filter: string | undefined) => {
     const params = latestParams();
+    params.delete('filterName');
     if (filter) {
-      params.set('filterName', filter);
+      params.set('filter', encodeURIComponent(filter));
     } else {
-      params.delete('filterName');
+      params.delete('filter');
     }
     params.delete('scoreScope');
     navigate(`/sequence?${params.toString()}`);
@@ -941,7 +970,7 @@ export default function SequenceView() {
   }
 
   if (!targetId && mosaic && dbId) {
-    return <MosaicSequence dbId={dbId} mosaic={mosaic} images={images} />;
+    return <MosaicSequence dbId={dbId} mosaic={mosaic} images={images} selection={selection} filterName={filterName} />;
   }
 
   if (!targetId) {
@@ -1158,6 +1187,7 @@ export default function SequenceView() {
         )}
       />
 
+      <FrameQuery selection={selection} />
       {/* Error state */}
       {analysisError && (
         <div className="sequence-error">
@@ -1216,11 +1246,11 @@ export default function SequenceView() {
               <ToolbarDock onCoverChange={revealAfterCoverChange}>
                 <div className="sequence-summary-bar" tabIndex={-1}>
                   <div className="summary-stats">
-                    <span className="summary-item excellent">{activeSequence.summary.excellent_count} at 90–100</span>
-                    <span className="summary-item good">{activeSequence.summary.good_count} at 70–89</span>
-                    <span className="summary-item fair">{activeSequence.summary.fair_count} at 50–69</span>
-                    <span className="summary-item poor">{activeSequence.summary.poor_count} at 30–49</span>
-                    <span className="summary-item bad">{activeSequence.summary.bad_count} below 30</span>
+                    <span className="summary-item excellent">{counts[0]} at 90–100</span>
+                    <span className="summary-item good">{counts[1]} at 70–89</span>
+                    <span className="summary-item fair">{counts[2]} at 50–69</span>
+                    <span className="summary-item poor">{counts[3]} at 30–49</span>
+                    <span className="summary-item bad">{counts[4]} below 30</span>
                   </div>
                   <div className="sequence-score-context">
                     {activeScoreScope === 'target_filter'
@@ -1300,9 +1330,9 @@ export default function SequenceView() {
       )}
 
       {/* No results */}
-      {!isAnalyzing && !analysisError && sequences.length === 0 && analysisData && (
+      {!isAnalyzing && !analysisError && !selection.error && sequences.length === 0 && analysisData && (
         <div className="empty-state">
-          No sequences found for this target. Make sure images have been captured.
+          {selection.active ? 'No frames match this query in the selected target.' : 'No sequences found for this target. Make sure images have been captured.'}
         </div>
       )}
 

@@ -3,6 +3,7 @@
 
 use super::*;
 use psf_stacking::ids::{ProjectId, TargetId};
+use std::path::PathBuf;
 
 /// CLI spelling of [`psf_stacking::hosted::ExportLayout`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -531,4 +532,36 @@ pub struct RegradeArgs {
 
     #[command(flatten)]
     pub stat_options: StatisticalOptions,
+}
+
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
+pub enum QueryFormat {
+    #[default]
+    Table,
+    Json,
+    Csv,
+}
+
+#[derive(clap::Args)]
+pub struct QueryArgs {
+    /// Catalog file or registry slug.
+    pub db: String,
+    /// Return frames where this expression is true.
+    pub expression: String,
+    /// Limit the frames used to calculate medians and other statistics.
+    #[arg(long, default_value = "")]
+    pub scope: String,
+    /// Comma-separated sort keys. Prefix a field with - to reverse it.
+    #[arg(long, default_value = "", allow_hyphen_values = true)]
+    pub sort: String,
+    #[arg(long, value_enum, default_value_t)]
+    pub format: QueryFormat,
+    /// Print recorded file paths only, one per line.
+    #[arg(long)]
+    pub paths: bool,
+    #[arg(long)]
+    pub registry: Option<PathBuf>,
+    /// The catalog's own cache folder, including the database slug.
+    #[arg(long)]
+    pub catalog_cache: Option<PathBuf>,
 }

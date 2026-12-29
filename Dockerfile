@@ -27,6 +27,7 @@ WORKDIR /app
 # shells out to npm, and its lib.rs is empty here so nothing yet references
 # static/dist.
 COPY Cargo.toml Cargo.lock ./
+COPY crates/frame-query/Cargo.toml ./crates/frame-query/Cargo.toml
 COPY crates/director/core/Cargo.toml ./crates/director/core/Cargo.toml
 COPY crates/director/ffi/Cargo.toml ./crates/director/ffi/Cargo.toml
 COPY crates/director/runtime/Cargo.toml ./crates/director/runtime/Cargo.toml
@@ -61,9 +62,10 @@ COPY crates/shared/psf-studio-scene/Cargo.toml ./crates/shared/psf-studio-scene/
 COPY crates/shared/psf-stacking/Cargo.toml ./crates/shared/psf-stacking/Cargo.toml
 # A workspace member, so cargo reads its manifest; PSF Guard does not build it.
 COPY crates/shared/psf-video-encoder/Cargo.toml ./crates/shared/psf-video-encoder/Cargo.toml
-RUN mkdir -p src/bin crates/director/core/src crates/director/ffi/src crates/director/runtime/src crates/director/ledger/src crates/director/meta/src crates/director/interop/src crates/director/ts-planner/src crates/guard/api/src crates/guard/auth/src crates/guard/core/src crates/guard/quality/src crates/guard/workers/src crates/guard/backup/src crates/guard/studio-pictures/src crates/guard/frames/src crates/guard/sync/src crates/guard/import/src crates/guard/installs/src crates/guard/mcp/src crates/guard/fusion/src crates/guard/finished-pictures/src crates/guard/mosaic/src crates/guard/server/src crates/guard/settings/src crates/guard/web/src crates/director/planner/src crates/guard/stack-preview/src crates/guard/calibration/src crates/guard/catalog/src crates/shared/psf-studio-core/src crates/shared/psf-studio-scene/src crates/shared/psf-stacking/src crates/shared/psf-video-encoder/src && \
+RUN mkdir -p src/bin crates/frame-query/src crates/director/core/src crates/director/ffi/src crates/director/runtime/src crates/director/ledger/src crates/director/meta/src crates/director/interop/src crates/director/ts-planner/src crates/guard/api/src crates/guard/auth/src crates/guard/core/src crates/guard/quality/src crates/guard/workers/src crates/guard/backup/src crates/guard/studio-pictures/src crates/guard/frames/src crates/guard/sync/src crates/guard/import/src crates/guard/installs/src crates/guard/mcp/src crates/guard/fusion/src crates/guard/finished-pictures/src crates/guard/mosaic/src crates/guard/server/src crates/guard/settings/src crates/guard/web/src crates/director/planner/src crates/guard/stack-preview/src crates/guard/calibration/src crates/guard/catalog/src crates/shared/psf-studio-core/src crates/shared/psf-studio-scene/src crates/shared/psf-stacking/src crates/shared/psf-video-encoder/src && \
     echo 'fn main() {}' > src/main.rs && \
     : > src/lib.rs && \
+    : > crates/frame-query/src/lib.rs && \
     : > crates/director/core/src/lib.rs && \
     : > crates/director/ffi/src/lib.rs && \
     : > crates/director/runtime/src/lib.rs && \

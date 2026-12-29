@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -68,6 +68,15 @@ const analysis = {
   status: 'ready',
 };
 
+beforeEach(() => {
+  server.use(http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+    const { scope } = await request.json() as { scope: string };
+    if (scope === "(has('rotation_skew'))") return HttpResponse.json({ success: true, data: [8] });
+    expect(scope).toBe("filter in ('R', 'G')");
+    return HttpResponse.json({ success: true, data: [7, 8] });
+  }));
+});
+
 describe('GroupedImageGrid flag filter', () => {
   it('keeps only the frames whose quality analysis raised the chosen flag', async () => {
     server.use(
@@ -117,7 +126,7 @@ describe('GroupedImageGrid flag filter', () => {
     expect(within(menu).getByRole('checkbox', { name: 'All' })).toBeChecked();
   });
 
-  it('hides nothing while the analysis is loading or when it fails', async () => {
+  it('keeps the query result when the score badges fail to load', async () => {
     server.use(
       http.get('/api/db/:dbId/images', () =>
         HttpResponse.json({ success: true, data: [image(7, 'a.fits'), image(8, 'b.fits')], error: null, status: 'ready' })
@@ -127,6 +136,6 @@ describe('GroupedImageGrid flag filter', () => {
     render(<GroupedImageGrid />, {
       wrapper: wrapper('/grid?db=test&project=1&target=42&flag=rotation_skew'),
     });
-    await waitFor(() => expect(screen.getByText(/2 of 2 images/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/1 of 2 images/)).toBeInTheDocument());
   });
 });

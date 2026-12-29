@@ -3,9 +3,11 @@
 use crate::api::*;
 use crate::files::FileCatalog;
 use crate::frame_files::*;
+use crate::frame_query::{Evidence, Light, Selection, FIELDS};
 use crate::image_artifacts::*;
 use crate::organized::{OrganizedCatalog, RouteCatalog};
 use crate::routes::{display_project_name, nights_view};
+use axum::response::{IntoResponse, Response};
 use axum::{
     extract::{Path, Query, State},
     Json,
@@ -31,9 +33,290 @@ impl<H> GradingHost for H where
 {
 }
 
-pub async fn get_images(
+pub async fn query_fields(_ctx: RouteCatalog) -> impl IntoResponse {
+    Json(ApiResponse::success(FIELDS))
+}
+
+pub async fn get_images<H: GradingHost>(
+    State(state): State<Arc<H>>,
     ctx: RouteCatalog,
     Query(params): Query<ImageQuery>,
+) -> Response {
+    list(state, ctx, params).await.into_response()
+}
+pub async fn post_images<H: GradingHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
+    Json(params): Json<ImageQuery>,
+) -> Response {
+    list(state, ctx, params).await.into_response()
+}
+
+/// Views already have thumbnails and metadata for their menus. Send only
+/// the matching IDs, once for the entire selection, without paging it.
+pub async fn matching_ids<H: GradingHost>(
+    State(state): State<Arc<H>>,
+    ctx: RouteCatalog,
+    Json(params): Json<ImageQuery>,
+) -> Response {
+    let selection = match parse(&params) {
+        Ok(selection) => selection,
+        Err(error) => return invalid(error),
+    };
+    match select(
+        &state,
+        &ctx,
+        &params,
+        selection,
+        |selection, lights, nights, evidence| {
+            selection
+                .indices(&lights, nights, evidence)
+                .into_iter()
+                .map(|i| lights[i].0.id)
+                .collect::<Vec<_>>()
+        },
+    )
+    .await
+    {
+        Err(e) => e.into_response(),
+        Ok(ids) => Json(ApiResponse::success(ids)).into_response(),
+    }
+}
+
+fn parse(params: &ImageQuery) -> Result<Selection, frame_query::Error> {
+    Selection::parse(
+        params.scope.as_deref().unwrap_or_default(),
+        params.expression.as_deref().unwrap_or_default(),
+        params.sort.as_deref().unwrap_or_default(),
+    )
+}
+
+fn invalid(e: frame_query::Error) -> Response {
+    (
+        axum::http::StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({
+            "error": {
+                "code": "invalid_expression",
+                "message": e.message,
+                "position": e.position,
+                "input": e.input,
+            }
+        })),
+    )
+        .into_response()
+}
+
+/// A view needs just IDs. API clients can ask for query fields or a
+/// page of full image records. All three read the same evidence and rows.
+async fn select<H: GradingHost, T: Send + 'static>(
+    state: &Arc<H>,
+    ctx: &RouteCatalog,
+    params: &ImageQuery,
+    selection: Selection,
+    collect: impl FnOnce(Selection, Vec<Light>, &psf_stacking::calibration::LightNights, &Evidence) -> T
+        + Send
+        + 'static,
+) -> Result<T, AppError> {
+    let project = params.project_id;
+    let target = params.target_id;
+    let mut evidence = Evidence::default();
+    if selection.needs_analysis() {
+        let overrides = params.scoring.clone().unwrap_or_default();
+        let (analysis, metrics) = crate::routes::sequence::analyze(
+            RouteCatalog(ctx.0.clone()),
+            SequenceAnalysisQuery {
+                project_id: project.filter(|_| target.is_none()),
+                target_id: target,
+                all_projects: project.is_none() && target.is_none(),
+                penalty_satellite: overrides.penalty_satellite,
+                penalty_pointing: overrides.penalty_pointing,
+                penalty_temporal: overrides.penalty_temporal,
+                penalty_hfr_rise: overrides.penalty_hfr_rise,
+                penalty_star_loss: overrides.penalty_star_loss,
+                hfr_reject_above: overrides.hfr_reject_above,
+                star_count_reject_below: overrides.star_count_reject_below,
+                star_source: overrides.star_source,
+                ..Default::default()
+            },
+            true,
+        )
+        .await?;
+        evidence.metrics = metrics;
+        evidence.scores = analysis
+            .sequences
+            .into_iter()
+            .flat_map(|s| s.images)
+            .map(|s| (s.image_id, s))
+            .collect();
+    }
+    let stack = || {
+        state
+            .catalog(&ctx.catalog().id)
+            .map(psf_guard_stack_preview::catalog::RouteCatalog)
+            .ok_or(AppError::NotFound)
+    };
+    if selection.needs("calibration") {
+        use psf_guard_calibration::health::{get_light_marks, LightMarksQuery};
+        if let Some(health) = get_light_marks(
+            State(state.clone()),
+            stack()?,
+            Query(LightMarksQuery {
+                project_id: project,
+            }),
+        )
+        .await?
+        .0
+        .data
+        {
+            for mark in health.lights {
+                let level = serde_json::to_value(mark.level).unwrap_or_default();
+                let codes = serde_json::to_value(mark.codes).unwrap_or_default();
+                let codes = codes
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                evidence.marks.insert(
+                    mark.image_id,
+                    (
+                        level.as_str().unwrap_or_default().into(),
+                        format!(",{codes},"),
+                    ),
+                );
+            }
+        }
+    }
+    if selection.needs("flat") {
+        use psf_guard_calibration::flat_group_use::{get_flat_group_use, UseQuery};
+        // The group key can also identify a session in a merged group.
+        let Some(key) = params.group.as_deref() else {
+            return Err(AppError::BadRequest(
+                "Choose a flat group to query its lights".into(),
+            ));
+        };
+        if let Some(view) = get_flat_group_use(
+            State(state.clone()),
+            stack()?,
+            Query(UseQuery {
+                group: Some(key.into()),
+            }),
+        )
+        .await?
+        .0
+        .data
+        {
+            if !view.computed || (view.refreshing && view.group_found.is_none()) {
+                return Err(AppError::Busy("Finding the flat group's lights".into()));
+            }
+            for group in view.groups {
+                for project in group.projects {
+                    let flagged: std::collections::HashSet<_> =
+                        project.flagged_ids.into_iter().collect();
+                    for id in project.image_ids {
+                        evidence
+                            .groups
+                            .insert(id, (key.into(), flagged.contains(&id)));
+                    }
+                }
+            }
+        }
+    }
+    let status = params
+        .status
+        .as_deref()
+        .filter(|s| *s != "all")
+        .map(parse_grading_status)
+        .transpose()?;
+    let view = nights_view(params.nights.as_deref());
+    let filter = params.filter_name.clone();
+    let (mut lights, nights) = ctx
+        .read(move |ctx, conn| {
+            let lights = psf_stacking::db::images::query_scoped(
+                &Database::new(conn),
+                status,
+                project,
+                target,
+                None,
+                0,
+            )
+            .map_err(AppError::db)?;
+            let nights = psf_guard_core::exposure_groups::cached_light_nights(
+                ctx.stack_catalog().exposure_groups_cache(),
+                conn,
+                view,
+            )?;
+            Ok::<_, AppError>((lights, nights))
+        })
+        .await?;
+    // Release the catalog reader before parsing metadata or reducing columns.
+    tokio::task::spawn_blocking(move || {
+        if let Some(wanted) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            lights.retain(|(l, _, _)| l.filter_name.eq_ignore_ascii_case(wanted));
+        }
+        collect(selection, lights, &nights, &evidence)
+    })
+    .await
+    .map_err(|e| AppError::InternalError(e.to_string()))
+}
+
+async fn list<H: GradingHost>(
+    state: Arc<H>,
+    ctx: RouteCatalog,
+    params: ImageQuery,
+) -> Result<Response, Response> {
+    let mut selection = parse(&params).map_err(invalid)?;
+    let offset = params.offset.unwrap_or_default().max(0) as usize;
+    let limit = params.limit.unwrap_or(100).max(0) as usize;
+    if let Some(fields) = &params.fields {
+        selection.project(fields).map_err(invalid)?;
+        let records = select(
+            &state,
+            &ctx,
+            &params,
+            selection,
+            move |selection, lights, nights, evidence| {
+                selection.projected(&lights, nights, evidence, offset, limit)
+            },
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
+        return Ok(Json(ApiResponse::success(records)).into_response());
+    }
+    let page = if selection.active() || params.filter_name.is_some() {
+        Some(
+            select(
+                &state,
+                &ctx,
+                &params,
+                selection,
+                move |selection, lights, nights, evidence| {
+                    let indices = selection.indices(&lights, nights, evidence);
+                    indices
+                        .into_iter()
+                        .skip(offset)
+                        .take(limit)
+                        .map(|i| lights[i].clone())
+                        .collect()
+                },
+            )
+            .await
+            .map_err(IntoResponse::into_response)?,
+        )
+    } else {
+        None
+    };
+    render(ctx, params, page)
+        .await
+        .map(IntoResponse::into_response)
+        .map_err(IntoResponse::into_response)
+}
+
+async fn render(
+    ctx: RouteCatalog,
+    params: ImageQuery,
+    page: Option<Vec<crate::frame_query::Light>>,
 ) -> Result<Json<ApiResponse<Vec<ImageResponse>>>, AppError> {
     use crate::frame_shapes::{Candidate, SetupKey};
 
@@ -46,44 +329,20 @@ pub async fn get_images(
             let ambiguous_names =
                 psf_stacking::db::projects::ambiguous_names(&db).map_err(AppError::db)?;
 
-            // Convert status string to GradingStatus enum
-            let status_filter = params.status.as_ref().and_then(|s| match s.as_str() {
-                "pending" => Some(GradingStatus::Pending),
-                "accepted" => Some(GradingStatus::Accepted),
-                "rejected" => Some(GradingStatus::Rejected),
-                _ => None,
-            });
-
-            let offset = params.offset.unwrap_or(0).max(0) as usize;
-            let limit = params.limit.unwrap_or(100).max(0) as usize;
-            let filter_name = params
-                .filter_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|name| !name.is_empty());
-            let images = match filter_name {
-                // The scoped query cannot filter by filter name, so page after it.
-                Some(wanted) => psf_stacking::db::images::query_scoped(
-                    &db,
-                    status_filter,
-                    params.project_id,
-                    params.target_id,
-                    None,
-                    0,
-                )
-                .map_err(AppError::db)?
-                .into_iter()
-                .filter(|(image, _, _)| image.filter_name.eq_ignore_ascii_case(wanted))
-                .skip(offset)
-                .take(limit)
-                .collect(),
+            let images = match &page {
+                Some(rows) => rows.clone(),
                 None => psf_stacking::db::images::query_scoped(
                     &db,
-                    status_filter,
+                    params
+                        .status
+                        .as_deref()
+                        .filter(|s| *s != "all")
+                        .map(parse_grading_status)
+                        .transpose()?,
                     params.project_id,
                     params.target_id,
-                    Some(limit),
-                    offset,
+                    Some(params.limit.unwrap_or(100).max(0) as usize),
+                    params.offset.unwrap_or_default().max(0) as usize,
                 )
                 .map_err(AppError::db)?,
             };

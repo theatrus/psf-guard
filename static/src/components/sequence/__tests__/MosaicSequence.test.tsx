@@ -61,6 +61,10 @@ function mount(route: string) {
 describe("a mosaic's sequence", () => {
   it('interleaves every panel by capture time, names each frame by its panel, and opens a panel', async () => {
     server.use(
+      http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+        expect(await request.json()).toMatchObject({ scope: "filter in ('R')" });
+        return ok([4]);
+      }),
       http.get('/api/db/:dbId/images', () => ok([
         image(1, 20, 400), image(2, 21, 100), image(3, 20, 200), image(4, 21, 300, 'R'),
       ])),

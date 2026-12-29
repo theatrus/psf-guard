@@ -85,13 +85,10 @@ describe('detail next and previous', () => {
   it('walk only one flat group\'s lights, and none until they are known', async () => {
     let known = false;
     server.use(
-      http.get('/api/db/:dbId/calibrations/flat-groups/use', () => {
-        const counts = { total: 2, own: 2, other_angle: 0, corrected: 0, undetermined: 0, no_same_side: 0 };
-        return HttpResponse.json({ success: true, error: null, status: 'ready', data: known ? {
-          computed: true, lights: 2, pending: 0, unread: 0, refreshing: false, group_found: true,
-          groups: [{ key: 'g1', masters: [], lights: counts,
-            projects: [{ project_id: 1, name: 'Bubble', lights: counts, image_ids: [1, 4] }] }],
-        } : { computed: false, groups: [], lights: 0, pending: 0, unread: 0, refreshing: true } });
+      http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
+        expect(await request.json()).toMatchObject({ group: 'g1', scope: "flat_group == 'g1'" });
+        while (!known) await new Promise(resolve => setTimeout(resolve, 20));
+        return HttpResponse.json({ success: true, data: [1, 4] });
       }),
     );
     const { result } = navigation('/detail/1?db=c925&project=1&flatGroup=c925:g1', 1);

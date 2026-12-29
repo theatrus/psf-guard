@@ -907,3 +907,102 @@ pub(super) fn run_regrade(args: RegradeArgs) -> Result<()> {
     let stat_config = stat_options.to_grading_config();
     regrade_images(&conn, dry_run, target, project, days, &reset, stat_config)
 }
+
+pub(super) fn run_query(args: crate::cli::args::QueryArgs) -> Result<()> {
+    use crate::cli::args::QueryFormat;
+    use psf_guard_catalog::frame_query::{offline_evidence, Selection};
+    use psf_guard_core::db_registry::{resolve_db_path, DbRegistry};
+    use std::io::Write;
+    let query = Selection::parse(&args.scope, &args.expression, &args.sort)?;
+    if query.needs("calibration") || query.needs("flat") {
+        anyhow::bail!("Query calibration findings and flat groups on the server.");
+    }
+    // Never migrate the registry or open a writer for a query.
+    let registry_path = args.registry.or_else(|| DbRegistry::default_path().ok());
+    let registry = registry_path
+        .as_deref()
+        .filter(|p| p.exists())
+        .map(|p| -> Result<DbRegistry> { Ok(serde_json::from_slice(&std::fs::read(p)?)?) })
+        .transpose()?;
+    let path = resolve_db_path(registry.as_ref(), &args.db)?;
+    let entry = registry
+        .as_ref()
+        .and_then(|r| r.find_by_path(&path.to_string_lossy()));
+    let cache = args.catalog_cache.or_else(|| {
+        let root = registry.as_ref()?.storage.as_ref()?.cache_dir.as_deref()?;
+        Some(Path::new(root).join(&entry?.id))
+    });
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let lights = psf_stacking::db::images::query_scoped(
+        &psf_stacking::db::Database::new(&conn),
+        None,
+        None,
+        None,
+        None,
+        0,
+    )?;
+    let nights = psf_stacking::calibration::LightNights::load(&conn, None);
+    let evidence = if query.needs_analysis() {
+        let roots: Vec<_> = entry
+            .into_iter()
+            .flat_map(|e| e.image_dirs.iter().map(PathBuf::from))
+            .collect();
+        offline_evidence(&conn, &lights, cache.as_deref(), &roots)?
+    } else {
+        Default::default()
+    };
+    let indices = query.indices(&lights, &nights, &evidence);
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    if !args.paths {
+        match args.format {
+            QueryFormat::Json => write!(out, "[")?,
+            QueryFormat::Table => writeln!(out, "ID\tPROJECT\tTARGET\tFILTER\tGRADE\tPATH")?,
+            QueryFormat::Csv => writeln!(out, "id,project,target,filter,status,path")?,
+        }
+    }
+    for (i, row) in indices.into_iter().enumerate() {
+        let (image, project, target) = &lights[row];
+        let metadata: serde_json::Value = serde_json::from_str(&image.metadata).unwrap_or_default();
+        let path = metadata["FileName"].as_str().unwrap_or_default();
+        let grade = match image.grading_status {
+            0 => "pending",
+            1 => "accepted",
+            2 => "rejected",
+            _ => "unknown",
+        };
+        let id = image.id;
+        let filter = &image.filter_name;
+        if args.paths {
+            if !path.is_empty() {
+                writeln!(out, "{path}")?
+            }
+            continue;
+        }
+        match args.format {
+            QueryFormat::Json => {
+                if i > 0 {
+                    write!(out, ",")?
+                }
+                serde_json::to_writer(
+                    &mut out,
+                    &serde_json::json!({"id":id,"project":project,"target":target,"filter":filter,"status":grade,"path":path}),
+                )?;
+            }
+            QueryFormat::Table => {
+                writeln!(out, "{id}\t{project}\t{target}\t{filter}\t{grade}\t{path}")?
+            }
+            QueryFormat::Csv => {
+                write!(out, "{id}")?;
+                for s in [project.as_str(), target, filter, grade, path] {
+                    write!(out, ",\"{}\"", s.replace('"', "\"\""))?;
+                }
+                writeln!(out)?;
+            }
+        }
+    }
+    if !args.paths && matches!(args.format, QueryFormat::Json) {
+        writeln!(out, "]")?
+    }
+    out.flush()?;
+    Ok(())
+}
