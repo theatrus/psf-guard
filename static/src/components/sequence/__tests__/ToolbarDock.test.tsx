@@ -124,6 +124,17 @@ describe('ToolbarDock', () => {
     expect(dock).toHaveAttribute('data-too-tall', 'true');
   });
 
+  it('checks the current frame when the toolbar grows above a docked chart', () => {
+    const { onCoverChange } = renderDock();
+    sizes.toolbar = 60;
+    resize();
+    expect(onCoverChange).not.toHaveBeenCalled();
+    stick();
+    sizes.toolbar = 100;
+    resize();
+    expect(onCoverChange).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a change of what it covers only once the page is scrolled past it', () => {
     const { dock, onCoverChange } = renderDock();
     sizes.dock = 220;

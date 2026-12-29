@@ -305,6 +305,13 @@ test.describe('with a suspect list open', () => {
     const target = await cardUnderDock(page);
     await page.locator(`.sequence-image-card[data-card-image-id="${target}"]`).click();
     await expect(page).toHaveURL(new RegExp(`current=${target}(&|$)`));
+    // The URL updates before the actions for the first selection appear.
+    await expect(page.getByRole('button', { name: 'Review rejection' })).toBeVisible();
+    await expect.poll(async () => {
+      const place = await layout(page, target);
+      return place.dockTop - place.toolbarBottom;
+    }).toBeCloseTo(0, 0);
+    await expect.poll(() => clearOfDock(page, target)).toBe(true);
 
     await page.locator('.toolbar-dock .summary-issues [data-issue]').click();
     await expect(page.locator('.toolbar-dock .sequence-issue-list')).toBeVisible();
