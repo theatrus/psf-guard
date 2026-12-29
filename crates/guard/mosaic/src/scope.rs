@@ -85,7 +85,7 @@ pub fn project_mosaic(
     let (source, cells) = match recorded {
         Some(cells) => (MosaicSource::Director, Some(cells)),
         None => {
-            let inferred = crate::grid::inferred_mosaic(conn, project_id)?;
+            let inferred = crate::grid::inferred_cells(conn, project_id, true)?;
             (
                 MosaicSource::Inferred,
                 inferred.map(|panels| {
@@ -591,6 +591,24 @@ mod tests {
         conn.execute("UPDATE target SET name='Halo' WHERE Id=62", [])
             .unwrap();
         assert!(called(&conn).iter().all(|(_, name)| name.is_none()));
+    }
+
+    #[test]
+    fn an_inferred_mosaic_can_have_an_empty_corner_but_no_isolated_cell() {
+        let conn = catalog();
+        add_target(&conn, 1, 1, "South", 5.0, 0.0);
+        add_target(&conn, 2, 1, "East", 5.0 + 1.0 / 15.0, 0.0);
+        add_target(&conn, 3, 1, "North", 5.0, 1.0);
+        let mosaic = project_mosaic(&conn, ProjectId(1)).unwrap().unwrap();
+        assert_eq!(mosaic.source, MosaicSource::Inferred);
+        assert_eq!((mosaic.rows, mosaic.columns), (2, 2));
+        assert_eq!(cells(&mosaic), [(3, "r1c2"), (2, "r2c1"), (1, "r2c2")]);
+        // Importing this as a rectangular plan would invent a target.
+        assert!(crate::grid::inferred_mosaic(&conn, ProjectId(1))
+            .unwrap()
+            .is_none());
+        add_target(&conn, 4, 1, "Separate", 5.0 + 2.0 / 15.0, 2.0);
+        assert!(project_mosaic(&conn, ProjectId(1)).unwrap().is_none());
     }
 
     #[test]

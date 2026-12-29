@@ -664,15 +664,15 @@ setup shows the choice under the folders, such as **The canvas is laid out
 around M31 Panel 5.** Studio uses the first panel by name when the mosaic
 has two panels or when a panel's lights have no `RA` and `DEC` headers.
 
-Every stack of a picture is laid out around the same panel, and a picture
-keeps its panel when you update its stacks, so its crop and its masks stay
-in place. A mosaic you stacked with an earlier version stays laid out
-around its first panel.
+Studio keeps the anchor panel when you update the picture. If a filter
+has no frames from that panel, Studio uses the first available panel for
+that filter. Check the crop and masks after a change in coverage.
 
-When a mosaic's lights are from one telescope, a filter needs lights of
-every panel. A filter that one panel lacks is not stacked, and the run's page
-shows which panel has no frames: leave the filter out, or add the panel's
-frames. For lights from more than one telescope, see
+For a mosaic from one telescope, at least two panels must contribute
+aligned frames to a filter. The run lists any panels left out of a partial
+mosaic. For example, three panels with Hα can form an L even if the fourth
+has only OIII. If only one panel has OIII, stack that target separately.
+For lights from more than one telescope, see
 [Mosaics from several telescopes](#mosaics-from-several-telescopes).
 
 A mosaic's stack is built again

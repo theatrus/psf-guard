@@ -141,6 +141,12 @@ fn cluster_index(starts: &[f64], value: f64) -> usize {
 /// The mosaic grid the targets form, seen along the camera axes, when every
 /// target sits on one; `None` for a lone target or scattered ones.
 pub fn grid_layout(targets: &[SourceTarget], panel: Option<PanelSize>) -> Option<Grid> {
+    layout(targets, panel, false)
+}
+
+// A framing draft needs a rectangle. A catalog can display just the cells
+// that exist, provided they form one edge-connected set.
+fn layout(targets: &[SourceTarget], panel: Option<PanelSize>, sparse: bool) -> Option<Grid> {
     if targets.len() < 2 {
         return None;
     }
@@ -175,7 +181,10 @@ pub fn grid_layout(targets: &[SourceTarget], panel: Option<PanelSize>) -> Option
     let columns = clusters(&along_x, tolerance);
     let rows = clusters(&along_y, tolerance);
     let (rows_n, columns_n) = (rows.len() as u32, columns.len() as u32);
-    if rows_n * columns_n != targets.len() as u32 || rows_n > MAX_GRID || columns_n > MAX_GRID {
+    if rows_n > MAX_GRID
+        || columns_n > MAX_GRID
+        || (!sparse && rows_n * columns_n != targets.len() as u32)
+    {
         return None;
     }
     let cells: Vec<(u32, u32)> = along_y
@@ -191,6 +200,25 @@ pub fn grid_layout(targets: &[SourceTarget], panel: Option<PanelSize>) -> Option
     let mut seen = std::collections::HashSet::new();
     if !cells.iter().all(|cell| seen.insert(*cell)) {
         return None;
+    }
+    if sparse && cells.len() < (rows_n * columns_n) as usize {
+        let mut pending = vec![cells[0]];
+        seen.remove(&cells[0]);
+        while let Some((row, col)) = pending.pop() {
+            for other in [
+                (row.saturating_sub(1), col),
+                (row + 1, col),
+                (row, col.saturating_sub(1)),
+                (row, col + 1),
+            ] {
+                if seen.remove(&other) {
+                    pending.push(other);
+                }
+            }
+        }
+        if !seen.is_empty() {
+            return None;
+        }
     }
     let overlap = match panel {
         Some(panel) => {
@@ -241,8 +269,16 @@ pub fn inferred_mosaic(
     connection: &Connection,
     project_row: ProjectId,
 ) -> rusqlite::Result<Option<Vec<InferredPanel>>> {
+    inferred_cells(connection, project_row, false)
+}
+
+pub(crate) fn inferred_cells(
+    connection: &Connection,
+    project_row: ProjectId,
+    sparse: bool,
+) -> rusqlite::Result<Option<Vec<InferredPanel>>> {
     let targets = source_targets(connection, project_row)?;
-    let Some(grid) = grid_layout(&targets, None) else {
+    let Some(grid) = layout(&targets, None, sparse) else {
         return Ok(None);
     };
     Ok(Some(

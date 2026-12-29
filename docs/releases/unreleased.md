@@ -6,6 +6,11 @@
 
 ## Changes
 
+- PSF Guard recognizes connected mosaic grids with empty cells, including
+  L-shaped fields. PSF Guard and Studio can save a partial mosaic when at
+  least two panels contribute. The stack lists the panels left out and why.
+  [Check a partial mosaic](../STACKING_PREVIEWS.md#check-a-partial-mosaic).
+
 - WBPP runs and exported scripts now use the overscan crop and single
   per-frame bias region from the rig settings or frame headers.
 

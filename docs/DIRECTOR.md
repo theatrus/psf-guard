@@ -1786,21 +1786,19 @@ and the single panels. The choice sets `mosaic=1` next to `db` and
   with its panel's name (`Panel 2`, or its id such as `r1c2` when the
   target's name gives none), with a filter choice and a button that opens
   each panel's own sequence. Quality scores stay per panel.
-- **Stacks** shows each panel's latest stack in the mosaic's grid, and a sky
-  overview that places every solved stack by its plate solve with the
-  framing view's projection. Nothing is stitched.
-
-Grading, calibration and stacking stay per panel.
+- **Stacks** shows the individual panel previews and places solved stacks on
+  the sky. Choose **Build stacks** to [integrate the mosaic](STACKING_PREVIEWS.md#build-a-mosaic)
+  into one FITS file per channel. Grading and calibration stay per panel.
 
 The panels come from Director's record when it activated the project: the
 rig database's `psf_guard_director_target` rows give each target's panel. A
 grid's panels (`r{row}c{column}`) sit in their cells; panels placed one by
 one, and an old target a moved panel left behind, sit in the rows and
 columns their targets' coordinates fall on, with gaps where no panel is.
-Without that record the targets' coordinates and rotation must form a full
-grid, read the same way a framing draft is imported from Target Scheduler.
-Target names are never read for this, and a project whose targets form no
-grid and have no record has no mosaic choice.
+Without that record, PSF Guard looks for a grid in the targets' coordinates
+and rotation. The grid can have empty cells if the occupied cells connect
+along their edges, as in an L. Target names do not determine membership.
+Importing a rectangular framing draft still requires a complete grid.
 
 | Method | Route | Body or query |
 | --- | --- | --- |
