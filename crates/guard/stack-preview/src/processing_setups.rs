@@ -155,6 +155,43 @@ pub fn default_color_processing(registry: Option<&Path>) -> StackColorProcessing
     }
 }
 
+/// The View setup a channel's first stack gets its processing from.
+#[derive(Debug, Clone)]
+pub struct DefaultViewSetup {
+    pub name: String,
+    pub request: crate::stretch::StackViewProcessingRequest,
+}
+
+/// The default View setup in the setups file beside the database registry
+/// at `registry`. `None` when no setup is marked, or the file or the setup
+/// cannot be read.
+pub fn default_view_setup(registry: Option<&Path>) -> Option<DefaultViewSetup> {
+    let path = ProcessingSetupsRegistry::path_for_database_registry(registry?);
+    let setups = match load_registry(&path) {
+        Ok(setups) => setups,
+        Err(error) => {
+            tracing::warn!(
+                "could not read the default View setup, so new stacks show the automatic stretch: {error:?}"
+            );
+            return None;
+        }
+    };
+    let setup = setups.default_view_setup()?;
+    match serde_json::from_value(setup.settings.clone()) {
+        Ok(request) => Some(DefaultViewSetup {
+            name: setup.name.clone(),
+            request,
+        }),
+        Err(error) => {
+            tracing::warn!(
+                "the default View setup \"{}\" does not parse, so new stacks show the automatic stretch: {error}",
+                setup.name
+            );
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,7 +368,7 @@ mod tests {
             })
             .unwrap();
         registry.seed_default_color(builtin_color_settings());
-        registry.mark_default_color("Faint").unwrap();
+        registry.mark_default("Faint").unwrap();
         registry
     }
 

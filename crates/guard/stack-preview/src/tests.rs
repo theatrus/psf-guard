@@ -1474,6 +1474,7 @@ fn latest_index_replaces_only_the_rebuilt_channel() {
 #[test]
 fn latest_index_hides_artifacts_from_older_cache_versions() {
     let current = LatestStackPreviewGroup {
+        default_setup: None,
         job_id: "current".into(),
         artifact_revision: "current-revision".into(),
         accepted_only: false,
@@ -1505,6 +1506,7 @@ fn latest_index_hides_artifacts_from_older_cache_versions() {
 #[test]
 fn an_old_latest_entry_defaults_to_capture_order_and_calibrated_scoring() {
     let current = LatestStackPreviewGroup {
+        default_setup: None,
         job_id: "legacy".into(),
         artifact_revision: "legacy-revision".into(),
         accepted_only: false,
@@ -1645,6 +1647,7 @@ fn scoring_snapshot_normalizes_request_overrides() {
 #[test]
 fn latest_index_keeps_both_orientation_conventions() {
     let source_frame = LatestStackPreviewGroup {
+        default_setup: None,
         job_id: "source-frame".into(),
         artifact_revision: "source-revision".into(),
         accepted_only: false,
@@ -2673,6 +2676,185 @@ async fn a_refreshed_stack_gets_its_processing_again_and_shows_the_old_meanwhile
     assert_eq!(shown(&state, &"1".repeat(64)).unwrap().stretch_id, applied);
 }
 
+/// A server that keeps its stacks in `cache` and has "Usual" as its default
+/// View setup, with `request` as the setup's processing.
+fn state_with_default_view(
+    cache: &FsPath,
+    request: &stretch::StackViewProcessingRequest,
+) -> Arc<TestHost> {
+    use psf_guard_studio_pictures::processing_setups::{
+        ProcessingSetupKind, ProcessingSetupRecord, ProcessingSetupsRegistry,
+    };
+    let registry = cache.join("config.json");
+    let mut setups = ProcessingSetupsRegistry::default();
+    setups
+        .upsert(ProcessingSetupRecord {
+            name: "Usual".into(),
+            kind: ProcessingSetupKind::View,
+            settings: serde_json::to_value(request).unwrap(),
+            created_unix_seconds: 1,
+            updated_unix_seconds: 1,
+            other_fields: Default::default(),
+        })
+        .unwrap();
+    setups.mark_default("Usual").unwrap();
+    setups
+        .save(&ProcessingSetupsRegistry::path_for_database_registry(
+            &registry,
+        ))
+        .unwrap();
+    state_on_disk(cache, Some(&registry))
+}
+
+/// A build publishes a stack, as the line does it: first stacks and
+/// refreshed ones alike.
+fn publish_build(state: &Arc<TestHost>, cache: &FsPath, job_id: &str, revision: &str) {
+    let job = stack_on_disk(cache, job_id, revision);
+    let changes = persist_latest_groups_with_exposures(cache, &job, None).unwrap();
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
+    reapply::after_build(state, &ctx, ProjectId(7), changes.moved, false);
+    reapply::after_first_build(state, &ctx, ProjectId(7), changes.first, false);
+}
+
+fn default_status(
+    state: &Arc<TestHost>,
+    job_id: &str,
+    revision: &str,
+) -> Option<stretch::DefaultSetupStatus> {
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
+    stretch::default_setup_status(
+        &state.jobs.stack_previews,
+        &ctx.stack_root,
+        &r_source(state, job_id).key,
+        revision,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_channels_first_stack_gets_the_default_view_setup() {
+    // The setting is about refreshed stacks, so it does not matter here.
+    let _policy = reapply_policy(false);
+    let cache = tempfile::tempdir().unwrap();
+    let state = state_with_default_view(cache.path(), &deconvolved(2.0));
+    let first = "1".repeat(64);
+    publish_build(&state, cache.path(), &first, "rev-1");
+
+    // Until it has run, the card has no result, and says which setup is to
+    // come. A color build takes the setup's steps at once.
+    let status = default_status(&state, &first, "rev-1").unwrap();
+    assert_eq!(status.name, "Usual");
+    assert_ne!(status.state, stretch::ReprocessingState::Failed);
+    let inputs = [color_input(color::StackColorRole::Red, &first, "rev-1")];
+    let cards = color::channel_card_processing(cache.path(), &inputs).unwrap();
+    assert!(cards[&color::StackColorRole::Red].deconvolution.is_some());
+
+    eventually("the default setup lands", || {
+        shown(&state, &first).is_some_and(|shown| shown.reprocessing.is_none())
+    })
+    .await;
+    assert_eq!(
+        model_of(&shown(&state, &first).unwrap()),
+        serde_json::to_value(mtf_request(0.3).stretch.model).unwrap()
+    );
+    eventually("the re-apply ledger empties", || {
+        state.jobs.stack_previews.reapply_count() == 0
+    })
+    .await;
+    assert_eq!(default_status(&state, &first, "rev-1"), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_that_was_there_or_was_reverted_never_gets_the_default_view_setup() {
+    let _policy = reapply_policy(true);
+    let cache = tempfile::tempdir().unwrap();
+    let state = state_with_default_view(cache.path(), &mtf_request(0.3));
+    let ctx = state.get_database(&DatabaseId::from("test")).unwrap();
+
+    // A card from before the setup was the default.
+    let old = "1".repeat(64);
+    persist_latest_groups(cache.path(), &stack_on_disk(cache.path(), &old, "rev-1")).unwrap();
+    let second = "2".repeat(64);
+    publish_build(&state, cache.path(), &second, "rev-2");
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
+    assert!(shown(&state, &second).is_none());
+
+    // A first stack whose setup a person reverted before it ran. Neither
+    // the same stack again nor a newer one gets it.
+    std::fs::remove_file(latest_path(cache.path(), ProjectId(7))).unwrap();
+    let _busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
+    let first = "3".repeat(64);
+    publish_build(&state, cache.path(), &first, "rev-1");
+    let source = r_source(&state, &first);
+    reapply::replaced_by_person(&state, &source, None);
+    stretch::clear_selected_processing(&ctx.stack_root, &source.key, &source.revision).unwrap();
+    assert_eq!(default_status(&state, &first, "rev-1"), None);
+    publish_build(&state, cache.path(), &first, "rev-1");
+    publish_build(&state, cache.path(), &"4".repeat(64), "rev-2");
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 0);
+    assert_eq!(default_status(&state, &"4".repeat(64), "rev-2"), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_view_setup_still_waiting_moves_to_the_newer_stack() {
+    let _policy = reapply_policy(false);
+    let cache = tempfile::tempdir().unwrap();
+    let state = state_with_default_view(cache.path(), &mtf_request(0.3));
+    let _busy = state.jobs.stack_previews.line.try_reserve_main().unwrap();
+    let (first, second) = ("1".repeat(64), "2".repeat(64));
+    publish_build(&state, cache.path(), &first, "rev-1");
+    publish_build(&state, cache.path(), &second, "rev-2");
+    assert_eq!(state.jobs.stack_previews.reapply_count(), 1);
+    assert_eq!(default_status(&state, &first, "rev-1"), None);
+    assert_eq!(
+        default_status(&state, &second, "rev-2").unwrap().name,
+        "Usual"
+    );
+
+    // A restarted server finds it waiting on disk, and turning re-applying
+    // off leaves it alone.
+    let restarted = state_with_default_view(cache.path(), &mtf_request(0.3));
+    let _busy = restarted
+        .jobs
+        .stack_previews
+        .line
+        .try_reserve_main()
+        .unwrap();
+    reapply::recover(&restarted);
+    reapply::turned_off(&restarted);
+    let waiting = restarted.jobs.stack_previews.reapplies.lock().unwrap();
+    let names: Vec<_> = waiting
+        .values()
+        .map(|reapply| reapply.default_setup.clone())
+        .collect();
+    assert_eq!(names, [Some("Usual".to_string())]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_view_setup_that_fails_says_why_on_the_card() {
+    let _policy = reapply_policy(true);
+    let cache = tempfile::tempdir().unwrap();
+    let mut request = mtf_request(0.3);
+    // Out of range, which only a run finds.
+    request.deconvolution = Some(seiza_deconvolution::DeconvolutionConfig::conservative(-1.0));
+    let state = state_with_default_view(cache.path(), &request);
+    let first = "1".repeat(64);
+    publish_build(&state, cache.path(), &first, "rev-1");
+    eventually("the default setup fails", || {
+        default_status(&state, &first, "rev-1")
+            .is_some_and(|status| status.state == stretch::ReprocessingState::Failed)
+    })
+    .await;
+    let status = default_status(&state, &first, "rev-1").unwrap();
+    assert!(status.error.is_some_and(|error| !error.is_empty()));
+    assert!(shown(&state, &first).is_none());
+    // A color build does not take the steps that failed.
+    let inputs = [color_input(color::StackColorRole::Red, &first, "rev-1")];
+    let cards = color::channel_card_processing(cache.path(), &inputs).unwrap();
+    assert!(cards
+        .get(&color::StackColorRole::Red)
+        .is_none_or(|card| card.deconvolution.is_none()));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_newer_stack_drops_the_stale_reapply_and_carries_on() {
     let _policy = reapply_policy(true);
@@ -3230,6 +3412,7 @@ fn a_stopped_task_finishing_late_keeps_the_new_jobs_stop_flag() {
 #[test]
 fn a_reapply_whose_run_joined_the_line_is_listed_once() {
     let waiting = |label: &str, personal: bool| WaitingReapplyView {
+        default_setup: None,
         database_id: "db".into(),
         project_id: ProjectId(1),
         target_id: Some(StackTarget(42)),

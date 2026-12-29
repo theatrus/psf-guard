@@ -1,4 +1,5 @@
 import type {
+  StackDefaultSetup,
   StackActivityEntry,
   StackReprocessing,
   StackStretchPendingProgress,
@@ -26,6 +27,21 @@ export function carriedLabel(
     queued: 'queued',
     running: 'running',
   }[reprocessing.state];
+  return `${lead} · ${status}`;
+}
+
+/**
+ * The line under a channel's first stack while the default View setup is
+ * applied to it, or the reason that failed.
+ */
+export function defaultSetupLabel(setup: StackDefaultSetup, run?: StackActivityEntry): string {
+  const lead = `Default setup “${setup.name}”`;
+  if (setup.state === 'failed') {
+    return `${lead} failed${setup.error ? `: ${setup.error}` : ''}`;
+  }
+  const status = run
+    ? (run.state === 'queued' ? run.detail : run.progress_label ?? run.detail)
+    : { waiting: 'waiting to start', queued: 'queued', running: 'running' }[setup.state];
   return `${lead} · ${status}`;
 }
 

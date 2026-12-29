@@ -328,6 +328,7 @@ fn band_entry(
         ctx.catalog().id.as_str()
     ));
     LatestStackPreviewGroup {
+        default_setup: None,
         job_id,
         artifact_revision: revision,
         accepted_only: parent.accepted_only,
@@ -1135,6 +1136,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         seiza_stacking::write_linear_image_fits_f32(&path, &image, &[], &[]).unwrap();
         LatestStackPreviewGroup {
+            default_setup: None,
             job_id,
             artifact_revision: "rev-1".into(),
             accepted_only: false,

@@ -2882,6 +2882,9 @@ job journal and schedules waiting jobs from the saved processing settings.
 A run interrupted by two consecutive restarts, or one that cannot be
 restored, stays stopped. The card shows the reason.
 
+A channel's first stack has no earlier processing to re-apply. To process it
+automatically, choose a [default View processing setup](#default-view-processing-setup).
+
 ## Follow color processing steps
 
 Open a color card's **Processing stack**. **Setups** stays at the top; the
@@ -2960,6 +2963,40 @@ replacing setups of the same name, and refuses the whole file if any entry does 
 validate. The server checks
 every saved or imported setup against the same types the build endpoints
 parse, so a setup that saves is a setup a build can use.
+
+### Default View processing setup
+
+A channel's first stack shows the automatic stretch until you process it. To
+process every new stack the same way:
+
+1. On a channel card, choose the settings under **View processing**, then
+   **Save as…**.
+2. Open **Settings → Presets → Processing setups**.
+3. Click **Make default** on the setup's row. The row shows **Default for new
+   stacks**.
+
+When a channel is stacked for the first time, PSF Guard queues the setup after
+the build. This includes builds you start and automatic builds. Until the run
+ends, the card shows the automatic stretch and the setup's progress, such as
+`Default setup “Usual” · queued`. If the setup fails, the card shows the reason
+and keeps the automatic stretch. PSF Guard tries the setup again when that
+stack rebuilds. To try sooner, apply the setup on the card yourself.
+
+- Existing stacks do not change. When one rebuilds, it follows
+  [Re-apply processing when a stack refreshes](#re-apply-processing-when-a-stack-refreshes).
+- If you click **Revert processing**, PSF Guard does not apply the setup to
+  that channel again.
+- The setup runs even when **Re-apply processing when a stack refreshes** is
+  off.
+- If the stack rebuilds before the setup has finished, PSF Guard applies the
+  setup to the newer stack. It uses the settings the setup had when the first stack
+  was built.
+- Color previews that take their steps from each channel card use the setup's
+  deconvolution and RC-Astro steps.
+
+No View setup is the default until you choose one. To stop using it, click
+**Clear default** or delete the setup. A Color setup cannot replace it under
+the same name. The default applies to every database on the server.
 
 ### Default color setup
 
@@ -4171,6 +4208,7 @@ POST   /api/processing-setups
 POST   /api/processing-setups/import
 DELETE /api/processing-setups/{name}
 PUT    /api/processing-setups/{name}/default
+DELETE /api/processing-setups/{name}/default
 ```
 
 The save body is `{ "name": "Deep SHO", "kind": "view" | "color",
@@ -4179,12 +4217,19 @@ request fragment above. The GET response is also the export document: the
 import endpoint accepts it verbatim and replaces setups of the same name. It
 also carries `default_color`, the name of the default Color setup (`null`
 when none is marked), and `default_color_processing`, the pipeline new color
-previews start from, with a stretch for every channel. The import ignores
-both; its response counts the setups `imported`, `replaced`, and `skipped`
+previews start from, with a stretch for every channel. `default_view` is the
+name of the default View setup (`null` when none is marked). The import ignores
+all three; its response counts the setups `imported`, `replaced`, and `skipped`
 (an unedited Default, whose timestamps are 0, when this install already has
-that name). `PUT …/default` marks a Color setup as the default and returns the
-list; it needs an editor, like the other changes. `DELETE` answers `409` for
-the default setup. A stack build's `color_defaults` is the pipeline a target's
+that name). `PUT …/default` marks a setup as the default of its kind and
+returns the list; it needs an editor, like the other changes. `DELETE
+…/default` clears the default View setup; it answers `404` when the setup is
+not the default and `409` for the default Color setup, which another Color
+setup must replace. Deleting the default Color setup also answers `409`.
+While the default View setup is applied to a channel's first stack, that
+entry of `GET …/stack-previews/latest` has `default_setup`: `{ "name": …,
+"state": "waiting" | "queued" | "running" | "failed", "run_id": …,
+"error": … }`. A stack build's `color_defaults` is the pipeline a target's
 first color preview gets; the page sends `default_color_processing`, and an
 automatic refresh reads the same value from the setups file.
 

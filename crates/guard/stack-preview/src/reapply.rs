@@ -15,6 +15,10 @@
 //! only ever runs on the channel's newest revision. Meanwhile the card shows the previous
 //! result, marked as such. Each revision carries once: a re-apply that fails
 //! is not tried again.
+//!
+//! The first stack of a channel has no previous revision. It gets the
+//! default View setup, when a person marked one, and that setup's run waits
+//! and starts as a re-apply does. Turning re-applying off does not stop it.
 
 use crate::catalog::StackCatalog;
 use crate::host::StackHost;
@@ -87,11 +91,30 @@ pub(super) struct Reapply {
     pub revision: String,
     pub source_key: String,
     pub request: StackViewProcessingRequest,
+    /// The default View setup's name, when the request is that setup's
+    /// rather than a previous revision's.
+    pub default_setup: Option<String>,
     /// Carried from a build a person started, so it is their work.
     pub personal: bool,
     /// The run, once queued.
     pub run_id: Option<String>,
     pub since: Instant,
+}
+
+impl Reapply {
+    /// Whether it may run now: the setting stops only the processing of
+    /// refreshed stacks.
+    fn allowed(&self) -> bool {
+        self.default_setup.is_some() || enabled()
+    }
+
+    /// The re-apply as the log describes it.
+    fn describe(&self) -> String {
+        match &self.default_setup {
+            Some(name) => format!("The default View setup \"{name}\" for {}", self.label),
+            None => format!("Re-applying processing to the refreshed {}", self.label),
+        }
+    }
 }
 
 /// How a processing run ended, for the re-apply it may be.
@@ -192,6 +215,7 @@ impl<S: StackHost> StackPreviewManager<S> {
                         target_id: reapply.target_id,
                         label: reapply.label.clone(),
                         personal: reapply.personal,
+                        default_setup: reapply.default_setup.clone(),
                         waiting_for: None,
                     },
                 )
@@ -356,18 +380,15 @@ pub(super) fn after_build<S: StackHost>(
         let previous_key = source_key(&previous.job_id, previous.group.index);
         // Read what the previous card shows before its own re-apply, if it
         // was still waiting, is dropped: that carried result moves on.
-        let carried = if enabled() {
-            stretch::carry_processing(
-                ctx.catalog().stack_root.as_path(),
-                &previous_key,
-                &previous.artifact_revision,
-                &current_key,
-                &current.artifact_revision,
-                personal,
-            )
-        } else {
-            Ok(None)
-        };
+        let carried = stretch::carry_processing(
+            ctx.catalog().stack_root.as_path(),
+            &previous_key,
+            &previous.artifact_revision,
+            &current_key,
+            &current.artifact_revision,
+            personal,
+            enabled(),
+        );
         drop_stale(
             state,
             ctx,
@@ -376,7 +397,7 @@ pub(super) fn after_build<S: StackHost>(
             &current.artifact_revision,
         );
         match carried {
-            Ok(Some((request, _))) => {
+            Ok(Some(carried)) => {
                 tracing::info!(
                     db = %ctx.catalog().id.as_str(),
                     %project_id,
@@ -385,20 +406,7 @@ pub(super) fn after_build<S: StackHost>(
                 );
                 manager.record_reapply(
                     channel,
-                    Reapply {
-                        database_id: ctx.catalog().id.clone(),
-                        project_id,
-                        target_id: Some(current.group.target_id),
-                        label: group_label(&current.group),
-                        job_id: current.job_id.clone(),
-                        group_index: current.group.index,
-                        revision: current.artifact_revision.clone(),
-                        source_key: current_key,
-                        request,
-                        personal,
-                        run_id: None,
-                        since: Instant::now(),
-                    },
+                    waiting_for_turn(ctx, project_id, &current, carried, personal),
                 );
                 added = true;
             }
@@ -407,6 +415,89 @@ pub(super) fn after_build<S: StackHost>(
                 db = %ctx.catalog().id.as_str(),
                 %project_id,
                 "could not carry processing to a refreshed stack: {error}"
+            ),
+        }
+    }
+    if added {
+        kick(state);
+    }
+}
+
+/// The re-apply of `carried` onto the stack `entry`, waiting for its turn.
+fn waiting_for_turn(
+    ctx: &dyn StackCatalog,
+    project_id: ProjectId,
+    entry: &LatestStackPreviewGroup,
+    carried: stretch::CarriedRequest,
+    personal: bool,
+) -> Reapply {
+    Reapply {
+        database_id: ctx.catalog().id.clone(),
+        project_id,
+        target_id: Some(entry.group.target_id),
+        label: group_label(&entry.group),
+        job_id: entry.job_id.clone(),
+        group_index: entry.group.index,
+        revision: entry.artifact_revision.clone(),
+        source_key: source_key(&entry.job_id, entry.group.index),
+        request: carried.request,
+        default_setup: carried.default_setup,
+        personal,
+        run_id: None,
+        since: Instant::now(),
+    }
+}
+
+/// A build published the first stack of these channels. Each gets the
+/// default View setup, when a person marked one. `personal` when a person
+/// started the build, or took it over.
+pub(super) fn after_first_build<S: StackHost>(
+    state: &Arc<S>,
+    ctx: &dyn StackCatalog,
+    project_id: ProjectId,
+    first: Vec<LatestStackPreviewGroup>,
+    personal: bool,
+) {
+    if first.is_empty() {
+        return;
+    }
+    let Some(setup) = state.default_view_setup() else {
+        return;
+    };
+    let mut added = false;
+    for entry in first {
+        let key = source_key(&entry.job_id, entry.group.index);
+        match stretch::carry_default_setup(
+            ctx.catalog().stack_root.as_path(),
+            &key,
+            &entry.artifact_revision,
+            &setup,
+            personal,
+        ) {
+            Ok(true) => {
+                let carried = stretch::CarriedRequest {
+                    request: setup.request.clone(),
+                    default_setup: Some(setup.name.clone()),
+                };
+                let reapply = waiting_for_turn(ctx, project_id, &entry, carried, personal);
+                tracing::info!(
+                    db = %ctx.catalog().id.as_str(),
+                    %project_id,
+                    "{} will run on its first stack",
+                    reapply.describe()
+                );
+                let channel = channel_key(&ctx.catalog().id, project_id, &entry.group);
+                // Left from a card the channel had before its stacks were
+                // removed.
+                drop_stale(state, ctx, &channel, &key, &entry.artifact_revision);
+                state.stack_previews().record_reapply(channel, reapply);
+                added = true;
+            }
+            Ok(false) => {}
+            Err(error) => tracing::warn!(
+                db = %ctx.catalog().id.as_str(),
+                %project_id,
+                "could not give a new stack the default View setup: {error}"
             ),
         }
     }
@@ -492,10 +583,7 @@ pub(super) async fn look_unless_busy<S: StackHost>(state: Arc<S>) {
 }
 
 async fn start_waiting<S: StackHost>(state: &Arc<S>) {
-    if !enabled()
-        || !state.stack_previews().journal_restored.is_done()
-        || state.shutdown().is_stopping()
-    {
+    if !state.stack_previews().journal_restored.is_done() || state.shutdown().is_stopping() {
         return;
     }
     // An automatic one is probed and queued while no person's work runs;
@@ -513,6 +601,7 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
         .iter()
         .filter(|(_, reapply)| {
             reapply.run_id.is_none()
+                && reapply.allowed()
                 && if reapply.personal {
                     personal_turn
                 } else {
@@ -648,7 +737,8 @@ async fn start_waiting<S: StackHost>(state: &Arc<S>) {
                 tracing::warn!(
                     db = %ctx.catalog().id.as_str(),
                     project_id = %reapply.project_id,
-                    "Could not re-apply processing to a refreshed stack: {error}"
+                    "{} could not start: {error}",
+                    reapply.describe()
                 );
                 let _ = stretch::end_carry(
                     ctx.catalog().stack_root.as_path(),
@@ -698,7 +788,7 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
     if outcome == RunOutcome::Interrupted {
         return;
     }
-    if yielded && outcome != RunOutcome::Published && enabled() {
+    if yielded && outcome != RunOutcome::Published && reapply.allowed() {
         if let Some(entry) = manager.reapplies.lock().unwrap().get_mut(&channel) {
             entry.run_id = None;
         }
@@ -728,8 +818,8 @@ pub(super) fn run_finished<S: StackHost>(state: &Arc<S>, run_id: &str, outcome: 
             tracing::warn!(
                 db = %ctx.catalog().id.as_str(),
                 project_id = %reapply.project_id,
-                "Re-applying processing to a refreshed stack failed: {error}; the previous \
-                 result stays"
+                "{} failed: {error}; the card keeps what it shows",
+                reapply.describe()
             );
             stretch::end_carry(
                 ctx.catalog().stack_root.as_path(),
@@ -839,6 +929,7 @@ pub fn turned_off<S: StackHost>(state: &Arc<S>) {
         .lock()
         .unwrap()
         .iter()
+        .filter(|(_, reapply)| reapply.default_setup.is_none())
         .map(|(channel, reapply)| (channel.clone(), reapply.clone()))
         .collect::<Vec<_>>();
     for (channel, reapply) in all {
@@ -876,6 +967,13 @@ pub(super) fn restored<S: StackHost>(
     personal: bool,
     run_id: &str,
 ) {
+    let default_setup = state.stacks_of(database_id).and_then(|ctx| {
+        stretch::waiting_default_setup(
+            ctx.catalog().stack_root.as_path(),
+            &source.key,
+            &source.revision,
+        )
+    });
     state.stack_previews().record_reapply(
         scope_channel(&source.scope),
         Reapply {
@@ -888,6 +986,7 @@ pub(super) fn restored<S: StackHost>(
             revision: source.revision.clone(),
             source_key: source.key.clone(),
             request,
+            default_setup,
             personal,
             run_id: Some(run_id.into()),
             since: Instant::now(),
@@ -923,7 +1022,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
             };
             // Re-applying turned off while the server was down: nothing
             // waits, and the card stops saying it is reprocessing.
-            let source = enabled()
+            let source = (waiting.default_setup.is_some() || enabled())
                 .then(|| super::stack_processing_source(state, &ctx, &job_id, group_index).ok())
                 .flatten()
                 .filter(|source| source.revision == waiting.revision)
@@ -950,6 +1049,7 @@ pub(super) fn recover<S: StackHost>(state: &Arc<S>) {
                     revision: waiting.revision,
                     source_key: waiting.key,
                     request: waiting.request,
+                    default_setup: waiting.default_setup,
                     personal: waiting.personal,
                     run_id: None,
                     since: Instant::now(),
@@ -983,6 +1083,7 @@ mod tests {
             source_key: format!("mono:{channel}"),
             request: serde_json::from_value(serde_json::json!({"model": {"type": "identity"}}))
                 .unwrap(),
+            default_setup: None,
             personal: true,
             run_id: run_id.map(Into::into),
             since: Instant::now(),

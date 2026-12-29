@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/msw-server';
-import type { StackActivityEntry, StackReprocessing, StackStretchPreview } from '../../../api/types';
+import type { StackActivityEntry, StackDefaultSetup, StackReprocessing, StackStretchPreview } from '../../../api/types';
 import StackPreviewPanel from '../StackPreviewPanel';
 
 const images = [
@@ -69,6 +69,7 @@ function mockCard(
   stretch: () => StackStretchPreview | null,
   active: () => StackActivityEntry[],
   group: Record<string, unknown> = {},
+  defaultSetup: () => StackDefaultSetup | undefined = () => undefined,
 ) {
   server.use(
     http.get('/api/settings/stacking/method', () => ok({ method: {}, recommended: {}, classic: {}, choices: { presets: [], sections: [], groups: [] } })),
@@ -85,6 +86,7 @@ function mockCard(
         created_unix_seconds: 90,
         cache_version: 13,
         order: 'capture',
+        default_setup: defaultSetup(),
         group: {
           index: 0, target_id: 42, target_name: 'Sh2 86', filter_name: 'Ha', state: 'ready',
           phase: 'ready', total_candidates: 2, eligible_frames: 2, quality_excluded: 0,
@@ -117,6 +119,40 @@ function renderPanel() {
     { wrapper: wrapper() }
   );
 }
+
+describe('StackPreviewPanel on a first stack with a default setup', () => {
+  it('shows the setup being applied, then its result', async () => {
+    let done = false;
+    mockCard(
+      () => (done ? preview('n'.repeat(64)) : null),
+      () => (done ? [] : [run]),
+      {},
+      () => (done ? undefined : { name: 'Usual', state: 'running', run_id: 'r'.repeat(64) }),
+    );
+    const view = renderPanel();
+    await waitFor(() =>
+      expect(view.container.querySelector('.stack-preview-carried'))
+        .toHaveTextContent('Default setup “Usual” · BlurXTerminator · 42%')
+    );
+    done = true;
+    await waitFor(() =>
+      expect(view.container.querySelector('.stack-preview-image img'))
+        .toHaveAttribute('src', expect.stringContaining('n'.repeat(64))),
+      { timeout: 9000 },
+    );
+    expect(view.container.querySelector('.stack-preview-carried')).toBeNull();
+  }, 12_000);
+
+  it('says why the setup failed and keeps the automatic stretch', async () => {
+    mockCard(() => null, () => [], {}, () => ({
+      name: 'Usual', state: 'failed', error: 'GraXpert is not installed on this server',
+    }));
+    renderPanel();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Default setup “Usual” failed: GraXpert is not installed on this server'
+    );
+  });
+});
 
 describe('StackPreviewPanel on a refreshed stack', () => {
   it('says the preview render is queued while the stack stays ready', async () => {

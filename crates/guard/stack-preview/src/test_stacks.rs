@@ -63,6 +63,7 @@ pub fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGro
 /// The index entry of a finished card that `job` built.
 pub fn finished_entry(job: &str, group: StackGroupStatus) -> LatestStackPreviewGroup {
     LatestStackPreviewGroup {
+        default_setup: None,
         job_id: job.into(),
         artifact_revision: format!("{job}-revision"),
         accepted_only: false,

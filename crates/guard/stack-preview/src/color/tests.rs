@@ -34,6 +34,7 @@ pub(super) fn stack_orientation(
 
 pub(super) fn source_group(filter_name: &str, index: usize) -> LatestStackPreviewGroup {
     LatestStackPreviewGroup {
+        default_setup: None,
         job_id: format!("{index:064x}"),
         artifact_revision: format!("rev-{index}"),
         accepted_only: false,

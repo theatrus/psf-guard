@@ -6,6 +6,12 @@
 
 ## Changes
 
+- Process new channel stacks automatically: save a **View processing** setup,
+  then click **Make default** in **Settings → Presets → Processing setups**.
+  PSF Guard applies it the first time each channel is stacked. Existing
+  stacks keep their processing.
+  [Choose a default setup](../STACKING_PREVIEWS.md#default-view-processing-setup).
+
 - Choose **View → Advanced query** in the image grid or Sequence to
   [edit your filters as a query](../QUERY.md). Compare frames with the
   median for a filter or find solved images covering a point. Pick fields

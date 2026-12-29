@@ -2086,7 +2086,7 @@ mod tests {
             })
             .unwrap();
         setups.seed_default_color(serde_json::json!({}));
-        setups.mark_default_color(&name).unwrap();
+        setups.mark_default(&name).unwrap();
         setups.save(&path).unwrap();
     }
 

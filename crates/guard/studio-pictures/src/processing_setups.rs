@@ -17,6 +17,10 @@
 //! has never had a default gets a setup named "Default" with the built-in
 //! pipeline in [`DEFAULT_COLOR_SETTINGS`]; the server adds it when it loads
 //! the file and writes it with the next change, so a read never writes.
+//!
+//! One View setup can be the default for new channel stacks: a stack for a
+//! channel that had none gets its processing. No View setup is marked until
+//! a person marks one.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -85,6 +89,11 @@ pub struct ProcessingSetupsRegistry {
     /// unknown fields, can still read the file.
     #[serde(default, skip_serializing_if = "marks_the_seed_name")]
     pub default_color: Option<String>,
+    /// The View setup a channel's first stack gets its processing from.
+    /// `None` when new stacks show the automatic stretch. A name that no
+    /// longer matches a View setup means the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_view: Option<String>,
     /// Fields a newer version wrote, kept so saving here does not drop them.
     #[serde(flatten)]
     pub other_fields: serde_json::Map<String, serde_json::Value>,
@@ -108,6 +117,7 @@ impl Default for ProcessingSetupsRegistry {
             schema_version: CURRENT_SCHEMA_VERSION,
             setups: Vec::new(),
             default_color: None,
+            default_view: None,
             other_fields: serde_json::Map::new(),
         }
     }
@@ -233,6 +243,14 @@ impl ProcessingSetupsRegistry {
             .filter(|setup| setup.kind == ProcessingSetupKind::Color)
     }
 
+    /// The View setup marked as the default, when the mark matches one.
+    pub fn default_view_setup(&self) -> Option<&ProcessingSetupRecord> {
+        self.default_view
+            .as_deref()
+            .and_then(|name| self.find(name))
+            .filter(|setup| setup.kind == ProcessingSetupKind::View)
+    }
+
     /// Give a registry that has never had a default Color setup the seeded
     /// one, with `settings` as its pipeline. A Color setup the person already
     /// named "Default" becomes the default as it is. Its timestamps are zero
@@ -271,19 +289,38 @@ impl ProcessingSetupsRegistry {
         true
     }
 
-    /// Mark a Color setup as the one new color previews start from.
-    pub fn mark_default_color(&mut self, name: &str) -> Result<()> {
+    /// Mark a setup as the default of its kind: a Color setup for new color
+    /// previews, a View setup for new channel stacks.
+    pub fn mark_default(&mut self, name: &str) -> Result<()> {
         let Some(setup) = self.find(name) else {
             bail!("No processing setup is named {name}");
         };
-        if setup.kind != ProcessingSetupKind::Color {
+        let marked = Some(setup.name.clone());
+        match setup.kind {
+            ProcessingSetupKind::Color => self.default_color = marked,
+            ProcessingSetupKind::View => self.default_view = marked,
+        }
+        Ok(())
+    }
+
+    /// Stop using the View setup `name` for new channel stacks. Returns
+    /// false when it is not the default. A Color setup is refused, since new
+    /// color previews always start from one.
+    pub fn clear_default(&mut self, name: &str) -> Result<bool> {
+        let is = |marked: Option<&ProcessingSetupRecord>| {
+            marked.is_some_and(|marked| same_name(&marked.name, name))
+        };
+        if is(self.default_color_setup()) {
             bail!(
-                "Only a Color setup can be the default for new color previews; \"{}\" is a view setup",
-                setup.name
+                "New color previews always start from a Color setup. Make another Color setup \
+                 the default instead."
             );
         }
-        self.default_color = Some(setup.name.clone());
-        Ok(())
+        if !is(self.default_view_setup()) {
+            return Ok(false);
+        }
+        self.default_view = None;
+        Ok(true)
     }
 
     /// Insert or replace by name (case-insensitive). Returns true when an
@@ -292,9 +329,21 @@ impl ProcessingSetupsRegistry {
     /// re-import cannot silently fork "SHO" and "sho". The default Color
     /// setup can be replaced only by another Color setup, except that the
     /// seeded one nobody has edited moves to "Default color" to make room
-    /// for a view setup named "Default", and stays the default.
+    /// for a view setup named "Default", and stays the default. The default
+    /// View setup can be replaced only by another View setup.
     pub fn upsert(&mut self, mut record: ProcessingSetupRecord) -> Result<bool> {
         validate_setup_name(&record.name)?;
+        if record.kind != ProcessingSetupKind::View
+            && self
+                .default_view_setup()
+                .is_some_and(|marked| same_name(&marked.name, &record.name))
+        {
+            bail!(
+                "\"{}\" is the default View setup, so it cannot be replaced by a Color setup. \
+                 Save the Color setup under another name.",
+                record.name
+            );
+        }
         if record.kind != ProcessingSetupKind::Color
             && let Some(marked) = self
                 .default_color_setup()
@@ -338,7 +387,8 @@ impl ProcessingSetupsRegistry {
     }
 
     /// Remove by name (case-insensitive). Returns false when nothing matched.
-    /// The default Color setup cannot be removed while it is marked.
+    /// The default Color setup cannot be removed while it is marked. Removing
+    /// the default View setup leaves new channel stacks without one.
     pub fn remove(&mut self, name: &str) -> Result<bool> {
         if self
             .default_color_setup()
@@ -348,6 +398,13 @@ impl ProcessingSetupsRegistry {
                 "\"{name}\" is the default for new color previews. Mark another Color setup \
                  as the default before deleting it."
             );
+        }
+        if self
+            .default_view
+            .as_deref()
+            .is_some_and(|marked| same_name(marked, name))
+        {
+            self.default_view = None;
         }
         let before = self.setups.len();
         self.setups.retain(|setup| !same_name(&setup.name, name));
@@ -496,7 +553,7 @@ mod tests {
         registry
             .upsert(record("Deep SHO", ProcessingSetupKind::Color))
             .unwrap();
-        registry.mark_default_color("deep sho").unwrap();
+        registry.mark_default("deep sho").unwrap();
         assert!(registry.remove("Default").unwrap());
         assert!(!registry.seed_default_color(serde_json::json!({})));
         assert!(registry.find("Default").is_none());
@@ -541,18 +598,57 @@ mod tests {
     }
 
     #[test]
-    fn only_a_color_setup_can_be_marked_default() {
+    fn a_view_setup_can_be_the_default_for_new_stacks() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("setups.json");
         let mut registry = seeded();
         registry
             .upsert(record("Bright", ProcessingSetupKind::View))
             .unwrap();
-        assert!(registry.mark_default_color("Bright").is_err());
-        assert!(registry.mark_default_color("absent").is_err());
+        registry.save(&path).unwrap();
+        assert!(registry.default_view_setup().is_none());
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("default_view"));
+
+        registry.mark_default("BRIGHT").unwrap();
+        registry.save(&path).unwrap();
+        let mut registry = ProcessingSetupsRegistry::load(&path).unwrap();
+        assert_eq!(registry.default_view.as_deref(), Some("Bright"));
+        assert_eq!(
+            registry.default_color.as_deref().unwrap_or("Default"),
+            "Default",
+            "each kind has its own default"
+        );
+        // Editing it keeps the mark; a Color setup cannot take its name.
+        assert!(registry
+            .upsert(record("bright", ProcessingSetupKind::View))
+            .unwrap());
+        assert!(registry
+            .upsert(record("Bright", ProcessingSetupKind::Color))
+            .is_err());
+        assert!(registry.default_view_setup().is_some());
+
+        // Clearing the mark keeps the setup; deleting the setup clears it.
+        assert!(!registry.clear_default("absent").unwrap());
+        assert!(registry.clear_default("bright").unwrap());
+        assert!(registry.default_view_setup().is_none());
+        assert!(registry.find("Bright").is_some());
+        registry.mark_default("Bright").unwrap();
+        assert!(registry.remove("bright").unwrap());
+        assert_eq!(registry.default_view, None);
+    }
+
+    #[test]
+    fn the_default_color_setup_is_replaced_and_never_cleared() {
+        let mut registry = seeded();
+        assert!(registry.mark_default("absent").is_err());
+        assert!(registry.clear_default("Default").is_err());
         assert_eq!(registry.default_color.as_deref(), Some("Default"));
         registry
             .upsert(record("Deep SHO", ProcessingSetupKind::Color))
             .unwrap();
-        registry.mark_default_color("DEEP sho").unwrap();
+        registry.mark_default("DEEP sho").unwrap();
         assert_eq!(
             registry.default_color.as_deref(),
             Some("Deep SHO"),
@@ -619,7 +715,7 @@ mod tests {
         registry
             .upsert(record("Faint", ProcessingSetupKind::Color))
             .unwrap();
-        registry.mark_default_color("faint").unwrap();
+        registry.mark_default("faint").unwrap();
         registry.save(&path).unwrap();
         let restored = ProcessingSetupsRegistry::load(&path).unwrap();
         assert_eq!(restored.default_color.as_deref(), Some("Faint"));
