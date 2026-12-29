@@ -136,11 +136,18 @@ Use Node 24.15 or newer in the 24.x LTS line, as in CI. Parse `.github/workflows
 `.github/workflows/release.yml`, then run `git diff --check`. Build a local
 Tauri bundle when app, updater, packaging, or signing code changed.
 
-For a local Windows installer build, use Tauri CLI 2.13 or newer so the
-Setup EXE includes the PSF Studio launch option. Build the frontend and run
-`scripts\build-windows.bat` from the repository root. The Windows bundle
-config builds Studio and packages it beside PSF Guard and its CLI in the
-Setup EXE and MSI.
+For a local Windows installer build, use Tauri CLI 2.13 or newer and PowerShell 7.
+Build the frontend and run `scripts\build-windows.bat` from the repository root.
+Tauri builds Studio and packages it with Guard, the CLI and Studio MCP in the
+MSI. The build script extracts those four executables and compiles the Setup
+EXE with a pinned portable copy of Inno Setup. Find the installers in
+`target/release/bundle/msi` and `target/release/bundle/inno`.
+
+Sign the MSI before building the Setup EXE. Setup embeds the MSI's SHA-256
+digest and release URL for upgrades to existing MSI installations. Keep both
+assets on the same release. Sign the Setup EXE with Authenticode before
+generating its Tauri updater signature. The updater feed continues to use
+the Setup EXE for Windows x64.
 
 Read the generated summary as a complete sentence, not just a valid JSON
 string. In 0.14, the sentence parser cut the summary at `N.I.N.A.`. The parser

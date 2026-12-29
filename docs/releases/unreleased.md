@@ -6,6 +6,10 @@
 
 ## Changes
 
+- Windows Setup now uses Inno Setup. Updates keep your installation folder and
+  desktop shortcuts. If you installed the MSI, Setup updates it through Windows
+  Installer.
+
 - PSF Guard recognizes connected mosaic grids with empty cells, including
   L-shaped fields. PSF Guard and Studio can save a partial mosaic when at
   least two panels contribute. The stack lists the panels left out and why.

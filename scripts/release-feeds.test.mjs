@@ -101,13 +101,12 @@ test('signed Windows updater builds carry Studio into both installers', async (t
     config.bundle.resources['studio/target/windows-bundle/psf-studio-mcp.exe'],
     'psf-studio-mcp.exe',
   );
-  assert.equal(config.bundle.windows.nsis.installerHooks, 'nsis/hooks.nsh');
-  const setupHooks = await readFile(
-    new URL('../' + config.bundle.windows.nsis.installerHooks, import.meta.url),
-    'utf8',
-  );
-  assert.match(setupHooks, /MUI_FINISHPAGE_SHOWREADME_TEXT "Create desktop shortcuts for both apps"/);
-  assert.match(setupHooks, /CreateShortCut "\$DESKTOP\\PSF Studio\.lnk" "\$INSTDIR\\psf-studio\.exe"/);
+  assert.deepEqual(config.bundle.targets, ['msi']);
+  const setup = await readFile(new URL('../packaging/windows/setup.iss', import.meta.url), 'utf8');
+  assert.match(setup, /Create desktop shortcuts for both apps/);
+  assert.match(setup, /Open PSF Studio/);
+  assert.match(setup, /MsiEnumRelatedProductsW/);
+  assert.match(setup, /\/UPDATE /);
   assert.deepEqual(config.bundle.windows.wix.componentRefs, [
     'StudioProtocol',
     'StudioStartMenuShortcut',
@@ -231,7 +230,8 @@ test('stages one copy of each installer and keeps MSI and signed updater files',
     },
     {
       os: 'windows-latest', cli: 'psf-guard-cli.exe', asset: 'psf-guard-windows-x64.exe',
-      inputs: ['msi/PSF Guard_1.2.3_x64_en-US.msi', 'nsis/PSF Guard_1.2.3_x64-setup.exe', 'nsis/PSF Guard_1.2.3_x64-setup.exe.sig'],
+      inputs: ['msi/PSF Guard_1.2.3_x64_en-US.msi', 'inno/PSF-Guard-1.2.3-windows-x64-setup.exe', 'inno/PSF-Guard-1.2.3-windows-x64-setup.exe.sig'],
+      others: ['bundle/inno/innosetup-7.1.1-x64.exe', 'bundle/inno/payload/psf-guard.exe'],
       outputs: ['PSF Guard_1.2.3_x64_en-US.msi', 'PSF-Guard-1.2.3-windows-x64-setup.exe', 'PSF-Guard-1.2.3-windows-x64-setup.exe.sig'],
     },
     {

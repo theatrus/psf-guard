@@ -281,8 +281,10 @@ For a manual macOS install, choose the DMG. The `.app.tar.gz`, `.sig`, and
 JSON files support automatic updates; you do not need to download them yourself.
 
 Install and launch the app, then import your images or open an existing
-catalog. The Windows NSIS installer (`-setup.exe`) also installs
-`psf-guard-cli.exe` and adds it to your user `PATH`.
+catalog. The Windows Setup EXE installs PSF Guard, PSF Studio and the
+Studio MCP server. It adds `psf-guard-cli.exe` to your user `PATH`.
+Run Setup to update an existing installation. If you installed the MSI,
+Setup uses Windows Installer and downloads the matching MSI when needed.
 
 **Settings → Open logs** opens the daily log folder. Logs include stack
 exclusions and their reasons; the app keeps seven days.

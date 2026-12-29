@@ -32,7 +32,7 @@ rules, including moves out of a source directory.
    - **Artifacts**: 
      - **CLI binaries**: `psf-guard-{platform}-x64` executables
      - **Linux**: `.deb` packages, `.AppImage` bundles
-     - **Windows**: `.msi` installers, NSIS installers
+     - **Windows**: `.msi` installers, Inno Setup installers
      - **macOS**: `.dmg` installers, `.app` bundles (zipped)
      - **Updates**: signed Tauri payloads, `updater.json`, and `notice.json`
 
@@ -107,7 +107,7 @@ All releases now include both CLI binaries and desktop applications:
   - `*.AppImage` - Portable application bundle
 - **Windows**:
   - `*.msi` - Windows Installer package
-  - `*-installer.exe` - NSIS installer
+  - `*-setup.exe` - Inno Setup installer
 - **macOS**:
   - `*.dmg` - macOS disk image installer
   - `*-macos.zip` - Zipped .app bundle
