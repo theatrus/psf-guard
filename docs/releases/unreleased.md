@@ -15,6 +15,11 @@
   least two panels contribute. The stack lists the panels left out and why.
   [Check a partial mosaic](../STACKING_PREVIEWS.md#check-a-partial-mosaic).
 
+- PSF Studio can [group mosaic lights by solved position](../../studio/README.md#stack-a-mosaic)
+  when panel names are wrong or missing. Review calibration gaps by panel
+  and [correct a filter](../../studio/README.md#correct-a-filter-before-stacking)
+  for a folder of FITS lights without changing the original files.
+
 - WBPP runs and exported scripts now use the overscan crop and single
   per-frame bias region from the rig settings or frame headers.
 

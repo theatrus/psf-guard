@@ -88,6 +88,8 @@ pub struct CheckpointIdentity {
 /// Where an integration writes.
 #[derive(Debug, Clone)]
 pub struct ChannelOutputs {
+    /// A workspace channel has one known filter. A catalog group can mix filters.
+    pub filter: Option<String>,
     pub fits: PathBuf,
     pub clipped: PathBuf,
     /// Where the stack's coverage and rejection maps go.
@@ -1200,6 +1202,11 @@ pub fn integrate_channel(
         let fits_temporary = outputs
             .fits
             .with_extension(format!("{}.tmp.fits", temporary_tag()));
+        if let Some(filter) = &outputs.filter {
+            output_cards.push(seiza_fits::WriteHeaderCard::new(
+                "FILTER", seiza_fits::HeaderValue::String(filter.clone()),
+            ));
+        }
         // The camera, so a program that has only the stack's file, as PSF
         // Studio may, finds the sensor for color calibration.
         if let Some(camera) = crate::image_io::camera_in(&reference_headers) {

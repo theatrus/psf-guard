@@ -1099,6 +1099,7 @@ fn stack_lights<S: StackHost>(
         });
     }
     let outputs = integrate::ChannelOutputs {
+        filter: None,
         fits: files.fits.clone(),
         clipped: files.clipped.clone(),
         maps: files.maps.clone(),

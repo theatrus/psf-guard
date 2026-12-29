@@ -61,12 +61,19 @@ const TARGET_ID: i32 = 1;
 /// How often the progress line moves while frames are stacked.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 
+mod labels;
+pub use labels::{FilterCorrection, SolvedPanels};
+
 /// What a person chose to stack: `workspace.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     /// Folders and files with the target's lights and the calibration
     /// frames. Folders are read with the folders inside them.
     pub inputs: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<FilterCorrection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solved_panels: Option<SolvedPanels>,
     /// The OBJECT header of the lights to stack. `None` stacks the only
     /// target the inputs have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1867,13 +1874,50 @@ impl Workspace {
         }
         psf_studio_core::tools::write_json_atomic(&self.request_path(), request)?;
 
-        let scan = scan(&request.inputs, stop, &mut |done, total| {
+        let mut scan = scan(&request.inputs, stop, &mut |done, total| {
             progress(Progress::Reading(format!(
                 "Reading frame headers: {done} of {total}"
             )));
         });
         if stop.requested() {
             return Err(STOPPED.to_string());
+        }
+        let mut updated;
+        let mut unsolved = Vec::new();
+        let request = if let Some(mut grouping) = request.solved_panels.clone() {
+            if scan.stacked_lights {
+                return Err("Panel solving needs the original light frames.".into());
+            }
+            unsolved = scan.solve_panels(
+                &mut grouping,
+                options.catalogs.as_deref(),
+                stop,
+                |done, total| {
+                    progress(Progress::Reading(format!(
+                        "Solving lights: {done} of {total}"
+                    )));
+                },
+            );
+            if stop.requested() {
+                return Err(STOPPED.into());
+            }
+            updated = request.clone();
+            updated.solved_panels = Some(grouping);
+            self.save_request(&updated)?;
+            &updated
+        } else {
+            request
+        };
+        if !request.corrections.is_empty() {
+            progress(Progress::Reading(
+                "Making working copies with corrected filters".into(),
+            ));
+            scan.correct_filters(
+                &request.inputs,
+                &request.corrections,
+                Some(&self.root),
+                stop,
+            )?;
         }
         // A mosaic's first stack decides the panel its canvas is laid out
         // around, and every later stack follows it.
@@ -2095,6 +2139,15 @@ impl Workspace {
                     filter: label,
                     result,
                 });
+            }
+        }
+        if !unsolved.is_empty() {
+            for channel in &mut outcome.channels {
+                channel.notes.push(format!(
+                    "Left out {} lights whose positions could not be solved. The first was {}.",
+                    unsolved.len(),
+                    unsolved[0].display()
+                ));
             }
         }
         outcome.removed = self.remove_other_stacks(&kept);
@@ -2796,6 +2849,7 @@ impl ChannelBuild<'_> {
                 .push(format!("Every frame was stacked again: {reason}"));
         }
         let outputs = integrate::ChannelOutputs {
+            filter: self.filter.clone(),
             fits: self.stack_path(),
             clipped: work.join(format!("{}.clipped.fits", self.name)),
             maps: crate::stacking::maps::stack_maps_path_beside(&self.stack_path()),
@@ -4632,6 +4686,64 @@ mod tests {
             workspace.fused_record("M42_Ha").unwrap().parts,
             record.parts
         );
+    }
+
+    #[test]
+    fn corrected_lights_use_the_right_flats_and_keep_the_original_headers() {
+        let folder = tempfile::tempdir().unwrap();
+        let lights = folder.path().join("warm");
+        std::fs::create_dir_all(&lights).unwrap();
+        let other = folder.path().join("other.fits");
+        light(&other, "M42", 9, (0., 0.), 9);
+        make_oiii(&other);
+        for n in 0..3 {
+            let file = lights.join(format!("{n}.fits"));
+            light(&file, "M42", n, (n as f64, 0.), n as u64);
+            make_oiii(&file);
+        }
+        let source = lights.join("0.fits");
+        let original = std::fs::read(&source).unwrap();
+        let cal = folder.path().join("calibration");
+        calibration(&cal);
+        let request = Request {
+            inputs: vec![lights.clone(), other, cal],
+            corrections: vec![FilterCorrection {
+                input: lights,
+                from: "O3".into(),
+                to: "Ha".into(),
+            }],
+            leave_out: vec!["O3".into()],
+            ..Default::default()
+        };
+        let stop = Stop::new();
+        let mut preview = scan(&request.inputs, &stop, &mut |_, _| {});
+        assert_eq!(preview.correctable(0)["O3"], 3);
+        preview
+            .correct_filters(&request.inputs, &request.corrections, None, &stop)
+            .unwrap();
+        let mut targets = preview.targets();
+        preview.match_calibration(&mut targets).unwrap();
+        assert_eq!(targets[0].channels.len(), 2);
+        assert_eq!(targets[0].channels[0].frames, 3);
+        let workspace = Workspace::at(folder.path().join("workspace"));
+        let run = || {
+            workspace
+                .run(&request, RunOptions::default(), &stop, &mut |_| {})
+                .unwrap()
+        };
+        let first = run();
+        assert_eq!(first.channels.len(), 1);
+        let ha = &first.channels[0];
+        assert_eq!(ha.accepted, 3);
+        assert!(ha.calibration.flat_master.is_some());
+        assert_eq!(
+            crate::frame_headers::read_frame_meta(&ha.path)
+                .filter
+                .as_deref(),
+            Some("Ha")
+        );
+        assert!(!run().channels[0].built);
+        assert_eq!(std::fs::read(source).unwrap(), original);
     }
 
     #[test]
