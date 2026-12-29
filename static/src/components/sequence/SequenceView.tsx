@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { apiClient } from '../../api/client';
 import { useFrameQuery } from '../../hooks/useFrameQuery';
-import { FrameQuery } from '../images/FrameQuery';
+import { FrameQuery, FrameQueryToggle } from '../images/FrameQuery';
 import { useSequenceAnalysis } from '../../hooks/useSequenceAnalysis';
 import { useSpatialScan } from '../../hooks/useSpatialScan';
 import ScoringPenaltyControl from './ScoringPenaltyControl';
@@ -1154,10 +1154,15 @@ export default function SequenceView() {
             <RescanImageFolders dbId={dbId ?? null} />
           </>
         ) : undefined}
-        summary={threshold !== null && (
-          <span className="toolbar-phone-only">
-            {cutoffMetricOf(cutoffMetric).label} cutoff {formatCutoff(cutoffMetric, threshold)}
-          </span>
+        summary={(
+          <>
+            <FrameQueryToggle selection={selection} />
+            {threshold !== null && (
+              <span className="toolbar-phone-only">
+                {cutoffMetricOf(cutoffMetric).label} cutoff {formatCutoff(cutoffMetric, threshold)}
+              </span>
+            )}
+          </>
         )}
         selection={(
           <SelectionBar
@@ -1185,9 +1190,9 @@ export default function SequenceView() {
             </button>
           </SelectionBar>
         )}
-      />
-
-      <FrameQuery selection={selection} />
+      >
+        <FrameQuery selection={selection} />
+      </ViewToolbar>
       {/* Error state */}
       {analysisError && (
         <div className="sequence-error">

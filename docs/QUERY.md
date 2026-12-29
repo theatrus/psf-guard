@@ -1,8 +1,9 @@
 # Find light frames with a query
 
 Open a project or target in the image grid. Choose the filters you normally
-use, then click **Advanced**. **Scope** shows the expression for those
-filters. You can open the same controls in **Sequence**.
+use, then click **Advanced** beside the image count. **Scope** shows the
+expression for those filters. Click **Advanced** again to hide the editor
+and keep the query applied. You can reopen it in **Sequence**.
 
 ## Compare frames with similar exposures
 
@@ -31,9 +32,12 @@ comparison groups. Hiding a frame cannot change another frame's score.
 
 ## Choose fields
 
-Click in **Scope** or **Match** and start typing a field name. Choose a
-suggestion or use **Insert field** to see the available fields and units.
-If the query fails, correct the underlined text and click **Apply query** again.
+Start typing a field name in **Scope** or **Match**. Click a suggestion
+or use the arrow keys and press Enter. Press Escape to dismiss suggestions.
+Use **Insert field** to browse all fields and their units.
+
+A warning icon on **Advanced** indicates a query error. Open the editor,
+correct the underlined text and click **Apply query** again.
 
 | Find | Expression |
 |---|---|

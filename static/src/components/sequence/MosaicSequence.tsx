@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FrameQuery } from '../images/FrameQuery';
+import { FrameQuery, FrameQueryToggle } from '../images/FrameQuery';
 import type { useFrameQuery } from '../../hooks/useFrameQuery';
 import { useNavigate } from 'react-router-dom';
 import type { Image, ProjectMosaic } from '../../api/types';
@@ -87,6 +87,7 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
               </select>
             </label>
           )}
+          <FrameQueryToggle selection={selection} />
           <div className="mosaic-sequence-panels" role="group" aria-label="Open a panel's sequence">
             {mosaic.panels.map(panel => (
               <button key={panel.target_id} type="button" className="target-card-btn" title={panel.target_name}
@@ -98,7 +99,7 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
           </div>
         </div>
       </div>
-      <FrameQuery selection={selection} />
+      <FrameQuery selection={selection} count={frames.length} />
       {frames.length === 0 && !selection.pending ? (
         <div className="empty-state">{selection.active ? 'No frames match the query.' : 'No frames for this mosaic yet.'}</div>
       ) : (

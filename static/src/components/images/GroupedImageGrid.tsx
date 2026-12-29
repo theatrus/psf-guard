@@ -18,7 +18,7 @@ import ImageCard from './ImageCard';
 import LazyImageCard from './LazyImageCard';
 import CardWindow from './CardWindow';
 import { WINDOWED_CARD_THRESHOLD } from './cardWindowLayout';
-import { FrameQuery } from './FrameQuery';
+import { FrameQuery, FrameQueryToggle } from './FrameQuery';
 import { useFrameQuery } from '../../hooks/useFrameQuery';
 import FilterControls, { type FilterOptions } from './FilterControls';
 import { imageFilterCount } from './imageFilterCount';
@@ -1056,9 +1056,10 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
           ) : undefined}
           summary={(
             <>
+            <FrameQueryToggle selection={selection} />
             <span className="grid-stats">
               {mosaic && <>{mosaicLabel(mosaic)} • </>}
-              {filteredImages.length} of {allImages.length} images • {imageGroups.length} groups
+              {filteredImages.length} of {allImages.length} images • {imageGroups.length} {imageGroups.length === 1 ? 'group' : 'groups'}
               {filters.status !== 'all' && ` • ${statusFilterLabel(filters.status)}`}
               {filters.filterNames.length > 0 && ` • ${filters.filterNames.join(', ')}`}
               {filters.searchTerm && ` • "${filters.searchTerm}"`}
@@ -1142,10 +1143,9 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
               )}
             </SelectionBar>
           )}
-        />
-
-
-        <FrameQuery selection={selection} />
+        >
+          <FrameQuery selection={selection} />
+        </ViewToolbar>
         {showStats && (
           <div id="grid-stats-dashboard">
             <StatsDashboard images={filteredImages} />

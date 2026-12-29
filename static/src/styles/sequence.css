@@ -372,6 +372,8 @@
    page, and still holds the list that lies over its chart. */
 .toolbar-dock[data-too-tall] {
   position: relative;
+  /* Once undocked, the chart goes directly below the expanded toolbar. */
+  top: auto;
 }
 
 /* Solved pointing: each frame's solved centre around the target. A point

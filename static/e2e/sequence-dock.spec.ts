@@ -425,3 +425,17 @@ test('on a phone, the header sliding away and back does not flip the block betwe
   expect(await page.evaluate(() => (window as unknown as { flips: number }).flips)).toBe(0);
   await expect(page.locator('.toolbar-dock')).toHaveAttribute('data-too-tall', 'true');
 });
+
+test('opening Advanced on a phone keeps the score chart above the frames', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await stubPixelWork(page);
+  await withPointing(page);
+  const dbId = await register(request, sessionCatalog());
+  await openSequence(page, dbId);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const dock = page.locator('.toolbar-dock');
+  await expect(dock).toHaveAttribute('data-too-tall', 'true');
+  const chart = await dock.boundingBox();
+  const strip = await page.locator('.sequence-strip').boundingBox();
+  expect(chart!.y + chart!.height).toBeLessThanOrEqual(strip!.y + 1);
+});

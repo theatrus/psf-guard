@@ -7,9 +7,11 @@
 ## Changes
 
 - Open **Advanced** in the image grid or Sequence to [edit your filters as a
-  query](../QUERY.md). Compare frames with the median for a filter, find
-  solved images covering a point and share the selection by URL. Use the
-  same expressions from the command line, REST API or MCP.
+  query](../QUERY.md). Choose field suggestions as you type, then close
+  the editor to keep your selection and make room for the images. Compare
+  frames with the median for a filter, find solved images covering a point
+  and share the selection by URL. Use the same expressions from the
+  command line, REST API or MCP.
 
 - Windows Setup now uses Inno Setup. Updates keep your installation folder and
   desktop shortcuts. If you installed the MSI, Setup updates it through Windows

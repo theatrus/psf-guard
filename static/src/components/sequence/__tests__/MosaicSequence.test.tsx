@@ -61,6 +61,7 @@ function mount(route: string) {
 describe("a mosaic's sequence", () => {
   it('interleaves every panel by capture time, names each frame by its panel, and opens a panel', async () => {
     server.use(
+      http.get('/api/db/test/query/fields', () => ok([])),
       http.post('/api/db/:dbId/images/query/ids', async ({ request }) => {
         expect(await request.json()).toMatchObject({ scope: "filter in ('R')" });
         return ok([4]);
@@ -89,6 +90,14 @@ describe("a mosaic's sequence", () => {
 
     fireEvent.change(screen.getByLabelText('Filter:'), { target: { value: 'R' } });
     await waitFor(() => expect(within(frames).getAllByRole('listitem')).toHaveLength(1));
+    const toggle = screen.getByRole('button', { name: 'Advanced' });
+    expect(screen.queryByRole('region', { name: 'Frame query' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Scope')).toHaveValue("filter in ('R')");
+    expect(screen.getByText('1 match')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.queryByText('1 match')).toBeNull();
+    expect(within(frames).getAllByRole('listitem')).toHaveLength(1);
 
     fireEvent.click(within(screen.getByRole('group', { name: "Open a panel's sequence" })).getByRole('button', { name: /r1c2/ }));
     expect(screen.getByTestId('location')).toHaveTextContent('target=21');

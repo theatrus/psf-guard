@@ -1305,7 +1305,11 @@ test('scoped view without ?db= renders no image cards', async ({ page }) => {
 test('advanced frame query edits the grid filters and survives reload and Sequence', async ({ page }) => {
   await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&target=1&search=a`);
   const query = page.getByRole('region', { name: 'Frame query' });
-  await query.getByRole('button', { name: 'Advanced' }).click();
+  const toggle = page.getByRole('button', { name: 'Advanced', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(query).toHaveCount(0);
+  await expect(page.getByText("includes(target, 'a')")).toHaveCount(0);
+  await toggle.click();
   await expect(query.getByLabel('Scope')).toHaveValue("includes(target, 'a')");
   await query.getByLabel('Scope').fill("id >= 1");
   await query.getByLabel('Match').fill('id == min(id)');
@@ -1316,12 +1320,18 @@ test('advanced frame query edits the grid filters and survives reload and Sequen
   await expect(page.locator('.image-card')).toHaveCount(1);
   await page.getByRole('button', { name: 'Sequence', exact: true }).click();
   await expect(page).toHaveURL(/#\/sequence\?.*where=/);
-  await expect(query).toContainText('1 match');
   await expect(page.locator('.sequence-summary-bar')).toBeVisible();
-  await query.getByRole('button', { name: 'Advanced' }).click();
+  await expect(query).toHaveCount(0);
+  await toggle.click();
+  await expect(query).toContainText('1 match');
   await query.getByLabel('Match').fill('id > typo');
   await query.getByRole('button', { name: 'Apply query' }).click();
   await expect(query.getByRole('alert')).toContainText('Unknown field typo at column 6');
+  await toggle.click();
+  await expect(query).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(query.getByRole('alert')).toContainText('Unknown field typo');
   await query.getByLabel('Scope').fill('bad_field');
   await query.getByLabel('Match').fill('accepted');
   await query.getByRole('button', { name: 'Apply query' }).click();
