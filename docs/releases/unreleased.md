@@ -13,6 +13,8 @@
 - PSF Guard recognizes connected mosaic grids with empty cells, including
   L-shaped fields. PSF Guard and Studio can save a partial mosaic when at
   least two panels contribute. The stack lists the panels left out and why.
+  Studio can also update an existing mosaic when an entire panel has no
+  lights left. Check the coverage before reusing crops and masks.
   [Check a partial mosaic](../STACKING_PREVIEWS.md#check-a-partial-mosaic).
 
 - PSF Studio can [group mosaic lights by solved position](../../studio/README.md#stack-a-mosaic)

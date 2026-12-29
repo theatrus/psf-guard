@@ -22,6 +22,12 @@ combinations as ordinary stacks. Panel coverage below the integrated stacks
 shows the individual panels' existing previews. Building a mosaic does not
 replace those panel stacks.
 
+If names group the wrong pointings together, use Studio to
+[stack by solved position](../studio/README.md#stack-a-mosaic).
+Studio works from files. See how to
+[keep rigs separate and estimate memory](../studio/README.md#keep-three-rigs-separate-on-an-irregular-field)
+before stacking a large field.
+
 ### Check a partial mosaic
 
 A filter can produce a mosaic when at least two panels contribute aligned
