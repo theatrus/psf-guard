@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { apiClient } from '../../api/client';
 import { useFrameQuery } from '../../hooks/useFrameQuery';
-import { FrameQuery } from '../images/FrameQuery';
+import { FrameQuery, FrameQueryToggle } from '../images/FrameQuery';
 import { useSequenceAnalysis } from '../../hooks/useSequenceAnalysis';
 import { useSpatialScan } from '../../hooks/useSpatialScan';
 import ScoringPenaltyControl from './ScoringPenaltyControl';
@@ -1101,9 +1101,11 @@ export default function SequenceView() {
         viewNote={[
           order === 'newest' ? 'newest first' : undefined,
           nightSplitNote(nightSplit.override, nightSplit.setting),
+          selection.viewNote,
         ].filter(Boolean).join(', ') || undefined}
         view={(
           <>
+            <FrameQueryToggle selection={selection} />
             <ImageOrderToggle
               order={order}
               onChange={chooseOrder}
@@ -1185,9 +1187,9 @@ export default function SequenceView() {
             </button>
           </SelectionBar>
         )}
-      />
-
-      <FrameQuery selection={selection} />
+      >
+        <FrameQuery selection={selection} />
+      </ViewToolbar>
       {/* Error state */}
       {analysisError && (
         <div className="sequence-error">

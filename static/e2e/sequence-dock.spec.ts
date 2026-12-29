@@ -305,6 +305,13 @@ test.describe('with a suspect list open', () => {
     const target = await cardUnderDock(page);
     await page.locator(`.sequence-image-card[data-card-image-id="${target}"]`).click();
     await expect(page).toHaveURL(new RegExp(`current=${target}(&|$)`));
+    // The URL updates before the actions for the first selection appear.
+    await expect(page.getByRole('button', { name: 'Review rejection' })).toBeVisible();
+    await expect.poll(async () => {
+      const place = await layout(page, target);
+      return place.dockTop - place.toolbarBottom;
+    }).toBeCloseTo(0, 0);
+    await expect.poll(() => clearOfDock(page, target)).toBe(true);
 
     await page.locator('.toolbar-dock .summary-issues [data-issue]').click();
     await expect(page.locator('.toolbar-dock .sequence-issue-list')).toBeVisible();
@@ -424,4 +431,24 @@ test('on a phone, the header sliding away and back does not flip the block betwe
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => (window as unknown as { flips: number }).flips)).toBe(0);
   await expect(page.locator('.toolbar-dock')).toHaveAttribute('data-too-tall', 'true');
+});
+
+test('opening Advanced on a phone keeps the score chart above the frames', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await stubPixelWork(page);
+  await withPointing(page);
+  const dbId = await register(request, sessionCatalog());
+  await openSequence(page, dbId);
+  const toolbar = page.getByRole('region', { name: 'Sequence tools' });
+  const closedHeight = (await toolbar.boundingBox())!.height;
+  await toolbar.getByRole('button', { name: /^View\b/ }).click();
+  await toolbar.getByRole('button', { name: 'Advanced query' }).click();
+  const dock = page.locator('.toolbar-dock');
+  await expect(dock).toHaveAttribute('data-too-tall', 'true');
+  const chart = await dock.boundingBox();
+  const strip = await page.locator('.sequence-strip').boundingBox();
+  expect(chart!.y + chart!.height).toBeLessThanOrEqual(strip!.y + 1);
+  await toolbar.getByRole('button', { name: 'Close query editor' }).click();
+  await expect(toolbar.getByRole('button', { name: 'Advanced query' })).toBeHidden();
+  expect((await toolbar.boundingBox())!.height).toBe(closedHeight);
 });

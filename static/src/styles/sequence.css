@@ -2,6 +2,27 @@
  * reasons.
  */
 
+/* On desktop the cutoff is already visible beside its slider. */
+@media (min-width: 761px) {
+  .sequence-controls .view-toolbar-status:not(:has(.selection-actions)) {
+    display: none;
+  }
+}
+
+.mosaic-sequence-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  --toolbar-control-height: 24px;
+}
+
+@media (max-width: 760px) {
+  .mosaic-sequence-heading .frame-query-toggle span {
+    display: none;
+  }
+}
+
 .reject-review-list {
   display: grid;
   gap: 0.6rem;
@@ -372,6 +393,8 @@
    page, and still holds the list that lies over its chart. */
 .toolbar-dock[data-too-tall] {
   position: relative;
+  /* Once undocked, the chart goes directly below the expanded toolbar. */
+  top: auto;
 }
 
 /* Solved pointing: each frame's solved centre around the target. A point

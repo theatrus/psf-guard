@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FrameQuery } from '../images/FrameQuery';
+import { FrameQuery, FrameQueryToggle } from '../images/FrameQuery';
 import type { useFrameQuery } from '../../hooks/useFrameQuery';
 import { useNavigate } from 'react-router-dom';
 import type { Image, ProjectMosaic } from '../../api/types';
@@ -66,7 +66,10 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
   return (
     <div className="sequence-view mosaic-sequence">
       <div className="sequence-header">
-        <h2>{mosaicLabel(mosaic)}</h2>
+        <div className="mosaic-sequence-heading">
+          <h2>{mosaicLabel(mosaic)}</h2>
+          <FrameQueryToggle selection={selection} />
+        </div>
         <p className="mosaic-sequence-note">
           Every panel's frames {order === 'newest' ? 'newest first' : 'in capture order'}. Scores come from each panel's sequence.
         </p>
@@ -98,7 +101,7 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
           </div>
         </div>
       </div>
-      <FrameQuery selection={selection} />
+      <FrameQuery selection={selection} count={frames.length} />
       {frames.length === 0 && !selection.pending ? (
         <div className="empty-state">{selection.active ? 'No frames match the query.' : 'No frames for this mosaic yet.'}</div>
       ) : (

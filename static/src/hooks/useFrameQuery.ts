@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import type { Image } from '../api/types';
@@ -41,6 +41,9 @@ export function filterScope(filters: Filters, dbId: string | null) {
 }
 
 export function useFrameQuery(images: Image[], ready = true) {
+  // The applied selection travels with the URL. Opening the editor is local to this view.
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(false);
   const { dbId, projectId, targetId } = useDbProjectTarget();
   const { filters, clearFilters } = useFilters();
   const { getParam, updateParams } = useUrlParams();
@@ -79,9 +82,12 @@ export function useFrameQuery(images: Image[], ready = true) {
       where: where.trim() || null,
     });
   }
+  const advanced = !!(filters.scope || expression);
+  const error = ready ? query.error as (Error & { position?: number; input?: string }) | null : null;
   return {
+    panelId, expanded, setExpanded, advanced, error,
+    viewNote: error ? 'query error' : advanced ? 'query applied' : undefined,
     dbId, ids, matches, scope, expression, apply, clear: clearFilters, active,
-    advanced: !!(filters.scope || expression), pending: active && (!ready || query.isLoading),
-    error: ready ? query.error as (Error & { position?: number; input?: string }) | null : null,
+    pending: active && (!ready || query.isLoading),
   };
 }

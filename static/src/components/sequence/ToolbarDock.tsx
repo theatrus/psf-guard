@@ -20,8 +20,8 @@ import { nextTooTall, pageRoom } from '../../utils/toolbarDock';
  * the page scrolls down does not change the answer. A list that opens from
  * the block hangs below it rather than growing it (styles/sequence.css).
  *
- * `onCoverChange` hears when the block changes size while the page is
- * scrolled past its place, or docks again: either moves what it covers.
+ * `onCoverChange` runs when the toolbar or the block changes height
+ * while docked, or when the block docks again after being too tall.
  *
  * It belongs beside a `.view-toolbar.sticky` with the same parent.
  */
@@ -47,20 +47,23 @@ export default function ToolbarDock({ children, onCoverChange }: {
     const toolbar = dock?.parentElement?.querySelector<HTMLElement>(':scope > .view-toolbar.sticky');
     if (!dock || !toolbar) return;
     const scroller = dock.closest<HTMLElement>('.app-main');
-    let dockHeight: number | null = null;
+    let coverHeight: number | null = null;
     const measure = () => {
       const height = toolbar.getBoundingClientRect().height;
       dock.style.setProperty('--toolbar-dock-top', `${height}px`);
       setToolbarHeight(Math.round(height));
       const room = pageRoom(scroller);
       if (room <= 0) return;
-      const next = nextTooTall(tooTallRef.current, (height + dock.offsetHeight) / room);
+      const covered = height + dock.offsetHeight;
+      const next = nextTooTall(tooTallRef.current, covered / room);
       if (next !== tooTallRef.current) {
         tooTallRef.current = next;
         setTooTall(next);
       }
-      const resized = dockHeight !== null && dockHeight !== dock.offsetHeight;
-      dockHeight = dock.offsetHeight;
+      // Selecting the first frame or opening Advanced query can move
+      // the chart over a frame without changing the chart's own height.
+      const resized = coverHeight !== null && coverHeight !== covered;
+      coverHeight = covered;
       if (resized && passedRef.current) onCoverChangeRef.current?.();
     };
     measure();

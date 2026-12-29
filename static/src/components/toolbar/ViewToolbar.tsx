@@ -38,6 +38,8 @@ interface ViewToolbarProps {
   summary?: ReactNode;
   /** The status row's right side: what is selected and what to do with it. */
   selection?: ReactNode;
+  /** An expanded panel stays with the controls when the toolbar docks. */
+  children?: ReactNode;
 }
 
 /**
@@ -66,6 +68,7 @@ export default function ViewToolbar({
   menu,
   summary,
   selection,
+  children,
 }: ViewToolbarProps) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -152,6 +155,7 @@ export default function ViewToolbar({
           {selection}
         </div>
       )}
+      {children}
     </section>
   );
 }
