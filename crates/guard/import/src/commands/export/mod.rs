@@ -80,6 +80,8 @@ pub struct ExportPlan {
     /// Askar 120 · ZWO ASI2600MM Pro)". Empty when every light was matched
     /// by the defaults.
     pub calibration_settings: Vec<String>,
+    /// WBPP applies a single overscan configuration to every input.
+    pub wbpp_overscan: Option<psf_stacking::calibration::overscan::Overscan>,
     /// The rigs whose settings leave darks out, so their lights export
     /// with none: rig names, or "every rig" when the server's settings do.
     pub without_darks: Vec<String>,
@@ -523,6 +525,7 @@ pub fn plan_export_in(
     // (same basename for a target+filter, e.g. after a manual file copy).
     let mut used_dests: HashMap<PathBuf, usize> = HashMap::new();
     let mut calibration_items = Vec::new();
+    let mut wbpp_geometries = Vec::new();
     // For the WBPP layout: which planned light, and which planned dark,
     // belongs to which dark set, settled once every light is matched.
     let mut light_dark_sets: Vec<(usize, psf_stacking::calibration::DarkSet)> = Vec::new();
@@ -557,7 +560,11 @@ pub fn plan_export_in(
             continue;
         };
         let size_bytes = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
-        let light_meta = psf_stacking::frame_headers::read_frame_meta(&source);
+        let (light_meta, overscan) = if options.layout == ExportLayout::Wbpp {
+            psf_stacking::calibration::overscan::read_with_overscan(&source)
+        } else {
+            (psf_stacking::frame_headers::read_frame_meta(&source), None)
+        };
         let mut flat_session = None;
         let mut dark_set = None;
         if light_meta.readable {
@@ -643,6 +650,9 @@ pub fn plan_export_in(
 
         if let Some(set) = dark_set {
             light_dark_sets.push((plan.items.len(), set));
+        }
+        if options.layout == ExportLayout::Wbpp {
+            wbpp_geometries.push(overscan.map(|setting| setting.geometry));
         }
         plan.items.push(ExportItem {
             image_id: image.id,
@@ -742,6 +752,11 @@ pub fn plan_export_in(
         let size_bytes = std::fs::metadata(&frame.source_path)
             .map(|metadata| metadata.len())
             .unwrap_or(0);
+        if options.layout == ExportLayout::Wbpp {
+            wbpp_geometries.push(psf_stacking::calibration::overscan::geometry_for_path(
+                &frame.source_path,
+            ));
+        }
         let frame_kind = match kind {
             psf_stacking::calibration::CalibrationKind::Bias => FrameKind::Bias,
             psf_stacking::calibration::CalibrationKind::Dark => FrameKind::Dark,
@@ -764,6 +779,7 @@ pub fn plan_export_in(
     if !options.exclude_calibration {
         (plan.calibration_settings, plan.without_darks) = notes.finish();
     }
+    plan.wbpp_overscan = wbpp::common_overscan(wbpp_geometries.into_iter())?;
     Ok(plan)
 }
 
@@ -1878,6 +1894,21 @@ mod tests {
                 )
                 .unwrap()
             }
+        }
+
+        #[test]
+        fn wbpp_script_uses_the_light_header_overscan_sections() {
+            let library = Library::new(&[
+                LIGHT_AT,
+                "TRIMSEC = '[3:10,1:10]'",
+                "BIASSEC = '[1:2,1:10]'",
+            ]);
+            let plan = library.plan(false);
+            let js = wbpp::js_runner(&plan, &wbpp::WbppScriptSpec::default());
+            assert!(js.contains("overscanImageX0=2"));
+            assert!(js.contains("overscanSourceX0_1=0"));
+            assert!(js.contains("overscanSourceX1_1=2"));
+            assert!(js.contains("overscanTargetX1_1=10"));
         }
 
         fn destinations(plan: &ExportPlan) -> Vec<String> {

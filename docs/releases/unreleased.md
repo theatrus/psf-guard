@@ -11,6 +11,9 @@
   least two panels contribute. The stack lists the panels left out and why.
   [Check a partial mosaic](../STACKING_PREVIEWS.md#check-a-partial-mosaic).
 
+- WBPP runs and exported scripts now use the overscan crop and single
+  per-frame bias region from the rig settings or frame headers.
+
 - PSF Studio Steps videos show the starting slider positions and values
   on the before picture. The sliders move with the transition to the
   edited picture in both the preview and the exported video.

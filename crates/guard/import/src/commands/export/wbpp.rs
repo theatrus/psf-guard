@@ -15,8 +15,59 @@
 
 use super::{ExportPlan, DARKSET_KEYWORD, SESSION_KEYWORD};
 use psf_guard_core::wbpp_options::*;
+use psf_stacking::calibration::overscan::{
+    Overscan, OverscanLevel, SensorRegion, MAX_BIAS_REGIONS,
+};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+
+// WBPP subtracts each source from its target independently. Repeating the
+// optical target would subtract several levels instead of one pooled median.
+pub(super) fn common_overscan(
+    mut frames: impl Iterator<Item = Option<Overscan>>,
+) -> anyhow::Result<Option<Overscan>> {
+    let Some(first) = frames.next() else {
+        return Ok(None);
+    };
+    if frames.any(|frame| frame != first) {
+        anyhow::bail!("WBPP uses one overscan setup for all lights and calibration frames. Run frames with different overscan settings separately.");
+    }
+    if let Some(geometry) = &first {
+        geometry.validate()?;
+        if geometry.bias.len() > 1
+            || (!geometry.bias.is_empty() && geometry.level != OverscanLevel::Frame)
+        {
+            anyhow::bail!("WBPP needs a single bias region and one overscan level per frame. Stack in PSF Guard to combine regions or correct each row or column.");
+        }
+    }
+    Ok(first)
+}
+
+fn overscan_params(geometry: &Overscan) -> Vec<String> {
+    let mut params = vec!["overscanEnabled=true".to_owned()];
+    for i in 1..=MAX_BIAS_REGIONS {
+        params.push(format!(
+            "overscanRegionEnabled_{i}={}",
+            i == 1 && !geometry.bias.is_empty()
+        ));
+    }
+    let mut rect = |name: &str, suffix: &str, r: &SensorRegion| {
+        for (edge, value) in [
+            ("X0", r.x),
+            ("Y0", r.y),
+            ("X1", r.x + r.width),
+            ("Y1", r.y + r.height),
+        ] {
+            params.push(format!("overscan{name}{edge}{suffix}={value}"));
+        }
+    };
+    rect("Image", "", &geometry.image);
+    if let Some(source) = geometry.bias.first() {
+        rect("Source", "_1", source);
+        rect("Target", "_1", &geometry.image);
+    }
+    params
+}
 
 /// WBPP release these scripts were written against. Its automation parameters
 /// are stable within a major version but have changed across them, so the
@@ -686,7 +737,12 @@ pub fn js_runner(plan: &ExportPlan, spec: &WbppScriptSpec) -> String {
             WbppRun::Full => "false",
         },
     ));
-    for param in spec.options.automation_params() {
+    for param in spec
+        .options
+        .automation_params()
+        .into_iter()
+        .chain(plan.wbpp_overscan.iter().flat_map(overscan_params))
+    {
         script.push_str(&format!("   {},\n", js_string(&param)));
     }
     script.push_str(&format!(
@@ -933,6 +989,54 @@ mod tests {
             });
         }
         plan
+    }
+
+    #[test]
+    fn wbpp_trims_and_subtracts_once_for_placed_and_referenced_files() {
+        let mut plan = plan_with(&["lights"]);
+        let mut geometry = Overscan {
+            sensor_width: 100,
+            sensor_height: 80,
+            image: SensorRegion {
+                x: 10,
+                y: 2,
+                width: 90,
+                height: 76,
+            },
+            bias: vec![SensorRegion {
+                x: 1,
+                y: 3,
+                width: 8,
+                height: 70,
+            }],
+            level: OverscanLevel::Frame,
+        };
+        assert!(common_overscan([None, Some(geometry.clone())].into_iter()).is_err());
+        plan.wbpp_overscan = common_overscan(std::iter::once(Some(geometry.clone()))).unwrap();
+        for spec in [placed(WbppRun::Full), referenced(None, None)] {
+            let js = js_runner(&plan, &spec);
+            for param in [
+                "overscanEnabled=true",
+                "overscanImageX0=10",
+                "overscanImageY1=78",
+                "overscanRegionEnabled_1=true",
+                "overscanSourceX1_1=9",
+                "overscanSourceY1_1=73",
+                "overscanTargetX1_1=100",
+                "overscanTargetY0_1=2",
+                "overscanRegionEnabled_4=false",
+            ] {
+                assert!(js.contains(param), "{param}");
+            }
+        }
+        geometry.level = OverscanLevel::Row;
+        assert!(common_overscan(std::iter::once(Some(geometry.clone()))).is_err());
+        geometry.bias.clear();
+        plan.wbpp_overscan = common_overscan(std::iter::once(Some(geometry))).unwrap();
+        let js = js_runner(&plan, &placed(WbppRun::Full));
+        assert!(js.contains("overscanRegionEnabled_1=false"));
+        assert!(js.contains("overscanImageX1=100"));
+        assert!(!js.contains("overscanSource"));
     }
 
     fn placed(run: WbppRun) -> WbppScriptSpec {
