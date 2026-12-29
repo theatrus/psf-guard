@@ -1764,10 +1764,10 @@ describe('Mosaic panels', () => {
     server.use(http.get('/api/director/v1/projects/project/mosaic', () => { mosaicGets += 1; return HttpResponse.json(ok(unshot)); }));
     mount();
     await waitFor(() => expect(mosaicGets).toBe(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save framing' }));
     await waitFor(() => expect(mosaicGets).toBe(2));
     server.use(http.put('/api/director/v1/projects/project/framing', () => HttpResponse.json({ success: false, data: null, error: 'Locked panel r1c1 would move.' }, { status: 422 })));
-    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save framing' }));
     await waitFor(() => expect(mosaicGets).toBe(3));
     expect(await screen.findByText(/Locked panel r1c1 would move/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reload framing' }));

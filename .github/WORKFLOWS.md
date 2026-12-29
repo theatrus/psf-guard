@@ -4,19 +4,25 @@ This repository contains workflows for building both CLI and desktop versions of
 
 ## Workflow Overview
 
-### CI Workflows (Run on PRs and pushes)
+### Pull requests and branch builds
 
-1. **`ci.yml`** - Comprehensive testing and building
-   - **test job**: Tests the core Rust CLI functionality, builds and uploads CLI binaries, runs formatting, clippy, and tests
-   - **test-tauri job**: Separately tests complete Tauri build process on all platforms in parallel
-   - **Artifacts**: 
-     - CLI binaries: `psf-guard-{platform}-x64`
-     - Tauri bundles: `psf-guard-tauri-{platform}-x64` (includes installers and CLI binary)
+The CI workflow builds the React app once and shares the `guard-web`
+artifact with the Rust tests, Tauri builds and Playwright. Each job
+downloads the artifact from its own run. Linux runs Vitest, the Node
+script tests and Rust formatting. Clippy, Rust tests and desktop builds
+still run on Linux, Windows and macOS.
 
-2. **Other CI workflows**:
-   - `dependency-review.yml` - Security review of dependencies
-   - `security-audit.yml` - Security auditing with cargo-audit
-   - `docker.yml` - Docker containerization
+A push to `main` waits one minute before starting the CI matrix. A newer
+push cancels the previous validation run for CI, Studio and RPM. Each PR
+has its own run. Publishing Docker images, building tags and running
+manual builds stay separate from this batching.
+
+The Docker and RPM checks always report on pull requests. They skip
+packaging for changes confined to `docs/`, `.github/WORKFLOWS.md` or
+the standalone `studio/` workspace. Docker-only changes skip RPM, and
+RPM-only changes skip Docker. Shared Rust crates, the web app, and unknown
+paths build both. Run `bash scripts/package-inputs.test.sh` to check these
+rules, including moves out of a source directory.
 
 ### Release Workflows (Run on version tags)
 
@@ -37,7 +43,7 @@ The update feeds and signing boundary are documented in
 ## Build Process
 
 ### Frontend Build
-All workflows now build the React frontend as part of the process:
+To reproduce the shared frontend build locally, run the following commands.
 ```bash
 cd static
 npm ci
