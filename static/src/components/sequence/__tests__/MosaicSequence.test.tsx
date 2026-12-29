@@ -90,7 +90,7 @@ describe("a mosaic's sequence", () => {
 
     fireEvent.change(screen.getByLabelText('Filter:'), { target: { value: 'R' } });
     await waitFor(() => expect(within(frames).getAllByRole('listitem')).toHaveLength(1));
-    const toggle = screen.getByRole('button', { name: 'Advanced' });
+    const toggle = screen.getByRole('button', { name: 'Advanced query' });
     expect(screen.queryByRole('region', { name: 'Frame query' })).toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByLabelText('Scope')).toHaveValue("filter in ('R')");

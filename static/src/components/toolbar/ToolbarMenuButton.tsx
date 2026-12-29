@@ -57,9 +57,12 @@ export default function ToolbarMenuButton({
         role="group"
         aria-label={label}
         hidden={!open}
-        onClick={closeOnAction ? (event) => {
-          if ((event.target as Element).closest('button')) setOpen(false);
-        } : undefined}
+        onClick={(event) => {
+          // A View action that opens its own panel can dismiss the menu.
+          if ((event.target as Element).closest(closeOnAction ? 'button' : 'button[data-close-menu]')) {
+            setOpen(false);
+          }
+        }}
       >
         {children}
       </div>

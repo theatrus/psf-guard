@@ -1,14 +1,15 @@
 # Find light frames with a query
 
 Open a project or target in the image grid. Choose the filters you normally
-use, then click **Advanced** beside the image count. **Scope** shows the
-expression for those filters. Click **Advanced** again to hide the editor
-and keep the query applied. You can reopen it in **Sequence**.
+use, then choose **View → Advanced query**. **Scope** shows the expression
+for those filters. Click **Close query editor** to hide the editor and keep
+the query applied. You can reopen it in **Sequence** from the same menu.
+In a mosaic sequence, click **Advanced query** beside the mosaic name.
 
 ## Compare frames with similar exposures
 
 For example, to find unusually soft red frames, select the red filter and
-open **Advanced**.
+choose **View → Advanced query**.
 
 1. Check **Scope**. If your filter is called R, the expression includes
    `filter in ('R')`. To compare only five-minute exposures, add
@@ -36,8 +37,9 @@ Start typing a field name in **Scope** or **Match**. Click a suggestion
 or use the arrow keys and press Enter. Press Escape to dismiss suggestions.
 Use **Insert field** to browse all fields and their units.
 
-A warning icon on **Advanced** indicates a query error. Open the editor,
-correct the underlined text and click **Apply query** again.
+If no frames appear, open **View**. A warning icon beside **Advanced query**
+indicates a query error. Open the editor, correct the underlined text and
+click **Apply query** again.
 
 | Find | Expression |
 |---|---|

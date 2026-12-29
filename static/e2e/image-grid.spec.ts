@@ -199,13 +199,23 @@ test('Simplify cards chooses which cards show only their preview, facts and grad
 
 test('Advanced keeps a query applied while hiding its editor and suggestions', async ({ page }) => {
   await page.goto(`/#/grid?db=${dbId}&project=1&target=1&filter=B`);
-  const toggle = page.getByRole('button', { name: 'Advanced', exact: true });
+  const view = page.locator('.view-toolbar').getByRole('button', { name: /^View\b/ });
+  const toggle = page.getByRole('button', { name: 'Advanced query' });
+  const openEditor = async () => {
+    await view.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(view).toHaveAttribute('aria-expanded', 'false');
+  };
   const editor = page.getByRole('region', { name: 'Frame query' });
   const cards = page.locator('.image-card');
   await expect(cards).toHaveCount(3);
   await expect(editor).toHaveCount(0);
   await expect(page.getByText('3 matches')).toHaveCount(0);
-  await toggle.click();
+  await expect(toggle).toBeHidden();
+  const toolbar = page.getByRole('region', { name: 'Image tools' });
+  const closedHeight = (await toolbar.boundingBox())!.height;
+  await openEditor();
   const scope = editor.getByLabel('Scope', { exact: true });
   const match = editor.getByLabel('Match', { exact: true });
   await expect(scope).toHaveValue("filter in ('B')");
@@ -228,15 +238,18 @@ test('Advanced keeps a query applied while hiding its editor and suggestions', a
   await match.press('Enter');
   await expect(cards).toHaveCount(2);
   await expect(editor).toContainText('2 matches');
-  await toggle.click();
+  await editor.getByRole('button', { name: 'Close query editor' }).click();
   await expect(editor).toHaveCount(0);
+  await expect(toggle).toBeHidden();
+  await expect(view).toHaveAccessibleName(/query applied/);
+  expect((await toolbar.boundingBox())!.height).toBe(closedHeight);
   await expect(page.getByText('2 matches')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset query' })).toHaveCount(0);
   await expect(cards).toHaveCount(2);
   await page.reload();
   await expect(cards).toHaveCount(2);
   await expect(editor).toHaveCount(0);
-  await toggle.click();
+  await openEditor();
   await expect(match).toHaveValue('hfr <= median(hfr)');
   await page.setViewportSize({width: 390, height: 844});
   await scope.fill("filter == 'sta");

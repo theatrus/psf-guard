@@ -936,11 +936,13 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
             />
           )}
           viewNote={[
-          order === 'newest' ? 'newest first' : undefined,
-          nightSplitNote(nightSplit.override, nightSplit.setting),
-        ].filter(Boolean).join(', ') || undefined}
+            order === 'newest' ? 'newest first' : undefined,
+            nightSplitNote(nightSplit.override, nightSplit.setting),
+            selection.viewNote,
+          ].filter(Boolean).join(', ') || undefined}
           view={(
             <>
+              <FrameQueryToggle selection={selection} />
               <div className="toolbar-field">
                 <label className="toolbar-caption" htmlFor="grid-grouping">Group</label>
                 <select
@@ -1056,7 +1058,6 @@ export default function GroupedImageGrid({ useLazyImages = false }: GroupedImage
           ) : undefined}
           summary={(
             <>
-            <FrameQueryToggle selection={selection} />
             <span className="grid-stats">
               {mosaic && <>{mosaicLabel(mosaic)} • </>}
               {filteredImages.length} of {allImages.length} images • {imageGroups.length} {imageGroups.length === 1 ? 'group' : 'groups'}

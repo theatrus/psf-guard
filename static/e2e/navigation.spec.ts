@@ -1305,11 +1305,18 @@ test('scoped view without ?db= renders no image cards', async ({ page }) => {
 test('advanced frame query edits the grid filters and survives reload and Sequence', async ({ page }) => {
   await page.goto(`/#/grid?db=${encodeURIComponent(dbId)}&project=1&target=1&search=a`);
   const query = page.getByRole('region', { name: 'Frame query' });
-  const toggle = page.getByRole('button', { name: 'Advanced', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const view = page.locator('.view-toolbar').getByRole('button', { name: /^View\b/ });
+  const toggle = page.getByRole('button', { name: 'Advanced query' });
+  const openEditor = async () => {
+    await view.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(view).toHaveAttribute('aria-expanded', 'false');
+  };
+  await expect(toggle).toBeHidden();
   await expect(query).toHaveCount(0);
   await expect(page.getByText("includes(target, 'a')")).toHaveCount(0);
-  await toggle.click();
+  await openEditor();
   await expect(query.getByLabel('Scope')).toHaveValue("includes(target, 'a')");
   await query.getByLabel('Scope').fill("id >= 1");
   await query.getByLabel('Match').fill('id == min(id)');
@@ -1322,15 +1329,16 @@ test('advanced frame query edits the grid filters and survives reload and Sequen
   await expect(page).toHaveURL(/#\/sequence\?.*where=/);
   await expect(page.locator('.sequence-summary-bar')).toBeVisible();
   await expect(query).toHaveCount(0);
-  await toggle.click();
+  await expect(page.locator('.sequence-controls .view-toolbar-status')).toBeHidden();
+  await openEditor();
   await expect(query).toContainText('1 match');
   await query.getByLabel('Match').fill('id > typo');
   await query.getByRole('button', { name: 'Apply query' }).click();
   await expect(query.getByRole('alert')).toContainText('Unknown field typo at column 6');
-  await toggle.click();
+  await query.getByRole('button', { name: 'Close query editor' }).click();
   await expect(query).toHaveCount(0);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
+  await expect(view).toHaveAccessibleName(/query error/);
+  await openEditor();
   await expect(query.getByRole('alert')).toContainText('Unknown field typo');
   await query.getByLabel('Scope').fill('bad_field');
   await query.getByLabel('Match').fill('accepted');

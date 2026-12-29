@@ -432,10 +432,16 @@ test('opening Advanced on a phone keeps the score chart above the frames', async
   await withPointing(page);
   const dbId = await register(request, sessionCatalog());
   await openSequence(page, dbId);
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const toolbar = page.getByRole('region', { name: 'Sequence tools' });
+  const closedHeight = (await toolbar.boundingBox())!.height;
+  await toolbar.getByRole('button', { name: /^View\b/ }).click();
+  await toolbar.getByRole('button', { name: 'Advanced query' }).click();
   const dock = page.locator('.toolbar-dock');
   await expect(dock).toHaveAttribute('data-too-tall', 'true');
   const chart = await dock.boundingBox();
   const strip = await page.locator('.sequence-strip').boundingBox();
   expect(chart!.y + chart!.height).toBeLessThanOrEqual(strip!.y + 1);
+  await toolbar.getByRole('button', { name: 'Close query editor' }).click();
+  await expect(toolbar.getByRole('button', { name: 'Advanced query' })).toBeHidden();
+  expect((await toolbar.boundingBox())!.height).toBe(closedHeight);
 });

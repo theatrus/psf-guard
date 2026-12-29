@@ -66,7 +66,10 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
   return (
     <div className="sequence-view mosaic-sequence">
       <div className="sequence-header">
-        <h2>{mosaicLabel(mosaic)}</h2>
+        <div className="mosaic-sequence-heading">
+          <h2>{mosaicLabel(mosaic)}</h2>
+          <FrameQueryToggle selection={selection} />
+        </div>
         <p className="mosaic-sequence-note">
           Every panel's frames {order === 'newest' ? 'newest first' : 'in capture order'}. Scores come from each panel's sequence.
         </p>
@@ -87,7 +90,6 @@ export default function MosaicSequence({ dbId, mosaic, images, selection, filter
               </select>
             </label>
           )}
-          <FrameQueryToggle selection={selection} />
           <div className="mosaic-sequence-panels" role="group" aria-label="Open a panel's sequence">
             {mosaic.panels.map(panel => (
               <button key={panel.target_id} type="button" className="target-card-btn" title={panel.target_name}

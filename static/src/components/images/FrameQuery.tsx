@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, RotateCcw, TriangleAlert } from 'lucide-react';
+import { RotateCcw, SquareFunction, TriangleAlert, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import type { useFrameQuery } from '../../hooks/useFrameQuery';
 import './FrameQuery.css';
@@ -11,23 +11,28 @@ type Input = 'scope' | 'where';
 
 export function FrameQueryToggle({ selection }: { selection: Selection }) {
   const { expanded, setExpanded, panelId, advanced, error } = selection;
-  const title = error ? 'Open Advanced to check the query error'
-    : advanced ? 'Advanced filters are applied' : 'Edit filters as a query';
+  const title = expanded ? 'Close query editor' : error ? 'Check the query error'
+    : advanced ? 'Edit the applied query' : 'Edit filters as a query';
   return (
-    <button type="button" title={title} aria-description={title}
+    <button type="button" title={title} aria-label="Advanced query" aria-description={title} data-close-menu
       aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
       className={`tool-button toolbar-menu-button frame-query-toggle${advanced ? ' is-set' : ''}`}
       onClick={() => setExpanded(!expanded)}>
-      {error && <TriangleAlert className="frame-query-warning" size={14} aria-hidden="true" />}
-      Advanced <ChevronDown size={14} aria-hidden="true" />
+      {error ? <TriangleAlert className="frame-query-warning" size={14} aria-hidden="true" />
+        : <SquareFunction size={14} aria-hidden="true" />}
+      <span>Advanced query</span>
     </button>
   );
 }
 
 export function FrameQuery({ selection, count = selection.matches.length }: { selection: Selection; count?: number }) {
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (selection.expanded) panel.current?.focus({ preventScroll: true });
+  }, [selection.expanded]);
   if (!selection.expanded) return null;
   return (
-    <section className="frame-query" id={selection.panelId} aria-label="Frame query">
+    <section ref={panel} tabIndex={-1} className="frame-query" id={selection.panelId} aria-label="Frame query">
       <Editor key={JSON.stringify([selection.scope, selection.expression])} selection={selection} count={count} />
     </section>
   );
@@ -152,6 +157,10 @@ function Editor({ selection, count }: { selection: Selection; count: number }) {
           </button>
         </>}
       </div>
+      <button type="button" className="tool-button tool-button-quiet frame-query-close"
+        aria-label="Close query editor" title="Close query editor" onClick={() => selection.setExpanded(false)}>
+        <X size={15} aria-hidden="true" />
+      </button>
       {draft.scope !== selection.scope && <div className="frame-query-note">
         Applying this scope replaces the current filters.
       </div>}

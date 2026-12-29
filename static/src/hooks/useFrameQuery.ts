@@ -82,10 +82,12 @@ export function useFrameQuery(images: Image[], ready = true) {
       where: where.trim() || null,
     });
   }
+  const advanced = !!(filters.scope || expression);
+  const error = ready ? query.error as (Error & { position?: number; input?: string }) | null : null;
   return {
-    panelId, expanded, setExpanded,
+    panelId, expanded, setExpanded, advanced, error,
+    viewNote: error ? 'query error' : advanced ? 'query applied' : undefined,
     dbId, ids, matches, scope, expression, apply, clear: clearFilters, active,
-    advanced: !!(filters.scope || expression), pending: active && (!ready || query.isLoading),
-    error: ready ? query.error as (Error & { position?: number; input?: string }) | null : null,
+    pending: active && (!ready || query.isLoading),
   };
 }

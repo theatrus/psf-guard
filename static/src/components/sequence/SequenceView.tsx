@@ -1101,9 +1101,11 @@ export default function SequenceView() {
         viewNote={[
           order === 'newest' ? 'newest first' : undefined,
           nightSplitNote(nightSplit.override, nightSplit.setting),
+          selection.viewNote,
         ].filter(Boolean).join(', ') || undefined}
         view={(
           <>
+            <FrameQueryToggle selection={selection} />
             <ImageOrderToggle
               order={order}
               onChange={chooseOrder}
@@ -1154,15 +1156,10 @@ export default function SequenceView() {
             <RescanImageFolders dbId={dbId ?? null} />
           </>
         ) : undefined}
-        summary={(
-          <>
-            <FrameQueryToggle selection={selection} />
-            {threshold !== null && (
-              <span className="toolbar-phone-only">
-                {cutoffMetricOf(cutoffMetric).label} cutoff {formatCutoff(cutoffMetric, threshold)}
-              </span>
-            )}
-          </>
+        summary={threshold !== null && (
+          <span className="toolbar-phone-only">
+            {cutoffMetricOf(cutoffMetric).label} cutoff {formatCutoff(cutoffMetric, threshold)}
+          </span>
         )}
         selection={(
           <SelectionBar

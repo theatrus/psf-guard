@@ -1,12 +1,5 @@
 .tool-button.frame-query-toggle {
-  --toolbar-control-height: 30px;
-  flex: none;
-  gap: 0.25rem;
-  padding-inline: 0.5rem;
-}
-
-.frame-query-toggle[aria-expanded='true'] svg:last-child {
-  transform: rotate(180deg);
+  gap: 0.45rem;
 }
 
 .frame-query-toggle .frame-query-warning {
@@ -23,7 +16,7 @@
 
 .frame-query form {
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) auto;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) auto auto;
   align-items: center;
   gap: 0.5rem 0.75rem;
 }
@@ -146,7 +139,12 @@
 
 @media (max-width: 1100px) {
   .frame-query form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .frame-query-close {
+    grid-row: 1;
+    grid-column: -2;
   }
 
   .frame-query-actions {
@@ -156,7 +154,12 @@
 
 @media (max-width: 680px) {
   .frame-query form {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.35rem;
+  }
+
+  .frame-query-field + .frame-query-field {
+    grid-column: 1 / -1;
   }
 
   .frame-query-field {
