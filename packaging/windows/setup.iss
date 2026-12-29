@@ -47,9 +47,9 @@ Source: "{#Payload}\psf-studio.exe"; DestDir: "{app}"; Flags: ignoreversion; Che
 Source: "{#Payload}\psf-studio-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: InstallingInno
 
 [Icons]
-Name: "{group}\{#Product}"; Filename: "{app}\psf-guard.exe"; Check: InstallingInno
+Name: "{code:GuardStartLink}"; Filename: "{app}\psf-guard.exe"; AppUserModelID: "{#AppKey}"; Check: InstallingInno
 Name: "{group}\{#Studio}"; Filename: "{app}\psf-studio.exe"; Check: InstallingInno
-Name: "{userdesktop}\{#Product}"; Filename: "{app}\psf-guard.exe"; Tasks: desktopicon; Check: CanCreateDesktopLink('{#Product}')
+Name: "{userdesktop}\{#Product}"; Filename: "{app}\psf-guard.exe"; AppUserModelID: "{#AppKey}"; Tasks: desktopicon; Check: CanCreateDesktopLink('{#Product}')
 Name: "{userdesktop}\{#Studio}"; Filename: "{app}\psf-studio.exe"; Tasks: desktopicon; Check: CanCreateDesktopLink('{#Studio}')
 
 [Registry]
@@ -97,22 +97,50 @@ begin
   Result := not Updating and not MsiInstall;
 end;
 
+function PointsToApp(Link, Binary: String): Boolean;
+var
+  Shell: Variant;
+begin
+  Result := False;
+  if not FileExists(Link) then
+    exit;
+  Shell := CreateOleObject('WScript.Shell');
+  Result := CompareText(Shell.CreateShortcut(Link).TargetPath, ExpandConstant('{app}\') + Binary) = 0;
+end;
+
+function GuardStartLink(Param: String): String;
+var
+  Original: String;
+begin
+  // NSIS put Guard directly in Programs and Studio inside the group.
+  // Adopt the original shortcut so uninstall removes it and updates
+  // keep the user's pinned shortcut in place.
+  Original := ExpandConstant('{userprograms}\{#Product}');
+  if PointsToApp(Original + '.lnk', 'psf-guard.exe') then
+    Result := Original
+  else
+    Result := ExpandConstant('{group}\{#Product}');
+end;
+
 function CanCreateDesktopLink(Name: String): Boolean;
 var
   Link, Target: String;
-  Shell: Variant;
 begin
-  Result := not MsiInstall;
+  Result := False;
+  if MsiInstall then
+    exit;
   Link := ExpandConstant('{userdesktop}\') + Name + '.lnk';
-  if Result and FileExists(Link) then begin
-    // Adopt shortcuts left by the previous installer so uninstall can remove them.
-    if Name = '{#Product}' then
-      Target := 'psf-guard.exe'
-    else
-      Target := 'psf-studio.exe';
-    Shell := CreateOleObject('WScript.Shell');
-    Result := CompareText(Shell.CreateShortcut(Link).TargetPath, ExpandConstant('{app}\') + Target) = 0;
+  // A passive update must preserve each shortcut independently, even
+  // when the previous installation selected the task for both apps.
+  if not FileExists(Link) then begin
+    Result := not Updating;
+    exit;
   end;
+  if Name = '{#Product}' then
+    Target := 'psf-guard.exe'
+  else
+    Target := 'psf-studio.exe';
+  Result := PointsToApp(Link, Target);
 end;
 
 procedure ReadUpdaterArguments;

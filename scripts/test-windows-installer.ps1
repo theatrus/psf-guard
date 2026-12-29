@@ -46,18 +46,40 @@ $expanded = "$env:RUNNER_TEMP\expanded"
 & "$PSScriptRoot/expand-windows-msi.ps1" -Package $msi.FullName -Destination $expanded
 $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $desktop = [Environment]::GetFolderPath('Desktop')
+$start = [Environment]::GetFolderPath('Programs')
+$guardStart = "$start\PSF Guard.lnk"
+$studioStart = "$start\PSF Guard\PSF Studio.lnk"
+$guardDesktop = "$desktop\PSF Guard.lnk"
+$studioDesktop = "$desktop\PSF Studio.lnk"
+$shell = New-Object -ComObject WScript.Shell
+
+function Check-Shortcut($Link, $Target) {
+    if (!(Test-Path -LiteralPath $Link) -or $shell.CreateShortcut($Link).TargetPath -ne $Target) {
+        throw "Expected $Link to open $Target."
+    }
+}
+
 $protocol = 'HKCU:\Software\Classes\psf-studio\shell\open\command'
 
 # Exercise the real NSIS registration and the passive Tauri updater flags.
 $oldSetup = Get-Fixture '0.17.0' 'PSF-Guard-0.17.0-windows-x64-setup.exe' '8289614A636119D5868288366BB8CF9FEDC43D0A5561CFD7D6DEF8190ECF1654'
 Run-Installer $oldSetup "/S /D=$dir"
 if (!(Test-Path $legacy)) { throw 'NSIS fixture did not register.' }
+Check-Shortcut $guardStart "$dir\psf-guard.exe"
+Check-Shortcut $guardDesktop "$dir\psf-guard.exe"
+# Silent NSIS installs create only the Guard desktop shortcut.
+if (Test-Path $studioDesktop) { throw 'Expected only Guard on the desktop before migration.' }
 Set-Content "$dir\keep.txt" 'user file'
 Run-Installer $setup.FullName '/P /UPDATE'
 if ((Test-Path $legacy) -or (Test-Path "$dir\uninstall.exe") -or !(Test-Path $inno)) {
     throw 'Expected only the Inno uninstall entry.'
 }
 Check-Programs $dir
+Check-Shortcut $guardStart "$dir\psf-guard.exe"
+Check-Shortcut $studioStart "$dir\psf-studio.exe"
+Check-Shortcut $guardDesktop "$dir\psf-guard.exe"
+if (Test-Path "$start\PSF Guard\PSF Guard.lnk") { throw 'Duplicate Guard Start menu shortcut.' }
+if (Test-Path $studioDesktop) { throw 'Migration added an unwanted Studio desktop shortcut.' }
 Run-Installer $setup.FullName "$silent /TASKS=desktopicon"
 $path = (Get-ItemProperty HKCU:\Environment).Path -split ';'
 if (@($path -eq $dir).Count -ne 1) { throw 'Expected exactly one CLI PATH entry.' }
@@ -67,7 +89,14 @@ if ((Get-Item $protocol).GetValue('') -ne """$dir\psf-studio.exe"" --open-link "
 foreach ($name in 'PSF Guard', 'PSF Studio') {
     if (!(Test-Path "$desktop\$name.lnk")) { throw "Missing $name desktop shortcut." }
 }
+Remove-Item -LiteralPath $guardDesktop
+Run-Installer $setup.FullName '/P /UPDATE'
+if (Test-Path $guardDesktop) { throw 'Update recreated a deleted Guard desktop shortcut.' }
+Check-Shortcut $studioDesktop "$dir\psf-studio.exe"
 Run-Installer "$dir\unins000.exe" $silent
+foreach ($link in $guardStart, $studioStart, $studioDesktop) {
+    if (Test-Path -LiteralPath $link) { throw "Uninstall left $link behind." }
+}
 if ((Test-Path $inno) -or (Test-Path $protocol) -or
     ((Get-ItemProperty HKCU:\Environment).Path -split ';') -contains $dir) {
     throw 'Uninstall left registration behind.'
