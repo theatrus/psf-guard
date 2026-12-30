@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import type { SkyFrame, SkyMode, SkyView } from '../../utils/skyProjection';
 import {
@@ -338,6 +338,7 @@ export default function SkyMap({
         role="img"
         aria-label={`Sky coverage map in ${frame} coordinates with ${drawn.length} targets`}
         data-zoom={k.toFixed(2)}
+        style={{ '--sky-pixel': `${textScale}px` } as CSSProperties}
         data-center={`${center.lon.toFixed(1)},${center.lat.toFixed(1)}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

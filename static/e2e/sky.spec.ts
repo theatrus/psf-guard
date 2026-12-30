@@ -130,6 +130,47 @@ test('the map zooms, shows constellations, and stays whole-sky by default', asyn
   await expect(page.locator('.sky-visible, .sky-visible-shade')).toHaveCount(0);
 });
 
+test('a rig label outline and a target glow keep their size on screen as the map zooms in', async ({ page }) => {
+  const now = Date.now();
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  await page.route('**/api/director/v1/rigs/summary', (route) => route.fulfill({ json: {
+    success: true, error: null, status: 'ready', data: [{
+      rig: { id, name: 'Simulator', revision: 1 }, catalog_slug: 'sky-rig', catalog_name: 'Sky Rig',
+      status: { rig_id: id, session_id: 'session', reported_at_ms: now, received_at_ms: now,
+        payload: { phase: 'exposing', pointing: { ra_degrees: 180, dec_degrees: 0 } } },
+      status_age_ms: 0, status_stale: false, connectivity: { state: 'online', last_contact_ms: now, age_ms: 0 },
+      report: 'director', sync: null, running: true, exposing: true,
+    }],
+  } }));
+  await page.goto('/#/sky?live=1');
+  const map = page.locator('.sky-map');
+  const label = page.locator('.sky-rig text');
+  const target = page.locator('.sky-target').first();
+  await expect(label).toHaveText('Sky Rig', { timeout: 15_000 });
+
+  /** The outline and the glow as drawn, in pixels of the whole-sky view. */
+  const drawn = async () => {
+    await target.focus();
+    const zoom = Number(await map.getAttribute('data-zoom'));
+    const outline = await label.evaluate((node) => parseFloat(getComputedStyle(node).strokeWidth));
+    const glow = await target.evaluate((node) => {
+      const lengths = getComputedStyle(node).filter.match(/[\d.e-]+px/g) ?? [];
+      return parseFloat(lengths[lengths.length - 1] ?? 'NaN');
+    });
+    return { outline: outline * zoom, glow: glow * zoom };
+  };
+  const whole = await drawn();
+  expect(whole.outline).toBeCloseTo(3, 1);
+  expect(whole.glow).toBeCloseTo(4, 1);
+
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  for (let step = 0; step < 9; step += 1) await zoomIn.click();
+  await expect(map).toHaveAttribute('data-zoom', '60.00');
+  const near = await drawn();
+  expect(near.outline).toBeCloseTo(3, 1);
+  expect(near.glow).toBeCloseTo(4, 1);
+});
+
 test('the sky remembers its turn and zoom while you are away in another view', async ({ page }) => {
   await page.goto('/#/sky');
   const map = page.locator('.sky-map');
