@@ -12,7 +12,7 @@ use seiza_background::{
 };
 use seiza_stacking::{
     resample_to_reference_with_gpu, ContinuumFitOptions, ContinuumPhotometryOptions, GpuOptions,
-    LinearImage, Registrar, RegistrationOptions, RegistrationResult,
+    LinearImage, Registrar, RegistrationOptions, RegistrationResult, SimilarityTransform,
 };
 use seiza_stretch::{ColorStrategy, StretchConfig, StretchModel};
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,159 @@ pub enum RegistrationEvent<'a> {
     Registered(&'a RegistrationResult),
 }
 
+/// How many times larger the pixels of one channel can be than another's
+/// when their binning differs: 2 for a 1×1 and a 2×2 stack.
+const BINNING_RATIOS: [u32; 3] = [2, 3, 4];
+
+/// The fewest star pairs that prove a match between channels of different
+/// binning. Seiza's own minimum, 6, is for channels of one scale. Every
+/// ratio in [`BINNING_RATIOS`] is another chance for a few stars to line up
+/// by accident.
+const MATCHES_ACROSS_BINNING: usize = 10;
+
+/// The star pairs that settle a match at the reference's own scale. Fewer
+/// can line up by accident when the channels differ in binning: Seiza then
+/// reports a match of 6 or 7 stars at a wrong place, and no error.
+const MATCHES_THAT_SETTLE: usize = 20;
+
+/// How close a star must be to its pair in a match across binning, in the
+/// larger of the two pixels. Half of Seiza's own distance: a field fills up
+/// as it is binned, and at 2.5 pixels 11 stars of unrelated fields paired.
+const PAIR_PIXELS_ACROSS_BINNING: f64 = 1.25;
+
+/// How far the scale may be from a ratio in [`BINNING_RATIOS`]. The channels
+/// come from one telescope, so only its focal length in each filter differs.
+const SCALE_TOLERANCE_ACROSS_BINNING: f64 = 0.02;
+
+/// Which channel has the larger pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coarser {
+    Reference,
+    Channel,
+}
+
+/// The transform from an image binned by `factor` to the image itself, whose
+/// pixels are counted from the centre of the first one.
+fn unbin(factor: u32) -> SimilarityTransform {
+    let factor = f64::from(factor);
+    let offset = (factor - 1.0) / 2.0;
+    SimilarityTransform {
+        scale: factor,
+        rotation_radians: 0.0,
+        translation_x: offset,
+        translation_y: offset,
+    }
+}
+
+/// The transform from an image to the same image binned by `factor`.
+fn bin(factor: u32) -> SimilarityTransform {
+    let factor = f64::from(factor);
+    let offset = (1.0 / factor - 1.0) / 2.0;
+    SimilarityTransform {
+        scale: 1.0 / factor,
+        rotation_radians: 0.0,
+        translation_x: offset,
+        translation_y: offset,
+    }
+}
+
+/// The reference channel, and its stars at each binning a channel was
+/// matched at, so channels of one binning measure them once.
+struct AcrossBinning<'a> {
+    reference: &'a LinearImage,
+    gpu: &'a GpuOptions,
+    registrars: BTreeMap<u32, Option<Registrar>>,
+}
+
+impl<'a> AcrossBinning<'a> {
+    fn new(reference: &'a LinearImage, gpu: &'a GpuOptions) -> Self {
+        Self {
+            reference,
+            gpu,
+            registrars: BTreeMap::new(),
+        }
+    }
+
+    /// The reference binned by `factor`. `None` when too few of its stars
+    /// are left to match.
+    fn registrar(&mut self, factor: u32) -> Option<&Registrar> {
+        self.registrars
+            .entry(factor)
+            .or_insert_with(|| {
+                let binned;
+                let image = if factor == 1 {
+                    self.reference
+                } else {
+                    binned = self.reference.binned(factor).ok()?;
+                    &binned
+                };
+                let options = RegistrationOptions {
+                    minimum_matches: MATCHES_ACROSS_BINNING,
+                    match_tolerance_pixels: PAIR_PIXELS_ACROSS_BINNING,
+                    scale_tolerance: SCALE_TOLERANCE_ACROSS_BINNING,
+                    ..RegistrationOptions::default()
+                };
+                Registrar::new_with_gpu(image, options, self.gpu).ok()
+            })
+            .as_ref()
+    }
+
+    /// The ratios to try, the ones closest to the ratio of the two images'
+    /// sizes first. A crop changes a stack's size, so the size sets only the
+    /// order.
+    fn attempts(&self, image: &LinearImage) -> Vec<(Coarser, u32)> {
+        let area = |image: &LinearImage| (image.width as f64 * image.height as f64).max(1.0);
+        let by_size = (area(self.reference) / area(image)).ln() / 2.0;
+        let mut attempts: Vec<_> = BINNING_RATIOS
+            .into_iter()
+            .flat_map(|factor| [(Coarser::Channel, factor), (Coarser::Reference, factor)])
+            .collect();
+        attempts.sort_by_key(|(coarser, factor)| {
+            let log = f64::from(*factor).ln();
+            let ratio = match coarser {
+                Coarser::Channel => log,
+                Coarser::Reference => -log,
+            };
+            ((ratio - by_size).abs() * 1.0e6) as u64
+        });
+        attempts
+    }
+
+    /// Matches `image` to the reference with the finer of the two binned by
+    /// `factor`, so that both have pixels of one size. The result is for the
+    /// images as they came, in the reference's pixels.
+    fn register(
+        &mut self,
+        image: &LinearImage,
+        coarser: Coarser,
+        factor: u32,
+    ) -> Option<RegistrationResult> {
+        match coarser {
+            Coarser::Channel => {
+                let found = self.registrar(factor)?.register(image).ok()?;
+                let pixels = f64::from(factor);
+                Some(RegistrationResult {
+                    transform: found.transform.then(unbin(factor)),
+                    matched_stars: found.matched_stars,
+                    rms_error_pixels: found.rms_error_pixels * pixels,
+                    drift_pixels: found.drift_pixels * pixels,
+                    // The polynomial is for the binned grid.
+                    warp: None,
+                })
+            }
+            Coarser::Reference => {
+                let binned = image.binned(factor).ok()?;
+                let found = self.registrar(1)?.register(&binned).ok()?;
+                Some(RegistrationResult {
+                    transform: bin(factor).then(found.transform),
+                    warp: None,
+                    ..found
+                })
+            }
+        }
+    }
+}
+
 /// Measures how each channel maps onto the reference channel's grid.
 ///
 /// Registration is measured on the channels as they are given. A caller
@@ -179,7 +332,14 @@ pub enum RegistrationEvent<'a> {
 /// result does not depend on a tool's settings. A channel whose residual
 /// passes [`MAX_REGISTRATION_RMS_PIXELS`] is refused.
 ///
-/// `observe` hears each event; an error from it stops the step.
+/// A channel that matches few stars at the reference's own scale, or none,
+/// is matched again with the finer of the two binned by 2, 3 and 4. That
+/// registers stacks of different binning, or drizzled at different scales.
+/// The transform then has that scale, and [`place_on_reference`] applies it
+/// as any other.
+///
+/// `observe` hears each event; an error from it stops the step. It hears
+/// [`RegistrationEvent::Registering`] again before each further attempt.
 pub fn register_channels(
     reference: (StackColorRole, &LinearImage),
     others: &[(StackColorRole, &LinearImage)],
@@ -191,17 +351,43 @@ pub fn register_channels(
     let registrar = Registrar::new_with_gpu(reference, RegistrationOptions::default(), gpu)
         .map_err(|error| error.to_string())?;
     observe(reference_role, RegistrationEvent::ReferenceReady)?;
+    let mut across_binning = AcrossBinning::new(reference, gpu);
     let mut registered = Vec::with_capacity(others.len());
     for (role, image) in others {
         let role = *role;
         observe(role, RegistrationEvent::Registering)?;
-        let registration = registrar.register(image).map_err(|error| {
-            format!(
-                "Failed to register {} to {}: {error}",
-                role.label(),
-                reference_role.label()
-            )
-        })?;
+        let at_one_scale = registrar.register(image);
+        let settled = at_one_scale.as_ref().is_ok_and(|found| {
+            found.matched_stars >= MATCHES_THAT_SETTLE
+                && found.rms_error_pixels <= MAX_REGISTRATION_RMS_PIXELS
+        });
+        let mut across = None;
+        if !settled {
+            let matched = at_one_scale.as_ref().map_or(0, |found| found.matched_stars);
+            for (coarser, factor) in across_binning.attempts(image) {
+                observe(role, RegistrationEvent::Registering)?;
+                across = across_binning
+                    .register(image, coarser, factor)
+                    .filter(|found| {
+                        found.matched_stars > matched
+                            && found.rms_error_pixels <= MAX_REGISTRATION_RMS_PIXELS
+                    });
+                if across.is_some() {
+                    break;
+                }
+            }
+        }
+        let registration = match across {
+            Some(found) => found,
+            None => at_one_scale.map_err(|error| {
+                format!(
+                    "Failed to register {} to {}: {error}. Binning either channel 2, 3 or 4 \
+                     times did not make their stars match",
+                    role.label(),
+                    reference_role.label()
+                )
+            })?,
+        };
         if registration.rms_error_pixels > MAX_REGISTRATION_RMS_PIXELS {
             return Err(format!(
                 "{} registration RMS {:.3}px exceeds {:.3}px",
@@ -216,21 +402,44 @@ pub fn register_channels(
     Ok(registered)
 }
 
+/// Resamples an image onto the grid that `transform` maps it to.
+///
+/// An image with pixels much smaller than the grid's is binned first.
+/// Resampling reads the four nearest samples, so without that it would skip
+/// the others, and their light and their share of the noise reduction with
+/// them.
+pub fn resample_onto(
+    image: &LinearImage,
+    grid: (usize, usize),
+    transform: SimilarityTransform,
+    gpu: &GpuOptions,
+) -> seiza_stacking::Result<LinearImage> {
+    let factor = (1.0 / transform.scale).round();
+    if factor >= 2.0 && factor <= image.width.min(image.height) as f64 {
+        let factor = factor as u32;
+        return resample_to_reference_with_gpu(
+            &image.binned(factor)?,
+            grid.0,
+            grid.1,
+            unbin(factor).then(transform),
+            gpu,
+        );
+    }
+    resample_to_reference_with_gpu(image, grid.0, grid.1, transform, gpu)
+}
+
 /// An image on the grid that `transform` maps it to, which is `grid` pixels
 /// wide and high. An image that is on the grid already is returned as it is.
 pub fn on_grid(
     image: LinearImage,
     grid: (usize, usize),
-    transform: seiza_stacking::SimilarityTransform,
+    transform: SimilarityTransform,
     gpu: &GpuOptions,
 ) -> Result<LinearImage, String> {
-    if transform == seiza_stacking::SimilarityTransform::IDENTITY
-        && (image.width, image.height) == grid
-    {
+    if transform == SimilarityTransform::IDENTITY && (image.width, image.height) == grid {
         return Ok(image);
     }
-    resample_to_reference_with_gpu(&image, grid.0, grid.1, transform, gpu)
-        .map_err(|error| error.to_string())
+    resample_onto(&image, grid, transform, gpu).map_err(|error| error.to_string())
 }
 
 /// Places a registered channel on the reference channel's grid.
@@ -242,15 +451,13 @@ pub fn place_on_reference(
     gpu: &GpuOptions,
 ) -> Result<LinearImage, String> {
     let (reference_role, width, height) = reference;
-    resample_to_reference_with_gpu(image, width, height, registration.transform, gpu).map_err(
-        |error| {
-            format!(
-                "Failed to resample {} onto the {} reference: {error}",
-                role.label(),
-                reference_role.label()
-            )
-        },
-    )
+    resample_onto(image, (width, height), registration.transform, gpu).map_err(|error| {
+        format!(
+            "Failed to resample {} onto the {} reference: {error}",
+            role.label(),
+            reference_role.label()
+        )
+    })
 }
 
 /// What the background step is doing to one channel.
@@ -1244,5 +1451,275 @@ mod tests {
         );
         assert_eq!(stopped, Err("stopped".to_string()));
         assert_eq!(image.data, untouched.data);
+    }
+
+    /// Stars of a field, as places and brightness on the 1×1 grid.
+    fn star_field(seed: u64, (width, height): (usize, usize)) -> Vec<(f64, f64, f64)> {
+        let mut state = seed;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        (0..400)
+            .map(|_| {
+                (
+                    next() * width as f64,
+                    next() * height as f64,
+                    0.02 + 0.6 * next().powi(4),
+                )
+            })
+            .collect()
+    }
+
+    /// `stars` as `placed` maps them, on a noisy sky.
+    fn draw(
+        stars: &[(f64, f64, f64)],
+        (width, height): (usize, usize),
+        placed: SimilarityTransform,
+    ) -> LinearImage {
+        let mut state = 0x9e37_79b9_u32;
+        let mut data: Vec<f32> = (0..width * height)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                0.05 + 0.001 * (state as f32 / u32::MAX as f32 - 0.5)
+            })
+            .collect();
+        for &(x, y, peak) in stars {
+            let (x, y) = placed.apply(x, y);
+            for row in (y - 9.0).max(0.0) as usize..((y + 10.0).max(0.0) as usize).min(height) {
+                for column in (x - 9.0).max(0.0) as usize..((x + 10.0).max(0.0) as usize).min(width)
+                {
+                    let square = (column as f64 - x).powi(2) + (row as f64 - y).powi(2);
+                    data[row * width + column] += (peak * (-square / 6.5).exp()) as f32;
+                }
+            }
+        }
+        LinearImage::new(width, height, 1, data).unwrap()
+    }
+
+    const FIELD: (usize, usize) = (1200, 900);
+    /// Where the second channel's stars are, beside the reference's.
+    const MOVED: SimilarityTransform = SimilarityTransform {
+        scale: 1.0,
+        rotation_radians: 0.004,
+        translation_x: 14.0,
+        translation_y: -9.0,
+    };
+
+    fn register_one(
+        reference: &LinearImage,
+        channel: &LinearImage,
+    ) -> Result<RegistrationResult, String> {
+        register_channels(
+            (StackColorRole::Ha, reference),
+            &[(StackColorRole::Oiii, channel)],
+            &GpuOptions::cpu(),
+            |_, _| Ok(()),
+        )
+        .map(|mut registered| registered.remove(0).1)
+    }
+
+    /// The farthest `transform` puts a star of the binned `channel` from
+    /// its place on the reference.
+    fn worst_error(
+        stars: &[(f64, f64, f64)],
+        transform: SimilarityTransform,
+        to_channel: SimilarityTransform,
+        to_reference: SimilarityTransform,
+    ) -> f64 {
+        stars
+            .iter()
+            .map(|&(x, y, _)| {
+                let (at_x, at_y) = MOVED.then(to_channel).apply(x, y);
+                let (found_x, found_y) = transform.apply(at_x, at_y);
+                let (x, y) = to_reference.apply(x, y);
+                (found_x - x).hypot(found_y - y)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn a_binned_channel_is_registered_to_an_unbinned_reference() {
+        let stars = star_field(12_345, FIELD);
+        let reference = draw(&stars, FIELD, SimilarityTransform::IDENTITY);
+        let channel = draw(&stars, FIELD, MOVED);
+        for factor in BINNING_RATIOS {
+            let binned = channel.binned(factor).unwrap();
+            let found = register_one(&reference, &binned).unwrap();
+            assert!(
+                (found.transform.scale - f64::from(factor)).abs() < 0.01,
+                "{found:?}"
+            );
+            let worst = worst_error(
+                &stars,
+                found.transform,
+                bin(factor),
+                SimilarityTransform::IDENTITY,
+            );
+            assert!(worst < 0.5, "binned {factor}: {worst} px, {found:?}");
+        }
+        // One after another, against one reference.
+        let (two, three) = (channel.binned(2).unwrap(), channel.binned(3).unwrap());
+        let registered = register_channels(
+            (StackColorRole::Ha, &reference),
+            &[
+                (StackColorRole::Oiii, &two),
+                (StackColorRole::Sii, &channel),
+                (StackColorRole::Red, &three),
+            ],
+            &GpuOptions::cpu(),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        let scales: Vec<f64> = registered
+            .iter()
+            .map(|(_, found)| found.transform.scale.round())
+            .collect();
+        assert_eq!(scales, [2.0, 1.0, 3.0]);
+    }
+
+    #[test]
+    fn an_unbinned_channel_is_registered_to_a_binned_reference() {
+        let stars = star_field(54_321, FIELD);
+        let reference = draw(&stars, FIELD, SimilarityTransform::IDENTITY);
+        let channel = draw(&stars, FIELD, MOVED);
+        for factor in BINNING_RATIOS {
+            let binned = reference.binned(factor).unwrap();
+            let found = register_one(&binned, &channel).unwrap();
+            let worst = worst_error(
+                &stars,
+                found.transform,
+                SimilarityTransform::IDENTITY,
+                bin(factor),
+            );
+            assert!(worst < 0.5, "binned {factor}: {worst} px, {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_binned_channel_that_was_cropped_is_registered() {
+        let stars = star_field(777, FIELD);
+        let reference = draw(&stars, FIELD, SimilarityTransform::IDENTITY);
+        let binned = draw(&stars, FIELD, MOVED).binned(2).unwrap();
+        let (left, top) = (70, 50);
+        let cropped = binned
+            .crop(seiza_stacking::ReferenceRegion {
+                x: left,
+                y: top,
+                width: 400,
+                height: 330,
+            })
+            .unwrap();
+        let found = register_one(&reference, &cropped).unwrap();
+        let crop = SimilarityTransform {
+            translation_x: -(left as f64),
+            translation_y: -(top as f64),
+            ..SimilarityTransform::IDENTITY
+        };
+        let worst = worst_error(
+            &stars,
+            found.transform,
+            bin(2).then(crop),
+            SimilarityTransform::IDENTITY,
+        );
+        assert!(worst < 0.5, "{worst} px, {found:?}");
+    }
+
+    #[test]
+    fn channels_of_different_fields_do_not_match_across_binning() {
+        let gpu = GpuOptions::cpu();
+        for seed in 1..9 {
+            let field = |seed| {
+                draw(
+                    &star_field(seed, FIELD),
+                    FIELD,
+                    SimilarityTransform::IDENTITY,
+                )
+            };
+            let (reference, other) = (field(seed * 101), field(seed * 7_919));
+            let mut across = AcrossBinning::new(&reference, &gpu);
+            for channel in [other.binned(2).unwrap(), other] {
+                for (coarser, factor) in across.attempts(&channel) {
+                    let found = across.register(&channel, coarser, factor);
+                    assert!(found.is_none(), "{coarser:?} {factor}: {found:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_size_of_the_stacks_sets_which_binning_is_tried_first() {
+        let gpu = GpuOptions::cpu();
+        let blank =
+            |width, height| LinearImage::new(width, height, 1, vec![0.0; width * height]).unwrap();
+        let reference = blank(400, 300);
+        let first =
+            |width, height| AcrossBinning::new(&reference, &gpu).attempts(&blank(width, height))[0];
+        assert_eq!(first(200, 150), (Coarser::Channel, 2));
+        assert_eq!(first(133, 100), (Coarser::Channel, 3));
+        assert_eq!(first(1600, 1200), (Coarser::Reference, 4));
+        assert_eq!(
+            AcrossBinning::new(&reference, &gpu)
+                .attempts(&blank(200, 150))
+                .len(),
+            6
+        );
+    }
+
+    #[test]
+    fn a_stopped_registration_tries_no_further_binning() {
+        let stars = star_field(99, FIELD);
+        let reference = draw(&stars, FIELD, SimilarityTransform::IDENTITY);
+        let other = draw(
+            &star_field(4_242, FIELD),
+            FIELD,
+            SimilarityTransform::IDENTITY,
+        );
+        let mut heard = 0;
+        let error = register_channels(
+            (StackColorRole::Ha, &reference),
+            &[(StackColorRole::Oiii, &other)],
+            &GpuOptions::cpu(),
+            |_, event| match event {
+                RegistrationEvent::Registering => {
+                    heard += 1;
+                    if heard == 2 {
+                        Err("stopped".to_string())
+                    } else {
+                        Ok(())
+                    }
+                }
+                _ => Ok(()),
+            },
+        )
+        .unwrap_err();
+        assert_eq!((error.as_str(), heard), ("stopped", 2));
+    }
+
+    #[test]
+    fn a_channel_placed_on_a_coarser_grid_averages_its_pixels() {
+        // Alternating columns: their mean is 0.5, and a plain resample at
+        // half the scale can read one kind of column alone.
+        let (width, height) = (64, 48);
+        let striped = LinearImage::new(
+            width,
+            height,
+            1,
+            (0..width * height)
+                .map(|index| ((index % width / 2) % 2) as f32)
+                .collect(),
+        )
+        .unwrap();
+        let placed = resample_onto(&striped, (16, 12), bin(4), &GpuOptions::cpu()).unwrap();
+        assert_eq!((placed.width, placed.height), (16, 12));
+        assert!(
+            placed.data.iter().all(|value| (value - 0.5).abs() < 1.0e-6),
+            "{:?}",
+            &placed.data[..16]
+        );
     }
 }

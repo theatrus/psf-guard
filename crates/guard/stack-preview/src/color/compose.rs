@@ -10,7 +10,7 @@ use super::calibrate::{
     ChannelGrid, StretchedComposition, RGB_ROLES,
 };
 use super::inputs::{
-    load_cached_color_input_manifest, load_source_frame, store_cached_color_inputs,
+    largest_source, load_cached_color_input_manifest, load_source_frame, store_cached_color_inputs,
 };
 use super::prepare::reference_role;
 use super::progress::{render_progress_label, render_progress_phase, ColorProgressTracker};
@@ -204,10 +204,17 @@ pub(super) fn compose_color<S: StackHost>(
         }
     });
     let pixels = reference.image.pixel_count();
+    // Each source keeps its own size until it is on the reference's grid, and
+    // the first steps run on it there. A binned reference is the smaller one.
+    let largest = if reused_inputs {
+        pixels
+    } else {
+        largest_source(stack_root, &job.sources).max(pixels)
+    };
     let memory =
-        color_memory_plan(state.as_ref(), job, stack_root, reused_inputs, plans).estimate(pixels);
+        color_memory_plan(state.as_ref(), job, stack_root, reused_inputs, plans).estimate(largest);
     tracing::info!(
-        "Stack color {}: {} MiB estimated, {} bytes a pixel for {} channel(s) of {pixels} pixels; largest step: {}",
+        "Stack color {}: {} MiB estimated, {} bytes a pixel for {} channel(s) of up to {largest} pixels; largest step: {}",
         job.job_id,
         memory.bytes / (1024 * 1024),
         memory.bytes_per_pixel,

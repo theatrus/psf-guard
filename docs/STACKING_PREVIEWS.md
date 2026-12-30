@@ -3303,12 +3303,29 @@ PSF Guard prepares the channels of a color preview in this order:
 1. Load each channel's stack.
 2. Measure how each channel registers onto the reference stack: R for RGB, L
    for LRGB, or H-alpha for narrowband. The measurement uses the stacks as
-   they came, so no tool setting changes it.
+   they came, so no tool setting changes it. The channels can have
+   [different binning](#combine-channels-of-different-binning).
 3. Run each channel's deconvolution and RC-Astro steps on its own stack, the
    same way and in the same cache as its channel card.
 4. Fit and correct each channel's background.
 5. Resample each channel onto the reference with the transform from step 2.
 6. Normalize each channel, apply its stretches, and compose.
+
+### Combine channels of different binning
+
+You can combine channels captured with the same telescope at different
+binning, such as 1×1 H-alpha and SII with 2×2 OIII, or 1×1 L with 2×2 RGB.
+Build the color preview as usual. PSF Guard matches the stars with the finer
+channel binned 2, 3 or 4 times, then resamples the other channels onto the
+reference stack. The same applies to a channel stacked with 2× drizzle beside
+one without it.
+
+The color preview has the reference stack's pixel size: R for RGB, L for LRGB,
+or H-alpha for narrowband. If that channel is the binned one, the other
+channels are binned to match it. For a full-size picture, capture the
+reference channel at 1×1, or rebuild its stack with 2× drizzle.
+
+### Correct the background
 
 PSF Guard uses `seiza-background` to fit and correct each
 linear channel independently. Background extraction is enabled for new UI
