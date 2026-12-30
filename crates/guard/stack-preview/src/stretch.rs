@@ -571,8 +571,10 @@ struct ProcessingSelection {
     #[serde(default)]
     source: Option<ProcessingSource>,
     /// The previous revision's processing, carried to this one when its
-    /// stack refreshed. Its result shows until the server has run the same
-    /// request here; once a revision has carried, it never carries again.
+    /// stack refreshed, or the default View setup, given to a channel's
+    /// first stack. A previous result shows until the server has run the
+    /// same request here; once a revision has carried, it never carries
+    /// again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     carried: Option<CarriedProcessing>,
 }
@@ -592,9 +594,15 @@ pub(super) enum CarryState {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct CarriedProcessing {
-    /// The previous revision's result, shown meanwhile.
+    /// The previous revision's result, shown meanwhile. Empty, as
+    /// `from_revision` is, for the default View setup: versions that do not
+    /// know `default_setup` can read the file and find no result to show.
     from_stretch_id: String,
     from_revision: String,
+    /// Set when the processing is the default View setup's rather than a
+    /// previous revision's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default_setup: Option<DefaultSetupRequest>,
     state: CarryState,
     /// Carried from a build a person started: the re-apply is theirs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -604,6 +612,32 @@ struct CarriedProcessing {
     run_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+}
+
+/// The default View setup as it was when a channel's first stack got it.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct DefaultSetupRequest {
+    name: String,
+    request: StackViewProcessingRequest,
+}
+
+/// The default View setup being applied to a channel's first stack, for the
+/// card. Left out once the stack has the setup's result, or a person stopped
+/// it or applied processing of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, ts_rs::TS)]
+#[ts(rename = "StackDefaultSetup")]
+pub struct DefaultSetupStatus {
+    /// The setup's name.
+    pub name: String,
+    pub state: ReprocessingState,
+    /// The run's `job_id` in `GET /api/stack-activity`, once it is queued.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_id: Option<String>,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
 }
 
 /// How a carried result's re-apply stands, for the card.
@@ -1698,10 +1732,75 @@ fn claim_carry(
     Ok(true)
 }
 
+/// Whether a revision has processing of its own, or was given some once
+/// before: nothing is carried to it then.
+fn has_carried_or_own(selection: &ProcessingSelection) -> bool {
+    selection.selected.is_some() || !selection.requested.is_empty() || selection.carried.is_some()
+}
+
+/// Give a channel's first stack the default View setup, unless the stack
+/// has processing of its own or was given some before. Returns whether the
+/// setup is to run.
+pub(super) fn carry_default_setup(
+    stack_root: &FsPath,
+    source_key: &str,
+    source_revision: &str,
+    setup: &crate::processing_setups::DefaultViewSetup,
+    personal: bool,
+) -> Result<bool, String> {
+    let _guard = SELECTION_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = selection_path(stack_root, source_key, source_revision);
+    if read_selection(&path).is_some_and(|selection| has_carried_or_own(&selection)) {
+        return Ok(false);
+    }
+    let default_setup = DefaultSetupRequest {
+        name: setup.name.clone(),
+        request: setup.request.clone(),
+    };
+    write_json_atomic(
+        &path,
+        &default_selection(source_key, source_revision, default_setup, personal),
+    )?;
+    Ok(true)
+}
+
+/// The selection of a stack that waits for the default View setup.
+fn default_selection(
+    source_key: &str,
+    source_revision: &str,
+    default_setup: DefaultSetupRequest,
+    personal: bool,
+) -> ProcessingSelection {
+    ProcessingSelection {
+        source: Some(ProcessingSource {
+            key: source_key.into(),
+            revision: source_revision.into(),
+        }),
+        carried: Some(CarriedProcessing {
+            from_stretch_id: String::new(),
+            from_revision: String::new(),
+            default_setup: Some(default_setup),
+            state: CarryState::Waiting,
+            personal,
+            run_id: None,
+            error: None,
+        }),
+        ..ProcessingSelection::default()
+    }
+}
+
+/// Processing given to a new revision, to run on it.
+pub(super) struct CarriedRequest {
+    pub request: StackViewProcessingRequest,
+    /// The default View setup's name, when the processing is that setup's.
+    pub default_setup: Option<String>,
+}
+
 /// Carry the processing a stack's previous revision shows to its new
 /// revision, unless the new revision already has processing of its own or
-/// has carried once before. Returns the request to run again and the result
-/// shown meanwhile.
+/// has carried once before. The default View setup moves on too when the
+/// previous revision still waited for it. With `reapply` off, only the
+/// setup does. Returns the request to run.
 pub(super) fn carry_processing(
     stack_root: &FsPath,
     previous_key: &str,
@@ -1709,14 +1808,11 @@ pub(super) fn carry_processing(
     current_key: &str,
     current_revision: &str,
     personal: bool,
-) -> Result<Option<(StackViewProcessingRequest, String)>, String> {
+    reapply: bool,
+) -> Result<Option<CarriedRequest>, String> {
     let _guard = SELECTION_LOCK.lock().map_err(|error| error.to_string())?;
     let current_path = selection_path(stack_root, current_key, current_revision);
-    if let Some(current) = read_selection(&current_path)
-        && (current.selected.is_some()
-            || !current.requested.is_empty()
-            || current.carried.is_some())
-    {
+    if read_selection(&current_path).is_some_and(|current| has_carried_or_own(&current)) {
         return Ok(None);
     }
     let Some(previous) =
@@ -1724,6 +1820,29 @@ pub(super) fn carry_processing(
     else {
         return Ok(None);
     };
+    if previous.selected.is_none()
+        && let Some(carried) = &previous.carried
+        && carried.state != CarryState::Stopped
+        && let Some(default_setup) = &carried.default_setup
+    {
+        let carried = CarriedRequest {
+            request: default_setup.request.clone(),
+            default_setup: Some(default_setup.name.clone()),
+        };
+        write_json_atomic(
+            &current_path,
+            &default_selection(
+                current_key,
+                current_revision,
+                default_setup.clone(),
+                personal,
+            ),
+        )?;
+        return Ok(Some(carried));
+    }
+    if !reapply {
+        return Ok(None);
+    }
     // What the previous card shows: its own result, or one it carried and
     // has not replaced yet.
     let shown = previous.selected.or_else(|| {
@@ -1752,6 +1871,7 @@ pub(super) fn carry_processing(
             carried: Some(CarriedProcessing {
                 from_stretch_id: shown.clone(),
                 from_revision: previous_revision.into(),
+                default_setup: None,
                 state: CarryState::Waiting,
                 personal,
                 run_id: None,
@@ -1759,7 +1879,10 @@ pub(super) fn carry_processing(
             }),
         },
     )?;
-    Ok(Some((request, shown)))
+    Ok(Some(CarriedRequest {
+        request,
+        default_setup: None,
+    }))
 }
 
 /// Change what a revision's carried result says. Nothing to change is no
@@ -1831,6 +1954,8 @@ pub(super) struct WaitingCarry {
     pub revision: String,
     pub request: StackViewProcessingRequest,
     pub personal: bool,
+    /// The default View setup's name, when the processing is that setup's.
+    pub default_setup: Option<String>,
 }
 
 pub(super) fn waiting_carries(stack_root: &FsPath) -> Vec<WaitingCarry> {
@@ -1848,15 +1973,35 @@ pub(super) fn waiting_carries(stack_root: &FsPath) -> Vec<WaitingCarry> {
             let carried = selection.carried?;
             let source = selection.source?;
             (carried.state == CarryState::Waiting).then_some(())?;
-            let request = read_cached_manifest(stack_root, &carried.from_stretch_id)?.request?;
+            let (request, default_setup) = match carried.default_setup {
+                Some(setup) => (setup.request, Some(setup.name)),
+                None => (
+                    read_cached_manifest(stack_root, &carried.from_stretch_id)?.request?,
+                    None,
+                ),
+            };
             Some(WaitingCarry {
                 key: source.key,
                 revision: source.revision,
                 request,
                 personal: carried.personal,
+                default_setup,
             })
         })
         .collect()
+}
+
+/// The name of the default View setup a revision waits for, when it waits
+/// for one.
+pub(super) fn waiting_default_setup(
+    stack_root: &FsPath,
+    source_key: &str,
+    source_revision: &str,
+) -> Option<String> {
+    pending_carry(stack_root, source_key, source_revision)
+        .ok()??
+        .default_setup
+        .map(|setup| setup.name)
 }
 
 /// Whether a revision's carried processing still waits on this run: the run
@@ -1891,18 +2036,7 @@ pub(super) fn selected_or_carried<S: StackHost>(
     let Some((carried, mut shown)) = shown_carry(stack_root, source_key, source_revision)? else {
         return Ok(None);
     };
-    let state = match carried.state {
-        CarryState::Failed => ReprocessingState::Failed,
-        _ => match carried
-            .run_id
-            .as_deref()
-            .and_then(|run_id| manager.processing_state(run_id))
-        {
-            Some(super::StackJobState::Running) => ReprocessingState::Running,
-            Some(super::StackJobState::Queued) => ReprocessingState::Queued,
-            _ => ReprocessingState::Waiting,
-        },
-    };
+    let state = carry_progress(manager, &carried);
     shown.reprocessing = Some(Reprocessing {
         state,
         from_revision: carried.from_revision,
@@ -1910,6 +2044,59 @@ pub(super) fn selected_or_carried<S: StackHost>(
         error: carried.error,
     });
     Ok(Some(shown))
+}
+
+/// How far the run a carry waits for is.
+fn carry_progress<S: StackHost>(
+    manager: &super::StackPreviewManager<S>,
+    carried: &CarriedProcessing,
+) -> ReprocessingState {
+    if carried.state == CarryState::Failed {
+        return ReprocessingState::Failed;
+    }
+    match carried
+        .run_id
+        .as_deref()
+        .and_then(|run_id| manager.processing_state(run_id))
+    {
+        Some(super::StackJobState::Running) => ReprocessingState::Running,
+        Some(super::StackJobState::Queued) => ReprocessingState::Queued,
+        _ => ReprocessingState::Waiting,
+    }
+}
+
+/// What a revision was given and has no result of its own for yet. `None`
+/// when that was stopped, or a result is selected.
+fn pending_carry(
+    stack_root: &FsPath,
+    source_key: &str,
+    source_revision: &str,
+) -> Result<Option<CarriedProcessing>, String> {
+    let _guard = SELECTION_LOCK.lock().map_err(|error| error.to_string())?;
+    Ok(
+        read_selection(&selection_path(stack_root, source_key, source_revision))
+            .filter(|selection| selection.selected.is_none())
+            .and_then(|selection| selection.carried)
+            .filter(|carried| carried.state != CarryState::Stopped),
+    )
+}
+
+/// The default View setup being applied to this revision, or the reason it
+/// failed.
+pub(super) fn default_setup_status<S: StackHost>(
+    manager: &super::StackPreviewManager<S>,
+    stack_root: &FsPath,
+    source_key: &str,
+    source_revision: &str,
+) -> Option<DefaultSetupStatus> {
+    let carried = pending_carry(stack_root, source_key, source_revision).ok()??;
+    let state = carry_progress(manager, &carried);
+    Some(DefaultSetupStatus {
+        name: carried.default_setup?.name,
+        state,
+        run_id: carried.run_id,
+        error: carried.error,
+    })
 }
 
 /// The key a mono stack group's processing selection is filed under: one
@@ -1926,23 +2113,18 @@ fn shown_carry(
     source_key: &str,
     source_revision: &str,
 ) -> Result<Option<(CarriedProcessing, StackStretchPreview)>, AppError> {
-    let carried = {
-        let _guard = SELECTION_LOCK
-            .lock()
-            .map_err(|error| AppError::InternalError(error.to_string()))?;
-        read_selection(&selection_path(stack_root, source_key, source_revision))
-            .and_then(|selection| selection.carried)
-    };
-    Ok(carried
-        .filter(|carried| carried.state != CarryState::Stopped)
-        .and_then(|carried| {
-            read_cached_manifest(stack_root, &carried.from_stretch_id).map(|shown| (carried, shown))
-        }))
+    let carried = pending_carry(stack_root, source_key, source_revision)
+        .map_err(AppError::InternalError)?
+        .filter(|carried| carried.default_setup.is_none());
+    Ok(carried.and_then(|carried| {
+        read_cached_manifest(stack_root, &carried.from_stretch_id).map(|shown| (carried, shown))
+    }))
 }
 
 /// The view processing a stack's card shows for this revision: the selected
 /// result's request, or the carried result's while its re-apply is
-/// pending. `None` when the card shows no processing. A color build that
+/// pending, or the default View setup's while that is to run. `None` when
+/// the card shows no processing. A color build that
 /// follows the channel cards takes each input's deconvolution and RC-Astro
 /// steps from here.
 pub(super) fn applied_request(
@@ -1952,6 +2134,13 @@ pub(super) fn applied_request(
 ) -> Result<Option<StackViewProcessingRequest>, AppError> {
     if let Some(selected) = selected_processing(stack_root, source_key, source_revision)? {
         return Ok(selected.request);
+    }
+    let waiting_default = pending_carry(stack_root, source_key, source_revision)
+        .map_err(AppError::InternalError)?
+        .filter(|carried| carried.state == CarryState::Waiting)
+        .and_then(|carried| carried.default_setup);
+    if let Some(default_setup) = waiting_default {
+        return Ok(Some(default_setup.request));
     }
     Ok(shown_carry(stack_root, source_key, source_revision)?.and_then(|(_, shown)| shown.request))
 }

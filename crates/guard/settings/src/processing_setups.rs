@@ -49,6 +49,10 @@ pub struct ProcessingSetupsResponse {
     /// The pipeline new color previews start from, with a stretch for every
     /// channel: the marked setup's, or the built-in one.
     pub default_color_processing: StackColorProcessing,
+    /// The View setup a channel's first stack gets its processing from.
+    /// Null when no View setup is marked, and new stacks show the automatic
+    /// stretch.
+    pub default_view: Option<String>,
 }
 
 impl ProcessingSetupsResponse {
@@ -59,6 +63,9 @@ impl ProcessingSetupsResponse {
                 .default_color_setup()
                 .map(|setup| setup.name.clone()),
             default_color_processing: default_color_processing_in(&registry),
+            default_view: registry
+                .default_view_setup()
+                .map(|setup| setup.name.clone()),
             setups: registry.setups,
         }
     }
@@ -188,8 +195,9 @@ pub async fn delete_setup<H: SetupsHost>(
     ))))
 }
 
-/// PUT /api/processing-setups/{name}/default — make a Color setup the one
-/// new color previews start from, a person's and automatic ones alike.
+/// PUT /api/processing-setups/{name}/default — make a setup the default of
+/// its kind: a Color setup for new color previews, a View setup for new
+/// channel stacks. Both hold for a person's builds and automatic ones alike.
 pub async fn mark_default_setup<H: SetupsHost>(
     State(state): State<Arc<H>>,
     Path(name): Path<String>,
@@ -203,8 +211,31 @@ pub async fn mark_default_setup<H: SetupsHost>(
         )));
     }
     registry
-        .mark_default_color(&name)
+        .mark_default(&name)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    save_registry(&registry, &path)?;
+    Ok(Json(ApiResponse::success(ProcessingSetupsResponse::of(
+        registry,
+    ))))
+}
+
+/// DELETE /api/processing-setups/{name}/default — stop using a View setup
+/// for new channel stacks.
+pub async fn clear_default_setup<H: SetupsHost>(
+    State(state): State<Arc<H>>,
+    Path(name): Path<String>,
+) -> Result<Json<ApiResponse<ProcessingSetupsResponse>>, AppError> {
+    let path = setups_path(&*state)?;
+    let _guard = state.setups_lock().lock().unwrap();
+    let mut registry = load_registry(&path)?;
+    if !registry
+        .clear_default(&name)
+        .map_err(|error| AppError::Conflict(error.to_string()))?
+    {
+        return Err(AppError::NotFoundMessage(format!(
+            "No default processing setup is named {name}"
+        )));
+    }
     save_registry(&registry, &path)?;
     Ok(Json(ApiResponse::success(ProcessingSetupsResponse::of(
         registry,
@@ -400,8 +431,34 @@ mod tests {
         .await
         .unwrap();
 
-        let refused = mark_default_setup(State(Arc::clone(&state)), Path("Bright".into())).await;
-        assert!(matches!(refused, Err(AppError::BadRequest(_))));
+        // A View setup is the default for new stacks, and leaves the Color
+        // default alone.
+        assert!(StackHost::default_view_setup(&*state).is_none());
+        let marked = mark_default_setup(State(Arc::clone(&state)), Path("bright".into()))
+            .await
+            .unwrap()
+            .0
+            .data
+            .unwrap();
+        assert_eq!(marked.default_view.as_deref(), Some("Bright"));
+        assert_eq!(marked.default_color.as_deref(), Some("Default"));
+        assert_eq!(
+            StackHost::default_view_setup(&*state).unwrap().name,
+            "Bright"
+        );
+        let cleared = clear_default_setup(State(Arc::clone(&state)), Path("Bright".into()))
+            .await
+            .unwrap()
+            .0
+            .data
+            .unwrap();
+        assert_eq!(cleared.default_view, None);
+        assert!(StackHost::default_view_setup(&*state).is_none());
+        let again = clear_default_setup(State(Arc::clone(&state)), Path("Bright".into())).await;
+        assert!(matches!(again, Err(AppError::NotFoundMessage(_))));
+        let color = clear_default_setup(State(Arc::clone(&state)), Path("Default".into())).await;
+        assert!(matches!(color, Err(AppError::Conflict(_))));
+
         let missing = mark_default_setup(State(Arc::clone(&state)), Path("Absent".into())).await;
         assert!(matches!(missing, Err(AppError::NotFoundMessage(_))));
 

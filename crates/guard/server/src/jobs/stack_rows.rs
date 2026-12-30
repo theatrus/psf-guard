@@ -281,8 +281,9 @@ pub(super) fn waiting_refresh_row(refresh: &ScheduledRefreshView) -> JobRow {
     .automatic(true)
 }
 
-/// A re-apply waiting for its turn: automatic after a refresh, the
-/// person's own after a build they started.
+/// A re-apply, or the default View setup for a channel's first stack,
+/// waiting for its turn: automatic after a refresh, the person's own after a
+/// build they started.
 pub(super) fn waiting_reapply_row(reapply: &WaitingReapplyView) -> JobRow {
     JobRow {
         detail: waiting_detail(reapply.waiting_for.as_deref(), ""),
@@ -299,7 +300,11 @@ pub(super) fn waiting_reapply_row(reapply: &WaitingReapplyView) -> JobRow {
                 reapply.database_id, reapply.project_id, reapply.label
             ),
             RowKind::Processing,
-            "Re-applying processing",
+            if reapply.default_setup.is_some() {
+                "Applying the default setup"
+            } else {
+                "Re-applying processing"
+            },
             &reapply.label,
         )
     }

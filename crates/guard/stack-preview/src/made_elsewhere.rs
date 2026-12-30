@@ -115,6 +115,7 @@ impl OutsideStack {
         )?;
         let [group] = <[StackGroupStatus; 1]>::try_from(job.groups).expect("one stack");
         Ok(LatestStackPreviewGroup {
+            default_setup: None,
             job_id: job.job_id,
             artifact_revision: job.artifact_revision,
             accepted_only: job.accepted_only,

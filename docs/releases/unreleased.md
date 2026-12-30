@@ -6,6 +6,12 @@
 
 ## Changes
 
+- Process new channel stacks automatically: save a **View processing** setup,
+  then click **Make default** in **Settings → Presets → Processing setups**.
+  PSF Guard applies it the first time each channel is stacked. Existing
+  stacks keep their processing.
+  [Choose a default setup](../STACKING_PREVIEWS.md#default-view-processing-setup).
+
 - Color previews and PSF Studio can combine
   [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),
   such as 1×1 H-alpha with 2×2 OIII.

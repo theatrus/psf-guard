@@ -595,6 +595,12 @@ pub struct LatestStackPreviewGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub osc: Option<osc_bands::OscBandSource>,
+    /// The default View setup being applied to this stack, or why that
+    /// failed. The server works it out for each answer; the index on disk
+    /// leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_setup: Option<stretch::DefaultSetupStatus>,
     pub group: StackGroupStatus,
 }
 
@@ -858,7 +864,8 @@ pub struct ScheduledRefreshView {
     pub waiting_for: Option<String>,
 }
 
-/// Processing re-applied to a refreshed stack, waiting for its turn.
+/// Processing re-applied to a refreshed stack, or the default View setup for
+/// a channel's first stack, waiting for its turn.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "WaitingReapply")]
 pub struct WaitingReapplyView {
@@ -873,6 +880,10 @@ pub struct WaitingReapplyView {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<_>")]
     pub personal: bool,
+    /// The default View setup's name, when it is that setup that waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_setup: Option<String>,
     /// What it waits for, in words that fit "Waiting for …".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1896,8 +1907,12 @@ pub(crate) fn persist_latest_and_reapply<S: StackHost>(
         .begin_publishing(&ctx.catalog().id, job.project_id);
     let CardChanges {
         moved,
+        first,
         other_stacks,
     } = state.stack_previews().persist_latest(ctx, job)?;
+    // Before the split, which can take seconds: a page that reads the new
+    // card must find the default View setup it waits for.
+    reapply::after_first_build(state, ctx, job.project_id, first, personal);
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
     // for a project with no such stack.
@@ -2128,6 +2143,12 @@ pub async fn get_latest_stack_previews<S: StackHost>(
         // A one-shot-color stack's calibrated preview goes out of date with a
         // new solve or Gaia catalog; a mono stack's never does.
         for entry in &mut latest.groups {
+            entry.default_setup = stretch::default_setup_status(
+                state.stack_previews(),
+                catalog.catalog().stack_root.as_path(),
+                &stretch::mono_source_key(&entry.job_id, entry.group.index),
+                &entry.artifact_revision,
+            );
             let group = &mut entry.group;
             group.color_calibration_outdated = preview_calibration_outdated(group, || {
                 osc_calibration_source(
@@ -2760,6 +2781,8 @@ type MovedCards = Vec<(LatestStackPreviewGroup, LatestStackPreviewGroup)>;
 #[derive(Default)]
 struct CardChanges {
     moved: MovedCards,
+    /// The cards of channels that had none before.
+    first: Vec<LatestStackPreviewGroup>,
     /// Whether the cards show other stacks than before: a card moved, or one
     /// was added or removed.
     other_stacks: bool,
@@ -2870,6 +2893,7 @@ fn persist_latest_groups_locked(
     }
 
     let mut moved = Vec::new();
+    let mut first = Vec::new();
     for group in ready {
         let replacement = LatestStackPreviewGroup {
             job_id: job.job_id.clone(),
@@ -2882,6 +2906,7 @@ fn persist_latest_groups_locked(
             method: job.method,
             wbpp: None,
             osc: None,
+            default_setup: None,
             group,
         };
         if let Some(existing) = latest.groups.iter_mut().find(|existing| {
@@ -2897,6 +2922,7 @@ fn persist_latest_groups_locked(
             }
             *existing = replacement;
         } else {
+            first.push(replacement.clone());
             latest.groups.push(replacement);
         }
     }
@@ -2920,6 +2946,7 @@ fn persist_latest_groups_locked(
     std::fs::rename(&temporary, path).map_err(|error| error.to_string())?;
     Ok(CardChanges {
         moved,
+        first,
         other_stacks: stacks_shown(&latest) != shown_before,
     })
 }

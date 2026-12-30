@@ -630,6 +630,7 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_studio_core::tools::deconvolution::StackDeconvolutionResult>(),
             declaration::<psf_guard_stack_preview::stretch::StackStretchPreview>(),
             declaration::<psf_guard_stack_preview::stretch::Reprocessing>(),
+            declaration::<psf_guard_stack_preview::stretch::DefaultSetupStatus>(),
             declaration::<psf_guard_stack_preview::color::StackColorSource>(),
             declaration::<psf_guard_stack_preview::color::StackColorSourceRef>(),
             declaration::<psf_guard_stack_preview::color::emission::ContinuumLineResult>(),

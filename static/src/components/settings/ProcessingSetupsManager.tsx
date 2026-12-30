@@ -8,6 +8,8 @@ import { useAccess } from '../../auth/access';
 import { formatRelativeTime } from '../../utils/relativeTime';
 
 const kindLabels = { view: 'View processing', color: 'Color pipeline' } as const;
+/** What the default setup of each kind is for. */
+const defaultFor = { view: 'new stacks', color: 'new color previews' } as const;
 
 /** The seeded default Color setup as PSF Guard added it: it has no times
  *  until someone saves over it. */
@@ -17,7 +19,7 @@ function untouchedSeed(setup: ProcessingSetup): boolean {
 
 /**
  * The management side of named processing setups, in Settings: the full list
- * across both editors, the default Color setup, deletion, and moving the
+ * across both editors, the default of each kind, deletion, and moving the
  * collection between installs. Saving and applying stay in the processing
  * editors, next to the parameters they capture.
  */
@@ -33,9 +35,12 @@ export default function ProcessingSetupsManager() {
   // The seeded default nobody edited is the built-in pipeline every install
   // has, so Export all leaves it out.
   const exportable = list.filter((setup) => !untouchedSeed(setup));
-  const defaultColor = setups.data?.default_color ?? null;
+  const defaults = {
+    color: setups.data?.default_color ?? null,
+    view: setups.data?.default_view ?? null,
+  };
   const isDefault = (setup: ProcessingSetup) =>
-    setup.kind === 'color' && defaultColor?.toLowerCase() === setup.name.toLowerCase();
+    defaults[setup.kind]?.toLowerCase() === setup.name.toLowerCase();
 
   const report = (message: string) => {
     setError(null);
@@ -56,12 +61,22 @@ export default function ProcessingSetupsManager() {
     onError: (cause) => fail(cause, 'Deleting the setup failed'),
   });
   const markDefault = useMutation({
-    mutationFn: (name: string) => apiClient.markDefaultColorSetup(name),
-    onSuccess: (_, name) => {
+    mutationFn: (setup: ProcessingSetup) => apiClient.markDefaultSetup(setup.name),
+    onSuccess: (_, setup) => {
       refresh();
-      report(`New color previews now start from “${name}”`);
+      report(setup.kind === 'color'
+        ? `New color previews now start from “${setup.name}”`
+        : `New stacks now get the processing of “${setup.name}”`);
     },
     onError: (cause) => fail(cause, 'Marking the default setup failed'),
+  });
+  const clearDefault = useMutation({
+    mutationFn: (name: string) => apiClient.clearDefaultSetup(name),
+    onSuccess: () => {
+      refresh();
+      report('New stacks now show the automatic stretch');
+    },
+    onError: (cause) => fail(cause, 'Clearing the default setup failed'),
   });
   const importSetups = useMutation({
     mutationFn: (document: ProcessingSetupsFile) =>
@@ -117,7 +132,8 @@ export default function ProcessingSetupsManager() {
     }
   };
 
-  const busy = remove.isPending || importSetups.isPending || markDefault.isPending;
+  const busy = remove.isPending || importSetups.isPending || markDefault.isPending
+    || clearDefault.isPending;
 
   return (
     <div className="settings-section processing-setups-manager">
@@ -136,8 +152,13 @@ export default function ProcessingSetupsManager() {
             the first color preview an automatic refresh composes for a
             target. To change that pipeline, apply the setup on a color card,
             edit it, and save it under the same name, or make another Color
-            setup the default. The default setup cannot be deleted until
+            setup the default. The default Color setup cannot be deleted until
             another one is the default.
+          </p>
+          <p>
+            You can also make a View processing setup the default. PSF Guard
+            applies it when a channel is stacked for the first time. Existing
+            stacks keep their processing.
           </p>
         </div>
         <div className="processing-setups-manager-actions">
@@ -200,7 +221,7 @@ export default function ProcessingSetupsManager() {
                   {setup.name}
                   {isDefault(setup) && (
                     <span className="processing-setups-default">
-                      Default for new color previews
+                      Default for {defaultFor[setup.kind]}
                     </span>
                   )}
                 </td>
@@ -211,15 +232,26 @@ export default function ProcessingSetupsManager() {
                     : formatRelativeTime(setup.updated_unix_seconds)}
                 </td>
                 <td className="processing-setups-row-actions">
-                  {access.canWrite && setup.kind === 'color' && !isDefault(setup) && (
+                  {access.canWrite && !isDefault(setup) && (
                     <button
                       type="button"
                       className="browse-button"
                       disabled={busy}
-                      aria-label={`Make “${setup.name}” the default for new color previews`}
-                      onClick={() => markDefault.mutate(setup.name)}
+                      aria-label={`Make “${setup.name}” the default for ${defaultFor[setup.kind]}`}
+                      onClick={() => markDefault.mutate(setup)}
                     >
                       Make default
+                    </button>
+                  )}
+                  {access.canWrite && setup.kind === 'view' && isDefault(setup) && (
+                    <button
+                      type="button"
+                      className="browse-button"
+                      disabled={busy}
+                      aria-label={`Stop using “${setup.name}” as the default for new stacks`}
+                      onClick={() => clearDefault.mutate(setup.name)}
+                    >
+                      Clear default
                     </button>
                   )}
                   <button
@@ -234,8 +266,8 @@ export default function ProcessingSetupsManager() {
                     <button
                       type="button"
                       className="remove-button"
-                      disabled={busy || isDefault(setup)}
-                      title={isDefault(setup)
+                      disabled={busy || (setup.kind === 'color' && isDefault(setup))}
+                      title={setup.kind === 'color' && isDefault(setup)
                         ? 'Make another Color setup the default before deleting this one'
                         : undefined}
                       onClick={() => remove.mutate(setup.name)}

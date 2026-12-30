@@ -109,6 +109,7 @@ where
         )
         .route(
             "/processing-setups/{name}/default",
-            put(processing_setups::mark_default_setup::<H>),
+            put(processing_setups::mark_default_setup::<H>)
+                .delete(processing_setups::clear_default_setup::<H>),
         )
 }

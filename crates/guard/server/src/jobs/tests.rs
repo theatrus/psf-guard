@@ -648,8 +648,16 @@ fn a_reapply_after_a_persons_build_is_their_work() {
             "waiting_for": "a stack build",
         }))
         .unwrap(),
+        serde_json::from_value(json!({
+            "database_id": "db-a", "project_id": 3, "target_id": 9, "label": "M44 · R",
+            "default_setup": "Usual",
+        }))
+        .unwrap(),
     ];
     let rows = row_list(&snapshot);
+    assert_eq!(rows[1].title, "Re-applying processing");
+    assert_eq!(rows[2].title, "Applying the default setup");
+    assert_eq!(rows[2].scope, "M44 · R");
     assert_eq!(rows[0].scope, "M44 · G");
     assert_eq!(rows[0].detail, "Waiting for the processing of M44 · R");
     assert!(!rows[0].background);

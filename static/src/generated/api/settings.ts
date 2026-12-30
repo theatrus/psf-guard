@@ -670,6 +670,12 @@ export type ProcessingSetupsDocument = {
    * channel: the marked setup's, or the built-in one.
    */
   default_color_processing: StackColorProcessing;
+  /**
+   * The View setup a channel's first stack gets its processing from.
+   * Null when no View setup is marked, and new stacks show the automatic
+   * stretch.
+   */
+  default_view: string | null;
 };
 
 export type ProcessingSetupsImportResult = {

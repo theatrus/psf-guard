@@ -83,6 +83,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
     )
     .unwrap();
     LatestStackPreviewGroup {
+        default_setup: None,
         job_id,
         artifact_revision: "rev-1".into(),
         accepted_only: false,

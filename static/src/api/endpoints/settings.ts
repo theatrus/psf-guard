@@ -519,13 +519,24 @@ export const settingsApi = {
     return data.data;
   },
 
-  /** Make a Color setup the one new color previews start from. */
-  markDefaultColorSetup: async (name: string): Promise<ProcessingSetupsDocument> => {
+  /** Make a setup the default of its kind: a Color setup for new color
+   *  previews, a View setup for new stacks. */
+  markDefaultSetup: async (name: string): Promise<ProcessingSetupsDocument> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<ProcessingSetupsDocument>>(
       `/processing-setups/${encodeURIComponent(name)}/default`
     );
-    if (!data.data) throw new Error(data.error || 'Failed to mark the default color setup');
+    if (!data.data) throw new Error(data.error || 'Failed to mark the default setup');
+    return data.data;
+  },
+
+  /** Stop applying a View setup to new stacks. */
+  clearDefaultSetup: async (name: string): Promise<ProcessingSetupsDocument> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.delete<ApiResponse<ProcessingSetupsDocument>>(
+      `/processing-setups/${encodeURIComponent(name)}/default`
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to clear the default setup');
     return data.data;
   },
 

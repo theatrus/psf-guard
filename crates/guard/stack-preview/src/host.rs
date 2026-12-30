@@ -44,6 +44,11 @@ pub trait StackHost:
     fn default_color_processing(&self) -> crate::color::StackColorProcessing {
         crate::processing_setups::default_color_processing(self.registry_path().as_deref())
     }
+    /// The View setup a channel's first stack gets its processing from, when
+    /// a person marked one.
+    fn default_view_setup(&self) -> Option<crate::processing_setups::DefaultViewSetup> {
+        crate::processing_setups::default_view_setup(self.registry_path().as_deref())
+    }
 }
 
 /// The server's open catalogs, as stack previews read them.

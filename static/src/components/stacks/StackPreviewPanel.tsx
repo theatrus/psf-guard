@@ -21,6 +21,7 @@ import type {
   StackPreviewJob,
   StackMethod,
   StackScoringSettings,
+  StackDefaultSetup,
   StackStretchPreview,
 } from '../../api/types';
 import StackPreviewInspector, { type FitsDownload } from './StackPreviewInspector';
@@ -44,7 +45,7 @@ import StackColorCalibrationLine from './StackColorCalibrationLine';
 import StackOscChannels from './StackOscChannels';
 import { calibrationOutdated } from './stackCalibrationStale';
 import { isSkyOriented } from './stackOrientation';
-import { carriedLabel, processingRunFor, runProgress } from './stackProcessingLabel';
+import { carriedLabel, defaultSetupLabel, processingRunFor, runProgress } from './stackProcessingLabel';
 import { useAccess } from '../../auth/access';
 import { STACK_ACTIVITY_QUERY_KEY, useStackActivity } from '../../hooks/useStackActivity';
 import { JOBS_QUERY_KEY } from '../../api/jobs';
@@ -209,6 +210,10 @@ const terminalStates = new Set(['completed', 'failed', 'cancelled', 'replaced'])
 
 function stackJobQueryKey(dbId: string, projectId: number, jobId: string | null) {
   return ['db', dbId, 'project', projectId, 'stack-preview', jobId] as const;
+}
+
+function defaultSetupPending(setup: StackDefaultSetup | undefined): boolean {
+  return setup !== undefined && setup.state !== 'failed';
 }
 
 function latestStackQueryKey(dbId: string, projectId: number) {
@@ -483,6 +488,11 @@ export default function StackPreviewPanel({
   const latest = useQuery({
     queryKey: latestStackQueryKey(dbId, projectId),
     queryFn: () => apiClient.getLatestStackPreviews(dbId, projectId),
+    // The default setup runs on the server after a channel's first stack:
+    // look again until it ends.
+    refetchInterval: (query) =>
+      query.state.data?.groups.some((entry) => defaultSetupPending(entry.default_setup))
+        ? 3000 : false,
   });
 
   const {
@@ -781,16 +791,29 @@ export default function StackPreviewPanel({
     [artifactStretchKey(artifact), processingQueries[index]] as const
   ));
 
+  const defaultSetups = useMemo(() => new Map((latest.data?.groups ?? []).flatMap((entry) =>
+    entry.default_setup
+      ? [[`${entry.job_id}:${entry.group.index}:${entry.artifact_revision}`, entry.default_setup] as const]
+      : []
+  )), [latest.data]);
+
   // A processing run a person asked for keeps going on the server when the
   // page closes. When one on a shown channel ends, read that channel's
-  // processing again, as the request that started it would have.
+  // processing again, as the request that started it would have. Do the same
+  // when the default setup of a channel's first stack ends.
   const processingRunChannels = useRef(new Map<string, { jobId: string; groupIndex: number }>());
   useEffect(() => {
     const seen = processingRunChannels.current;
     const runs = new Map<string, { jobId: string; groupIndex: number }>();
     for (const artifact of processingArtifacts) {
       const run = processingRunFor(active, dbId, artifact.jobId, artifact.group.index);
-      if (run) runs.set(run.job_id, { jobId: artifact.jobId, groupIndex: artifact.group.index });
+      const channel = { jobId: artifact.jobId, groupIndex: artifact.group.index };
+      if (run) runs.set(run.job_id, channel);
+      if (defaultSetupPending(defaultSetups.get(
+        `${artifact.jobId}:${artifact.group.index}:${artifact.artifactRevision}`
+      ))) {
+        runs.set(`default-setup:${channel.jobId}:${channel.groupIndex}`, channel);
+      }
     }
     for (const [runId, channel] of seen) {
       if (runs.has(runId)) continue;
@@ -807,7 +830,7 @@ export default function StackPreviewPanel({
       });
     }
     processingRunChannels.current = runs;
-  }, [active, dbId, processingArtifacts, projectId, queryClient]);
+  }, [active, dbId, defaultSetups, processingArtifacts, projectId, queryClient]);
   const stretches: Record<string, StackStretchPreview | undefined> = Object.fromEntries(
     [...processingByArtifact].map(([key, query]) => [key, query.data ?? undefined])
   );
@@ -1178,6 +1201,11 @@ export default function StackPreviewPanel({
                 const stretchKey = artifact ? artifactStretchKey(artifact) : null;
                 const processingQuery = stretchKey ? processingByArtifact.get(stretchKey) : undefined;
                 const appliedStretch = stretchKey ? stretches[stretchKey] : undefined;
+                const defaultSetup = artifact && !appliedStretch
+                  ? defaultSetups.get(
+                    `${artifact.jobId}:${artifact.group.index}:${artifact.artifactRevision}`
+                  )
+                  : undefined;
                 const group = artifact?.group ?? activeGroup;
                 const targetName = current?.targetName ?? group?.target_name ?? 'Unknown target';
                 const filterName = current?.filterName ?? group?.filter_name ?? '';
@@ -1438,6 +1466,18 @@ export default function StackPreviewPanel({
                         {carriedLabel(
                           appliedStretch.reprocessing,
                           active.find((entry) => entry.job_id === appliedStretch.reprocessing?.run_id)
+                        )}
+                      </p>
+                    )}
+                    {defaultSetup && (
+                      <p
+                        className="stack-preview-carried"
+                        role={defaultSetup.state === 'failed' ? 'alert' : 'status'}
+                        data-carried-state={defaultSetup.state}
+                      >
+                        {defaultSetupLabel(
+                          defaultSetup,
+                          active.find((entry) => entry.job_id === defaultSetup.run_id)
                         )}
                       </p>
                     )}

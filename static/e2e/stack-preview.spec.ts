@@ -1859,6 +1859,58 @@ test('shows a processing run asked for before the page opened, then its result',
   await expect.poll(() => savedReads, { timeout: 15_000 }).toBeGreaterThan(readsWhileRunning);
 });
 
+test("processes a channel's first stack with the default View setup, chosen in Settings", async ({
+  page, request,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const saved = await request.post('/api/processing-setups', {
+    data: {
+      name: 'Usual',
+      kind: 'view',
+      settings: {
+        model: { type: 'auto-mtf', target_median: 0.3, shadows_clip: -2.8 },
+        color_strategy: 'linked', deconvolution: null, rc_astro: null,
+      },
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  try {
+    await page.setViewportSize({ width: 1440, height: 1200 });
+    await page.route('**/images/*/preview?*', (route) => route.abort());
+    await page.goto(`/#/stacks?db=${encodeURIComponent(dbId)}&project=1`);
+    await openSettings(page);
+    const settingsModal = page.locator('.tauri-settings .modal-content');
+    await selectSettingsSection(settingsModal, 'setups');
+    const manager = settingsModal.locator('.processing-setups-manager');
+    const usualRow = manager.locator('tbody tr', { hasText: 'Usual' });
+    await usualRow.getByRole('button', {
+      name: 'Make “Usual” the default for new stacks',
+    }).click();
+    await expect(usualRow).toContainText('Default for new stacks');
+    await manager.screenshot({ path: testInfo.outputPath('default-view-setup.png') });
+    await settingsModal.getByRole('button', { name: 'Close settings' }).click();
+
+    const panel = page.locator('.stack-preview-panel');
+    await panel.getByRole('button', { name: 'Build channel', exact: true }).click();
+    await expect(panel.locator('.stack-preview-results')).toHaveAttribute(
+      'data-job-state', 'completed', { timeout: 210_000 }
+    );
+    // Nobody pressed Apply: the server runs the setup on the new stack.
+    await expect(panel.locator('.stack-stretch-controls summary').first())
+      .toContainText('Auto MTF applied', { timeout: 60_000 });
+    await expect(panel.getByRole('img', { name: /stack preview/i }))
+      .toHaveAttribute('src', /\/stack-previews\/stretch\/[a-f0-9]{64}\/preview$/);
+    await expect(panel.locator('.stack-preview-carried')).toHaveCount(0);
+
+    // A setup that is no longer the default stays in the list.
+    const cleared = await request.delete('/api/processing-setups/Usual/default');
+    expect((await cleared.json()).data.default_view).toBeNull();
+  } finally {
+    // The other tests build first stacks too.
+    await request.delete('/api/processing-setups/Usual');
+  }
+});
+
 test('starts a first color preview from the default Color setup, chosen in Settings', async ({
   page, request,
 }, testInfo) => {

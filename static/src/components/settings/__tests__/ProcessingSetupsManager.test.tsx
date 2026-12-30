@@ -7,10 +7,11 @@ import { server } from '../../../test/msw-server';
 import type { ProcessingSetupsDocument } from '../../../api/types';
 import ProcessingSetupsManager from '../ProcessingSetupsManager';
 
-function listing(defaultColor: string): ProcessingSetupsDocument {
+function listing(defaultColor: string, defaultView: string | null = null): ProcessingSetupsDocument {
   return {
     schema_version: 1,
     default_color: defaultColor,
+    default_view: defaultView,
     default_color_processing: {} as ProcessingSetupsDocument['default_color_processing'],
     setups: [
       { name: 'Bright', kind: 'view', settings: {}, created_unix_seconds: 5, updated_unix_seconds: 5 },
@@ -50,8 +51,53 @@ describe('ProcessingSetupsManager', () => {
     expect(within(row('Faint')).getByRole('button', {
       name: 'Make “Faint” the default for new color previews',
     })).toBeEnabled();
-    // A view setup cannot be the default for color previews.
-    expect(within(row('Bright')).queryByRole('button', { name: /default/ })).not.toBeInTheDocument();
+    // A view setup is a default for new stacks instead, and none is at first.
+    expect(within(row('Bright')).queryByText(/^Default for/)).not.toBeInTheDocument();
+    expect(within(row('Bright')).getByRole('button', {
+      name: 'Make “Bright” the default for new stacks',
+    })).toBeEnabled();
+  });
+
+  it('makes a View setup the default for new stacks, and clears it again', async () => {
+    let view: string | null = null;
+    const requests: string[] = [];
+    const answer = () => HttpResponse.json({
+      success: true, data: listing('Default', view), error: null,
+    });
+    server.use(
+      http.get('/api/processing-setups', answer),
+      http.put('/api/processing-setups/:name/default', ({ params }) => {
+        requests.push(`mark ${params.name}`);
+        view = String(params.name);
+        return answer();
+      }),
+      http.delete('/api/processing-setups/:name/default', ({ params }) => {
+        requests.push(`clear ${params.name}`);
+        view = null;
+        return answer();
+      }),
+    );
+    renderManager();
+    await userEvent.click(await screen.findByRole('button', {
+      name: 'Make “Bright” the default for new stacks',
+    }));
+    expect(await screen.findByText('New stacks now get the processing of “Bright”'))
+      .toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(row('Bright')).getByText('Default for new stacks')).toBeInTheDocument()
+    );
+    // Each kind has its own default, and this one can be deleted.
+    expect(within(row('Default')).getByText('Default for new color previews')).toBeInTheDocument();
+    expect(within(row('Bright')).getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    await userEvent.click(within(row('Bright')).getByRole('button', {
+      name: 'Stop using “Bright” as the default for new stacks',
+    }));
+    expect(await screen.findByText('New stacks now show the automatic stretch')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(row('Bright')).queryByText('Default for new stacks')).not.toBeInTheDocument()
+    );
+    expect(requests).toEqual(['mark Bright', 'clear Bright']);
   });
 
   it('marks another Color setup as the default', async () => {

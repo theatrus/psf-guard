@@ -2132,6 +2132,12 @@ export type LatestStackPreviewGroup = {
    * stack.
    */
   osc?: OscBandSource;
+  /**
+   * The default View setup being applied to this stack, or why that
+   * failed. The server works it out for each answer; the index on disk
+   * leaves it out.
+   */
+  default_setup?: StackDefaultSetup;
   group: StackGroupStatus;
 };
 
@@ -2263,7 +2269,8 @@ export type ScheduledRefresh = {
 };
 
 /**
- * Processing re-applied to a refreshed stack, waiting for its turn.
+ * Processing re-applied to a refreshed stack, or the default View setup for
+ * a channel's first stack, waiting for its turn.
  */
 export type WaitingReapply = {
   database_id: string;
@@ -2277,6 +2284,10 @@ export type WaitingReapply = {
    * Following a build a person started: their work, not automatic.
    */
   personal?: boolean;
+  /**
+   * The default View setup's name, when it is that setup that waits.
+   */
+  default_setup?: string;
   /**
    * What it waits for, in words that fit "Waiting for …".
    */
@@ -2397,6 +2408,27 @@ export type StackReprocessing = {
    */
   from_revision: string;
   run_id?: string;
+  error?: string;
+};
+
+/**
+ * The default View setup being applied to a channel's first stack, for the
+ * card. Left out once the stack has the setup's result, or a person stopped
+ * it or applied processing of their own.
+ */
+export type StackDefaultSetup = {
+  /**
+   * The setup's name.
+   */
+  name: string;
+  state: StackReprocessingState;
+  /**
+   * The run's `job_id` in `GET /api/stack-activity`, once it is queued.
+   */
+  run_id?: string;
+  /**
+   * Why it failed.
+   */
   error?: string;
 };
 
