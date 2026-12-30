@@ -136,6 +136,70 @@ fn channels_fused_on_one_canvas_are_not_registered() {
     assert_eq!(built.processed_channels, 3);
 }
 
+/// Green is binned 2×2 and red and blue are 1×1, so the picture is on red's
+/// full-size grid with green's stars on red's.
+#[test]
+fn channels_of_different_binning_are_combined_on_the_reference_grid() {
+    use StackColorRole::{Blue, Green, Red};
+    let cache = tempfile::tempdir().unwrap();
+    let root = cache.path();
+    let state = Arc::new(TestHost::new_for_test(
+        rusqlite::Connection::open_in_memory().unwrap(),
+    ));
+    let (red, green, blue) = ("1".repeat(64), "2".repeat(64), "3".repeat(64));
+    star_stack(root, &red, (0, 0), 100.0, 0);
+    star_stack(root, &green, (3, 2), 110.0, 0);
+    star_stack(root, &blue, (1, 4), 90.0, 0);
+    let path = crate::fits_path(root, &green, 0);
+    let full = psf_studio_core::image_io::open_linear_frame(&path)
+        .unwrap()
+        .image;
+    write_processed_image_fits_f32(&path, &full.binned(2).unwrap(), &[], &[]).unwrap();
+    let sources = vec![
+        channel(Red, "R", &red, false),
+        channel(Green, "G", &green, false),
+        channel(Blue, "B", &blue, false),
+    ];
+    // The memory estimate counts the unbinned stacks, whichever one is the
+    // reference.
+    assert_eq!(largest_source(root, &sources), 512 * 384);
+    assert_eq!(largest_source(root, &sources[1..2]), 256 * 192);
+    let input_id = "e".repeat(64);
+    let built = compose_rgb(
+        &state,
+        root,
+        &sources,
+        extracted(1.0),
+        (&"a".repeat(64), &input_id),
+        &BTreeMap::new(),
+    );
+    let transform = |role| {
+        built
+            .sources
+            .iter()
+            .find(|source| source.role == role)
+            .and_then(|source| source.registration_transform)
+            .unwrap()
+    };
+    assert!((transform(Blue).scale - 1.0).abs() < 0.01);
+    let binned = transform(Green);
+    assert!((binned.scale - 2.0).abs() < 0.01, "{binned:?}");
+    // The pixel of the binned stack over full-size pixels 200 and 201,
+    // which are 3 to the right of red's.
+    let (x, y) = binned.apply(100.0, 100.0);
+    assert!(
+        (x - 197.5).abs() < 0.3 && (y - 198.5).abs() < 0.3,
+        "{x} {y}"
+    );
+    let aligned = |role| {
+        psf_studio_core::image_io::open_linear_frame(color_input_fits_path(root, &input_id, role))
+            .unwrap()
+            .image
+    };
+    let (red, green) = (aligned(Red), aligned(Green));
+    assert_eq!((green.width, green.height), (red.width, red.height));
+}
+
 #[test]
 fn registration_before_background_extraction_finds_a_shift_under_a_steep_gradient() {
     use StackColorRole::{Blue, Green, Red};

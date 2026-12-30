@@ -12,6 +12,10 @@
   stacks keep their processing.
   [Choose a default setup](../STACKING_PREVIEWS.md#default-view-processing-setup).
 
+- Color previews and PSF Studio can combine
+  [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),
+  such as 1×1 H-alpha with 2×2 OIII.
+
 - Choose **View → Advanced query** in the image grid or Sequence to
   [edit your filters as a query](../QUERY.md). Compare frames with the
   median for a filter or find solved images covering a point. Pick fields

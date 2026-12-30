@@ -4138,6 +4138,53 @@ mod tests {
         (at % width, at / width)
     }
 
+    /// Green was binned 2×2 and moved from red, which is 1×1: both planes
+    /// are on red's grid, with the brightest star in one place.
+    #[test]
+    fn a_binned_channel_opens_on_the_unbinned_reference() {
+        let folder = tempfile::tempdir().unwrap();
+        let (red, green) = (
+            folder.path().join("red.fits"),
+            folder.path().join("green.fits"),
+        );
+        let mut unbinned = field((0.0, 0.0), None);
+        let mut moved = field((4.0, 2.0), None);
+        let marked = (241usize, 181usize);
+        for (image, (x, y)) in [
+            (&mut unbinned, marked),
+            (&mut moved, (marked.0 + 4, marked.1 + 2)),
+        ] {
+            let width = image.width;
+            for row in y - 3..=y + 3 {
+                for column in x - 3..=x + 3 {
+                    let square = (row.abs_diff(y).pow(2) + column.abs_diff(x).pow(2)) as f32;
+                    image.data[row * width + column] += 3.0 * (-square / 4.0).exp();
+                }
+            }
+        }
+        write(&red, &unbinned, None);
+        write(&green, &moved.binned(2).unwrap(), None);
+        let channels = [
+            (StackColorRole::Red, red.as_path()),
+            (StackColorRole::Green, green.as_path()),
+        ];
+        let placed = RegisteredChannels::prepare::<crate::prepare::NoTools>(
+            &channels,
+            None,
+            None,
+            &GpuOptions::cpu(),
+        )
+        .unwrap();
+        assert_eq!((placed.shape.width, placed.shape.height), (480, 360));
+        for plane in &placed.planes {
+            let (x, y) = peak(plane, placed.shape.width);
+            assert!(
+                x.abs_diff(marked.0) <= 1 && y.abs_diff(marked.1) <= 1,
+                "the star is at {x}, {y}"
+            );
+        }
+    }
+
     /// Comet stacks another program made record nothing of their comet.
     /// Each nucleus is found in its stack's pixels, the stack is placed by
     /// its channel's star stack, and green's comet, which moved between

@@ -68,20 +68,7 @@ impl OutsideFiles {
     /// The width, height and channels of the stack, from its header. `None`
     /// when the file is away.
     pub fn size(&self) -> Option<(usize, usize, usize)> {
-        let cards = seiza_image_io::read_header(&self.fits).ok()?.cards;
-        let axis = |key: &str| {
-            cards
-                .iter()
-                .find(|(card, _)| card == key)
-                .and_then(|(_, value)| value.as_i64())
-                .and_then(|size| usize::try_from(size).ok())
-                .filter(|size| *size > 0)
-        };
-        Some((
-            axis("NAXIS1")?,
-            axis("NAXIS2")?,
-            axis("NAXIS3").unwrap_or(1),
-        ))
+        fits_size(&self.fits)
     }
 
     /// Removes every file of the stack.
@@ -92,6 +79,25 @@ impl OutsideFiles {
             tracing::warn!("Could not remove {}: {error}", self.folder.display());
         }
     }
+}
+
+/// The width, height and channels of the stack file at `path`, from its
+/// header. `None` when it cannot be read.
+pub(crate) fn fits_size(path: &Path) -> Option<(usize, usize, usize)> {
+    let cards = seiza_image_io::read_header(path).ok()?.cards;
+    let axis = |key: &str| {
+        cards
+            .iter()
+            .find(|(card, _)| card == key)
+            .and_then(|(_, value)| value.as_i64())
+            .and_then(|size| usize::try_from(size).ok())
+            .filter(|size| *size > 0)
+    };
+    Some((
+        axis("NAXIS1")?,
+        axis("NAXIS2")?,
+        axis("NAXIS3").unwrap_or(1),
+    ))
 }
 
 impl OutsideStack {
