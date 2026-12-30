@@ -51,8 +51,16 @@ test('plans without a database survive reload, conflicts, and narrow viewports i
   expect(new URL(page.url().split('#')[1], 'http://test').searchParams.get('db')).toBe('parked-catalog');
   await page.screenshot({ path: testInfo.outputPath('library-plans-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Rename Andromeda survey' }).click();
-  await expect(page.getByLabel('Plan name')).toBeVisible();
+  // The list can still move after the resize and leave a click between two
+  // rows, so click again until the form opens. While it is open the button
+  // is disabled, which keeps a second click from doing anything.
+  const planName = page.getByLabel('Plan name');
+  await expect(async () => {
+    if (!(await planName.isVisible())) {
+      await page.getByRole('button', { name: 'Rename Andromeda survey' }).click({ timeout: 2_000 });
+    }
+    await expect(planName).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath('library-plans-mobile.png'), fullPage: true });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
