@@ -68,7 +68,6 @@ export const THEME_ALLOWLIST: { colours: ThemeFindings; states: ThemeFindings; i
       "fill: #ffb3b3",
       "fill: #ffe6a8",
       "fill: rgba(140, 190, 255, 0.75)",
-      "filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.6))",
       "stroke: #ffd166",
       "stroke: #fff",
       "stroke: rgba(160, 180, 230, 0.35)",

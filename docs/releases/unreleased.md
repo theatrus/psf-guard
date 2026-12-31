@@ -14,3 +14,5 @@
   startup log shows the full path of a relative cache, stack or
   calibration folder, such as the default `./cache`.
   ([#1310](https://github.com/theatrus/psf-guard/issues/1310))
+- With **Live** on, a rig's label on the Sky no longer covers its target when
+  you zoom in. The glow around a target you point at also keeps its size.

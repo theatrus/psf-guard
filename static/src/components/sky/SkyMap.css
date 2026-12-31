@@ -9,6 +9,9 @@
   box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.6);
 }
 
+/* `--sky-pixel` is one pixel of the whole-sky view, set on the map and scaled
+   with the zoom. A text outline or a glow needs it: a plain px length there
+   grows as the view zooms in. */
 .sky-map {
   display: block;
   width: 100%;
@@ -168,7 +171,7 @@
   fill-opacity: 1;
   stroke-width: 1.6;
   stroke: #fff;
-  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.6));
+  filter: drop-shadow(0 0 calc(4 * var(--sky-pixel)) var(--sky-target-glow));
 }
 
 .sky-card {
@@ -262,7 +265,7 @@
   fill: #ffe6a8;
   paint-order: stroke;
   stroke: var(--color-halo);
-  stroke-width: 3px;
+  stroke-width: calc(3 * var(--sky-pixel));
 }
 
 /* Placed from the target it names, not from a reported pointing. */
