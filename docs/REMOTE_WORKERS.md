@@ -180,9 +180,7 @@ settings, separate from the desktop worker. It runs as your Windows account,
 so it can use your RC-Astro license and the network shares you can open.
 
 1. Open **Settings › Performance › Workers › Worker on this computer** in the desktop
-   app and enter the worker settings. Turn off **Start worker at login**,
-   then click **Save worker settings**. If the desktop worker is running,
-   click **Stop worker** before installing the service.
+   app, enter the worker settings and click **Save worker settings**.
 2. Open PowerShell as administrator and run:
 
    ```powershell
@@ -200,6 +198,12 @@ the service's account can access the service's data folder. The settings
 include the worker token. Task files use
 `%ProgramData%\PSF Guard Worker\tasks`; the desktop app's **Temporary task
 folder** setting does not change the service's task folder.
+
+If the desktop worker uses the same settings, the command also stops it and
+turns off **Start worker at login**, so that only the service connects to
+the server. If you run the command as a different administrator account, it
+cannot see your account's desktop worker: click **Stop worker** and turn off
+**Start worker at login** yourself.
 
 Windows stores the password with the service. If your account does not yet
 have the **Log on as a service** right, the command gives it that right.
@@ -562,6 +566,19 @@ the server when it can run it there. Otherwise it waits 30 seconds for a
 worker to connect, then fails with **No connected worker offers …**. A
 worker counts as disconnected 90 seconds after the server last heard from
 it.
+
+Each worker needs its own name for a token. When a worker connects with the
+token and name of one that is already connected, the server takes it for the
+same worker after a restart, and it replaces the first. If the first one
+then comes back, the server refuses it while the other runs, and the row in
+**Settings › Performance › Workers** shows **Another worker is trying to
+connect with this token and name.** The refused worker shows the same reason
+in its log and in the desktop app, and tries again up to a minute apart.
+Stop one of the two, or change one's name with **Worker name** or `--name`.
+After two crashes in a row, a worker can be refused for up to 30 seconds.
+
+A token can have 16 workers connected at once. The server refuses more, and
+the worker's log asks you to create another token.
 
 After a server restart, workers take a little while to join again.
 Processing that was running before the restart waits up to 30 minutes for

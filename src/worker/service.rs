@@ -98,6 +98,48 @@ pub fn install(settings: &Path, options: &InstallOptions) -> Result<Installed> {
     platform::install(loaded, options)
 }
 
+/// What [`turn_off_desktop_worker`] changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DesktopWorkerOff {
+    /// The desktop worker no longer starts at login.
+    pub login: bool,
+    /// The running desktop worker was told to stop.
+    pub stopped: bool,
+}
+
+/// Stop the desktop worker that uses the settings at `settings`, and stop
+/// starting it at login. The service runs with a copy of the same settings,
+/// so the server would see two workers with one token and name.
+pub fn turn_off_desktop_worker(settings: &Path) -> Result<DesktopWorkerOff> {
+    // The login entry always starts the worker with the default settings.
+    let login = std::path::absolute(settings)? == super::WorkerSettings::default_path()?
+        && super::login::enabled();
+    if login {
+        super::login::disable()?;
+    }
+    Ok(DesktopWorkerOff {
+        login,
+        stopped: stop_desktop_worker(settings)?,
+    })
+}
+
+/// Ask the desktop worker that uses the settings at `settings` to stop.
+/// Returns whether one was running.
+fn stop_desktop_worker(settings: &Path) -> Result<bool> {
+    let file = super::control::ControlFile::path_for(settings);
+    let Some(worker) = super::control::ControlClient::find(&file) else {
+        return Ok(false);
+    };
+    tokio::runtime::Runtime::new()?.block_on(async {
+        // A worker that crashed leaves its control file.
+        if worker.status().await.is_err() {
+            return Ok(false);
+        }
+        worker.quit().await.context("stopping the desktop worker")?;
+        Ok(true)
+    })
+}
+
 /// Stop the service and remove it, with its copies of the binary and the
 /// settings.
 pub fn uninstall() -> Result<()> {
@@ -893,6 +935,31 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installing_the_service_stops_the_desktop_worker_with_the_same_settings() {
+        use crate::worker::control::{serve_control, ControlFile, WorkerControl};
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("worker.json");
+        assert!(!stop_desktop_worker(&settings).unwrap());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let control = WorkerControl::default();
+        let file = ControlFile::path_for(&settings);
+        let quitting = control.clone();
+        let served = runtime.spawn(serve_control(control.clone(), file.clone(), async move {
+            quitting.quitting().await
+        }));
+        while ControlFile::read(&file).is_err() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let left_behind = std::fs::read(&file).unwrap();
+        assert!(stop_desktop_worker(&settings).unwrap());
+        assert!(control.quit_requested());
+        runtime.block_on(served).unwrap().unwrap();
+        // The file of a worker that crashed.
+        std::fs::write(&file, left_behind).unwrap();
+        assert!(!stop_desktop_worker(&settings).unwrap());
+    }
 
     #[test]
     fn the_service_runs_its_own_copy_of_the_settings_from_a_locked_folder() {

@@ -73,6 +73,10 @@ pub struct WorkerOptions {
 
 /// The longest wait between attempts to reach the server.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// A session that lasted this long was a working one: the worker joins again
+/// at once when the server forgets it. After a shorter one it waits first,
+/// since another worker with the same token and name may keep replacing it.
+const STEADY_SESSION: Duration = Duration::from_secs(60);
 /// How long a stopped task waits for its tool to stop before its scratch
 /// folder is removed.
 const TOOL_STOP_LIMIT: Duration = Duration::from_secs(30);
@@ -776,7 +780,7 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
                 continue;
             }
         };
-        backoff = Duration::from_secs(1);
+        let joined_at = std::time::Instant::now();
         control.update(|status| {
             status.connection = control::Connection::Connected;
             status.problem = None;
@@ -850,9 +854,25 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
         }
         match ended {
             Some(SlotEnd::Denied(message)) => anyhow::bail!(message),
-            _ => tracing::warn!("The server forgot this worker; joining again"),
+            _ if joined_at.elapsed() >= STEADY_SESSION => {
+                backoff = Duration::from_secs(1);
+                tracing::warn!("The server forgot this worker; joining again");
+                control.update(|status| status.connection = control::Connection::Connecting);
+            }
+            _ => {
+                tracing::warn!(
+                    "The server forgot this worker soon after it joined. Another worker may use \
+                     the same token and name; joining again in {}s",
+                    backoff.as_secs()
+                );
+                control.update(|status| status.connection = control::Connection::Connecting);
+                tokio::select! {
+                    () = &mut shutdown => return Ok(()),
+                    () = tokio::time::sleep(backoff) => {}
+                }
+                backoff = (backoff * 2).min(MAX_BACKOFF);
+            }
         }
-        control.update(|status| status.connection = control::Connection::Connecting);
         client = Some(joined.client);
         options = Some(joined.options);
     }

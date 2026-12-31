@@ -21,20 +21,22 @@ impl LocalWorker {
     /// Register this server's worker and start the thread that claims its
     /// tasks. The thread ends when the board closes.
     pub(super) fn start(board: Arc<Board>, offers: Offers, tools: super::ToolSource) -> Self {
-        let session = board.register(
-            super::THIS_SERVER,
-            Registration {
-                protocol: PROTOCOL_VERSION,
-                name: "This server".into(),
-                version: psf_guard_core::VERSION.into(),
-                offers,
-                files: FileAccess {
-                    mode: FileMode::Shared,
-                    maps: Vec::new(),
+        let session = board
+            .register(
+                super::THIS_SERVER,
+                Registration {
+                    protocol: PROTOCOL_VERSION,
+                    name: "This server".into(),
+                    version: psf_guard_core::VERSION.into(),
+                    offers,
+                    files: FileAccess {
+                        mode: FileMode::Shared,
+                        maps: Vec::new(),
+                    },
                 },
-            },
-            true,
-        );
+                true,
+            )
+            .expect("this server registers its worker once per board");
         let thread_session = session.clone();
         let started = std::thread::Builder::new()
             .name("worker-this-server".into())

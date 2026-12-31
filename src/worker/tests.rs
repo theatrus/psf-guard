@@ -760,6 +760,51 @@ async fn a_worker_with_a_revoked_token_stops_with_the_reason() {
     assert!(error.to_string().contains("Settings › Workers"), "{error}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_worker_with_the_same_token_and_name_waits_and_explains_why() {
+    let server = server().await;
+    let work = tempfile::tempdir().unwrap();
+    let start = |control: &WorkerControl| {
+        start_controlled_worker(
+            &server,
+            FileAccess::default(),
+            work.path(),
+            WorkChoice::default(),
+            control.clone(),
+        )
+    };
+    let (tray, service) = (WorkerControl::default(), WorkerControl::default());
+    let (stop_tray, tray_worker) = start(&tray);
+    eventually("the first worker's connection", || {
+        tray.status().connection == control::Connection::Connected
+    })
+    .await;
+    let (stop_service, service_worker) = start(&service);
+    // The second worker replaces the first, which tries to join again and
+    // is refused.
+    eventually("a refusal", || tray.status().problem.is_some()).await;
+    let problem = tray.status().problem.unwrap();
+    assert!(
+        problem.contains("Another worker named test-worker is connected with the same token"),
+        "{problem}"
+    );
+    let row = connected(&server).unwrap();
+    assert!(row.duplicate);
+    // The second one keeps its session while the first keeps trying.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(connected(&server).unwrap().session, row.session);
+    assert_eq!(service.status().connection, control::Connection::Connected);
+    // Once it stops, the first one takes over.
+    drop(stop_service);
+    service_worker.await.unwrap().unwrap();
+    eventually("the first worker's return", || {
+        tray.status().connection == control::Connection::Connected
+    })
+    .await;
+    drop(stop_tray);
+    tray_worker.await.unwrap().unwrap();
+}
+
 #[test]
 fn maps_imply_shared_files_and_must_name_both_sides() {
     let args = |maps: &[&str]| WorkerArgs {

@@ -92,6 +92,11 @@ export type WorkerSessionSummary = {
   exchange_shared: boolean;
   exchange_problem?: string;
   /**
+   * Whether another worker tries to connect with the same token and name
+   * while this one runs. The server refuses it.
+   */
+  duplicate: boolean;
+  /**
    * The tasks it runs now, with how much of each is done.
    */
   running: Array<WorkerRunningTask>;

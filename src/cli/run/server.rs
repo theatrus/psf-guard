@@ -110,6 +110,23 @@ pub(super) fn run_worker_service(action: WorkerServiceAction) -> Result<()> {
                 installed.account,
                 path.display()
             );
+            match service::turn_off_desktop_worker(&path) {
+                Ok(off) => {
+                    if off.stopped {
+                        println!("Stopped the desktop worker, which uses the same settings.");
+                    }
+                    if off.login {
+                        println!(
+                            "Turned off Start worker at login. The service starts with Windows."
+                        );
+                    }
+                }
+                Err(error) => eprintln!(
+                    "The desktop worker could not be turned off: {error:#}. Click Stop worker \
+                     and turn off Start worker at login in Settings › Performance › Workers › \
+                     Worker on this computer."
+                ),
+            }
         }
         WorkerServiceAction::Uninstall => {
             service::uninstall()?;

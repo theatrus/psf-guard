@@ -3171,6 +3171,10 @@
   color: var(--color-success);
 }
 
+.tauri-settings .worker-duplicate {
+  color: var(--color-warning);
+}
+
 .tauri-settings .worker-queue {
   margin: 0 0 12px;
   padding-left: 20px;

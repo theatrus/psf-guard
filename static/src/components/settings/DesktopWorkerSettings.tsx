@@ -350,10 +350,17 @@ export default function DesktopWorkerSettings() {
             type="checkbox"
             checked={draft.startAtLogin}
             onChange={(event) => update({ startAtLogin: event.target.checked })}
-            disabled={busy}
+            disabled={busy || (loaded.service != null && !draft.startAtLogin)}
+            aria-describedby={loaded.service != null ? 'desktop-worker-login-help' : undefined}
           />
           Start worker at login
         </label>
+        {loaded.service != null && (
+          <p className="muted" id="desktop-worker-login-help">
+            The PSF Guard Worker service starts with Windows, so this computer does
+            not need the desktop worker as well.
+          </p>
+        )}
         <details className="desktop-worker-files" open={shared || Boolean(draft.work_dir)}>
           <summary>Task files</summary>
           <p className="muted">

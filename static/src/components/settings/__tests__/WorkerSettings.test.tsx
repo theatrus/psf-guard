@@ -37,6 +37,7 @@ const settings = (overrides: Partial<WorkersSettings> = {}): WorkersSettings => 
       license_check: false,
       file_mode: 'shared',
       exchange_shared: true,
+      duplicate: false,
       running: [],
     },
     {
@@ -56,6 +57,7 @@ const settings = (overrides: Partial<WorkersSettings> = {}): WorkersSettings => 
       file_mode: 'shared',
       exchange_shared: false,
       exchange_problem: 'no --map reaches the server\'s shared folder',
+      duplicate: false,
       running: [{ label: 'RC-Astro BlurXTerminator on a 6248×4176 image', fraction: 0.42 }],
     },
   ],
@@ -78,6 +80,16 @@ describe('WorkerSettings', () => {
     server.use(http.get('/api/workers', () => HttpResponse.json(ok(data))));
     render(<WorkerSettings />, { wrapper: wrapper() });
     expect(await screen.findByText('Disconnected · Last report less than a minute ago')).toBeInTheDocument();
+  });
+
+  it('warns when a second worker uses the same token and name', async () => {
+    const data = settings();
+    data.workers[1].duplicate = true;
+    server.use(http.get('/api/workers', () => HttpResponse.json(ok(data))));
+    render(<WorkerSettings />, { wrapper: wrapper() });
+    const warning = await screen.findByText(/Another worker is trying to connect with this token and name/);
+    expect(warning.closest('.worker-row')).toHaveAttribute('data-worker', 'studio-pc');
+    expect(screen.getAllByText(/Another worker is trying to connect/)).toHaveLength(1);
   });
 
   it('lists each worker with what it runs and how its files travel', async () => {
