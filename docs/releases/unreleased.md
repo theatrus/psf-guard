@@ -68,6 +68,9 @@
 - With **Live** on, a rig's name on the Sky moves outside the images when you
   zoom in, so it no longer covers its target. The glow around a target you
   point at also keeps its size.
+- Zoom in where several stacks overlap on the Sky, and
+  [**Stack on top**](../SKY_COVERAGE.md#choose-the-stack-on-top) lists them. Click a stack to draw it
+  over the others.
 - When a plan gets a rig or a panel that its fused project does not have,
   the plan's **Rigs** tab still offers to add it. Now you can also click
   **Dismiss** to leave it out. The notice returns only for rigs and panels

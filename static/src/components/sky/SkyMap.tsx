@@ -27,6 +27,7 @@ import { matrixOf, onMap, outlinePath, pictureParts, previewCorners, type ToMap 
 import { dayAdded, showsProjectOf, type PlacedPicture } from './skyPictures';
 import type { PlacedRig } from './liveRigs';
 import { RIG_LABEL_FONT, boxOf, placeRigLabels } from './rigLabels';
+import { inDrawingOrder, overlappingStacks, raiseStack } from './skyStacks';
 import './SkyMap.css';
 
 export const MAP_WIDTH = 1000;
@@ -37,6 +38,7 @@ const MAX_ZOOM = 60;
 const STACKS_FROM_ZOOM = 3;
 
 const NO_PICTURES: PlacedPicture[] = [];
+const NONE_RAISED: string[] = [];
 
 interface Props {
   targets: ShownTarget[];
@@ -46,6 +48,9 @@ interface Props {
   showStacks: boolean;
   /** Finished pictures to draw over the stacks, the topmost last. */
   pictures?: PlacedPicture[];
+  /** Keys of the targets whose stacks were put on top, the topmost last. */
+  raisedStacks?: string[];
+  onRaiseStacks?: (raised: string[]) => void;
   /** Where to start: the zoom and turn remembered from the last visit. */
   initialZoom?: number;
   initialCenter?: { lon: number; lat: number };
@@ -95,6 +100,8 @@ export default function SkyMap({
   showBackdrop,
   showStacks,
   pictures = NO_PICTURES,
+  raisedStacks = NONE_RAISED,
+  onRaiseStacks,
   initialZoom,
   initialCenter,
   onViewChange,
@@ -281,14 +288,16 @@ export default function SkyMap({
               corners && item.target.preview
                 ? imageMatrix(corners, item.target.preview.width, item.target.preview.height, toMap)
                 : null;
-            const box = boxOf(onMap(outline, toMap, WIDEST_IMAGE) ?? []);
-            return { item, kind: 'field' as const, path, fill, opacity, at, matrix, box };
+            const points = onMap(outline, toMap, WIDEST_IMAGE) ?? [];
+            return { item, kind: 'field' as const, path, fill, opacity, at, matrix, outline: points, box: boxOf(points) };
           }
-          return { item, kind: 'point' as const, path: '', fill, opacity, at, matrix: null, box: null };
+          return { item, kind: 'point' as const, path: '', fill, opacity, at, matrix: null, outline: [], box: null };
         })
         .filter((entry) => entry !== null),
     [targets, sky, toMap, maxSeconds]
   );
+
+  const ordered = useMemo(() => inDrawingOrder(drawn, raisedStacks), [drawn, raisedStacks]);
 
   const placedPictures = useMemo(
     () =>
@@ -343,6 +352,19 @@ export default function SkyMap({
     [...picturesInView].reverse().find(
       ({ picture, parts }) => showsProjectOf(picture, item) && parts.some((part) => isInside(part.points, at))
     )?.picture;
+
+  const shownStacks = stacksOn
+    ? ordered.filter((entry) => entry.kind === 'field' && entry.matrix && inView(entry.at) && !pictureOver(entry.item, entry.at))
+    : [];
+  const shownKeys = new Set(shownStacks.map(({ item }) => item.target.key));
+  // Listed in the order of the targets, so that the rows stay where they are.
+  const stackChoices = onRaiseStacks
+    ? overlappingStacks(
+        drawn.filter(({ item }) => shownKeys.has(item.target.key)),
+        { x: view.x + visibleWidth / 2, y: view.y + visibleHeight / 2 }
+      )
+    : [];
+  const topStack = inDrawingOrder(stackChoices, raisedStacks).at(-1)?.item.target.key;
 
   const hoveredAt = hovered && drawn.find(({ item }) => item.target.key === hovered.target.key)?.at;
   const hoveredPicture = hovered && hoveredAt ? pictureOver(hovered, hoveredAt) : undefined;
@@ -453,7 +475,7 @@ export default function SkyMap({
           </g>
         )}
         <g className="sky-targets">
-          {drawn.map(({ item, kind, path, fill, opacity, at, matrix }) => {
+          {ordered.map(({ item, kind, path, fill, opacity, at, matrix }) => {
             const active = hovered?.target.key === item.target.key;
             const textured = (stacksOn && matrix != null && inView(at)) || !!pictureOver(item, at);
             const shared = {
@@ -491,21 +513,19 @@ export default function SkyMap({
         </g>
         {stacksOn && (
           <g className="sky-stacks" pointerEvents="none">
-            {drawn
-              .filter((entry) => entry.kind === 'field' && entry.matrix && inView(entry.at) && !pictureOver(entry.item, entry.at))
-              .map((entry) => (
-                <g key={`stack-${entry.item.target.key}`} clipPath={`url(#sky-clip-${entry.item.target.key})`}>
-                  <image
-                    href={entry.item.target.preview?.url}
-                    x={0}
-                    y={0}
-                    width={entry.item.target.preview?.width}
-                    height={entry.item.target.preview?.height}
-                    preserveAspectRatio="none"
-                    transform={entry.matrix ?? undefined}
-                  />
-                </g>
-              ))}
+            {shownStacks.map((entry) => (
+              <g key={`stack-${entry.item.target.key}`} clipPath={`url(#sky-clip-${entry.item.target.key})`}>
+                <image
+                  href={entry.item.target.preview?.url}
+                  x={0}
+                  y={0}
+                  width={entry.item.target.preview?.width}
+                  height={entry.item.target.preview?.height}
+                  preserveAspectRatio="none"
+                  transform={entry.matrix ?? undefined}
+                />
+              </g>
+            ))}
           </g>
         )}
         {picturesInView.length > 0 && (
@@ -581,6 +601,23 @@ export default function SkyMap({
         </button>
         <span className="sky-zoom-level">{k >= 10 ? `${Math.round(k)}×` : `${k.toFixed(1)}×`}</span>
       </div>
+      {stackChoices.length > 0 && (
+        <div className="sky-stack-choice" role="radiogroup" aria-label="Stack on top">
+          <span className="sky-stack-choice-title">Stack on top</span>
+          {stackChoices.map(({ item: { target } }) => (
+            <button
+              key={target.key}
+              type="button"
+              role="radio"
+              aria-checked={target.key === topStack}
+              className="sky-chip"
+              onClick={() => onRaiseStacks?.(raiseStack(raisedStacks, target.key))}
+            >
+              {target.name} · {target.db_name} · {stackKind(target)}
+            </button>
+          ))}
+        </div>
+      )}
       {hovered && <TargetCard item={hovered} picture={hoveredPicture} x={pointer.x} y={pointer.y} width={wrapper.current?.clientWidth ?? 0} />}
     </div>
   );
@@ -594,6 +631,9 @@ function isInside(points: { x: number; y: number }[], at: { x: number; y: number
   });
   return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
 }
+
+/** What a target's stack preview shows: `Color`, or the filter. */
+const stackKind = ({ preview }: ShownTarget['target']) => (preview?.kind === 'color' ? 'Color' : preview?.filter ?? 'Mono');
 
 function Sparkline({ series }: { series: Array<[string, number]> }) {
   if (series.length < 2) return null;
@@ -627,7 +667,7 @@ function TargetCard({ item, picture, x, y, width }: { item: ShownTarget; picture
       }`
     : 'field size unknown';
   const stack = target.preview
-    ? `${target.preview.kind === 'color' ? 'Color' : target.preview.filter ?? 'Mono'} stack preview${
+    ? `${stackKind(target)} stack preview${
         target.preview.wcs ? ', placed by its plate solve' : ', placed by the planned rotation'
       }`
     : null;

@@ -64,6 +64,7 @@ export default function SkyPage() {
   const [showBackdrop, setShowBackdrop] = useState(remembered.showBackdrop ?? true);
   const [showStacks, setShowStacks] = useState(remembered.showStacks ?? true);
   const [showPictures, setShowPictures] = useState(remembered.showPictures ?? true);
+  const [raisedStacks, setRaisedStacks] = useState<string[]>(remembered.raisedStacks ?? []);
   const { data: finished } = useFinishedPictures();
   const initialZoom = remembered.zoom;
   const initialCenter = useMemo(
@@ -82,12 +83,13 @@ export default function SkyPage() {
       showBackdrop,
       showStacks,
       showPictures,
+      raisedStacks,
       hiddenRigs: [...hiddenRigs],
       hiddenFilters: [...hiddenFilters],
       fromNight,
       asOfNight,
     });
-  }, [frame, mode, acceptedOnly, showBackdrop, showStacks, showPictures, hiddenRigs, hiddenFilters, fromNight, asOfNight]);
+  }, [frame, mode, acceptedOnly, showBackdrop, showStacks, showPictures, raisedStacks, hiddenRigs, hiddenFilters, fromNight, asOfNight]);
 
   const rememberView = useCallback((zoom: number, center: { lon: number; lat: number }) => {
     rememberSkyView({ zoom, centerLon: center.lon, centerLat: center.lat });
@@ -372,6 +374,8 @@ export default function SkyPage() {
           showBackdrop={showBackdrop}
           showStacks={showStacks}
           pictures={showPictures ? placedPictures : undefined}
+          raisedStacks={raisedStacks}
+          onRaiseStacks={setRaisedStacks}
           initialZoom={initialZoom}
           initialCenter={initialCenter}
           onViewChange={rememberView}
