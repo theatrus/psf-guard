@@ -48,6 +48,13 @@ east left), which can be flipped.
 
 ![Zoomed in on the Iris Nebula: the color stack drawn inside its solved outline](sky-coverage-zoomed.jpg)
 
+## Choose the stack on top
+
+When several stacks cover the middle of the map, such as one target taken with
+two telescopes, **Stack on top** lists them in the map's corner. Click a stack to
+draw it over the others. Pointing at or clicking the place where they overlap
+then selects that target. The page remembers your choice for the browser session.
+
 ## Show a finished picture
 
 Add a picture you have processed to its project, and the Sky draws it over the

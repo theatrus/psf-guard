@@ -16,6 +16,8 @@ export interface SkyViewMemory {
   showBackdrop: boolean;
   showStacks: boolean;
   showPictures: boolean;
+  /** Targets whose stacks were put on top, the topmost last. */
+  raisedStacks: string[];
   hiddenRigs: string[];
   hiddenFilters: string[];
   fromNight: string | null;

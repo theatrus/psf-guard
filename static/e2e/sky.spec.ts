@@ -223,6 +223,49 @@ test('a live rig keeps its name outside the image it points at as the map zooms 
   }
 });
 
+test('Stack on top chooses which of two overlapping stacks is drawn and is under the pointer', async ({ page }) => {
+  const picture = (color: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="${color}"/></svg>`)}`;
+  await page.route('**/sky/coverage', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    // Both targets in the middle of the map, turned against each other.
+    body.data.targets.forEach((target: Record<string, unknown>, index: number) => Object.assign(target, {
+      ra_deg: 180, dec_deg: 0,
+      footprint: { width_deg: 3, height_deg: 2, rotation_deg: index * 60, source: 'solved', vertices: null },
+      preview: { url: picture(index === 0 ? 'teal' : 'maroon'), width: 300, height: 200, kind: index === 0 ? 'color' : 'mono', filter: 'Ha', wcs: null },
+    }));
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/#/sky');
+  const map = page.locator('.sky-map');
+  await expect(map).toBeVisible({ timeout: 15_000 });
+  const choice = page.getByRole('radiogroup', { name: 'Stack on top' });
+  await expect(choice).toHaveCount(0);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  for (let step = 0; step < 6; step += 1) await zoomIn.click();
+
+  const stacks = choice.getByRole('radio');
+  await expect(stacks).toHaveCount(2);
+  const top = page.locator('.sky-stacks image').last();
+  const shown = await top.getAttribute('href');
+  await expect(stacks.nth(1)).toHaveAttribute('aria-checked', 'true');
+
+  await stacks.nth(0).click();
+  await expect(stacks.nth(0)).toHaveAttribute('aria-checked', 'true');
+  await expect(stacks.nth(1)).toHaveAttribute('aria-checked', 'false');
+  await expect(top).not.toHaveAttribute('href', shown!);
+  const name = (await stacks.nth(0).textContent())!.split(' · ')[0];
+
+  // The stack on top is also the one under the pointer, and stays on top
+  // after a visit to another view.
+  await map.hover();
+  await expect(page.locator('.sky-card-title')).toHaveText(name);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Sky', exact: true }).click();
+  await expect(stacks.nth(0)).toHaveAttribute('aria-checked', 'true', { timeout: 15_000 });
+});
+
 test('the sky remembers its turn and zoom while you are away in another view', async ({ page }) => {
   await page.goto('/#/sky');
   const map = page.locator('.sky-map');

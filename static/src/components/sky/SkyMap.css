@@ -80,6 +80,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+.sky-stack-choice {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 45%;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--sky-panel-bg);
+  border: 1px solid var(--sky-panel-border);
+}
+
+.sky-stack-choice-title {
+  font-size: 0.78em;
+  color: var(--color-text-secondary);
+}
+
+.sky-stack-choice .sky-chip {
+  max-width: 100%;
+  text-align: left;
+}
+
 .sky-bright-star {
   fill: var(--sky-star);
 }
