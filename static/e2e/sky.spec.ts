@@ -171,6 +171,58 @@ test('a rig label outline and a target glow keep their size on screen as the map
   expect(near.glow).toBeCloseTo(4, 1);
 });
 
+test('a live rig keeps its name outside the image it points at as the map zooms in', async ({ page }) => {
+  const now = Date.now();
+  const rigs = [
+    { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', slug: 'sky-rig', name: 'Wide field' },
+    { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', slug: 'other-rig', name: 'Long focal length' },
+  ];
+  const field = { width_deg: 3, height_deg: 2, rotation_deg: 30, source: 'solved', vertices: null };
+  let place = { ra: 0, dec: 0 };
+  await page.route('**/sky/coverage', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const target of body.data.targets) target.footprint = field;
+    const alpha = body.data.targets.find((target: { name: string }) => target.name === 'Alpha M44');
+    place = { ra: alpha.ra_deg, dec: alpha.dec_deg };
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/api/director/v1/rigs/summary', async (route) => {
+    await expect.poll(() => place.ra).toBeGreaterThan(0);
+    await route.fulfill({ json: { success: true, error: null, status: 'ready', data: rigs.map(({ id, slug, name }) => ({
+      rig: { id, name, revision: 1 }, catalog_slug: slug, catalog_name: name,
+      status: { rig_id: id, session_id: 'session', reported_at_ms: now, received_at_ms: now,
+        payload: { phase: 'exposing', pointing: { ra_degrees: place.ra, dec_degrees: place.dec } } },
+      status_age_ms: 0, status_stale: false, connectivity: { state: 'online', last_contact_ms: now, age_ms: 0 },
+      report: 'director', sync: null, running: true, exposing: true,
+    })) } });
+  });
+  await page.goto('/#/sky?live=1');
+  const map = page.locator('.sky-map');
+  const names = page.locator('.sky-rig text');
+  await expect(names).toHaveText(['Wide field', 'Long focal length'], { timeout: 15_000 });
+  await page.locator('.sky-live').getByRole('button', { name: /Wide field/ }).click();
+  await expect(map).toHaveAttribute('data-zoom', '4.00');
+
+  const apart = (a: DOMRect, b: DOMRect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  const boxes = async () => ({
+    names: await names.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON())) as DOMRect[],
+    image: await page.locator('.sky-target[data-target="Alpha M44"]').evaluate((node) => node.getBoundingClientRect().toJSON()) as DOMRect,
+    map: await map.evaluate((node) => node.getBoundingClientRect().toJSON()) as DOMRect,
+  });
+  for (const zoom of ['10.24', '16.38', '26.21']) {
+    while ((await map.getAttribute('data-zoom')) !== zoom) await page.getByRole('button', { name: 'Zoom in' }).click();
+    const at = await boxes();
+    expect(at.image.width).toBeGreaterThan(50);
+    expect(apart(at.names[0], at.names[1])).toBe(true);
+    for (const name of at.names) {
+      expect(apart(name, at.image), `the name and the image at ${zoom}×`).toBe(true);
+      expect(name.top).toBeGreaterThanOrEqual(at.map.top);
+      expect(name.bottom).toBeLessThanOrEqual(at.map.bottom);
+    }
+  }
+});
+
 test('the sky remembers its turn and zoom while you are away in another view', async ({ page }) => {
   await page.goto('/#/sky');
   const map = page.locator('.sky-map');

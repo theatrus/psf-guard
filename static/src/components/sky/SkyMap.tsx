@@ -26,6 +26,7 @@ import { formatHours, formatNight, type ShownTarget } from './skyModel';
 import { matrixOf, onMap, outlinePath, pictureParts, previewCorners, type ToMap } from './skyImages';
 import { dayAdded, showsProjectOf, type PlacedPicture } from './skyPictures';
 import type { PlacedRig } from './liveRigs';
+import { RIG_LABEL_FONT, boxOf, placeRigLabels } from './rigLabels';
 import './SkyMap.css';
 
 export const MAP_WIDTH = 1000;
@@ -280,9 +281,10 @@ export default function SkyMap({
               corners && item.target.preview
                 ? imageMatrix(corners, item.target.preview.width, item.target.preview.height, toMap)
                 : null;
-            return { item, kind: 'field' as const, path, fill, opacity, at, matrix };
+            const box = boxOf(onMap(outline, toMap, WIDEST_IMAGE) ?? []);
+            return { item, kind: 'field' as const, path, fill, opacity, at, matrix, box };
           }
-          return { item, kind: 'point' as const, path: '', fill, opacity, at, matrix: null };
+          return { item, kind: 'point' as const, path: '', fill, opacity, at, matrix: null, box: null };
         })
         .filter((entry) => entry !== null),
     [targets, sky, toMap, maxSeconds]
@@ -294,10 +296,8 @@ export default function SkyMap({
         const { width, height } = picture.image;
         const parts = pictureParts(picture.place.wcs, width, height, toMap, WIDEST_IMAGE);
         if (!parts) return [];
-        const points = parts.flatMap((part) => part.points);
-        const [xs, ys] = [points.map((point) => point.x), points.map((point) => point.y)];
-        const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
-        return [{ picture, parts, box }];
+        const box = boxOf(parts.flatMap((part) => part.points));
+        return box ? [{ picture, parts, box }] : [];
       }),
     [pictures, toMap]
   );
@@ -306,7 +306,11 @@ export default function SkyMap({
     () =>
       rigs
         .filter((rig) => rig.ra !== null && rig.dec !== null)
-        .map((rig) => ({ rig, at: projectedPoint(rig.ra as number, rig.dec as number, sky, AT) }))
+        .map((rig) => ({
+          rig,
+          at: projectedPoint(rig.ra as number, rig.dec as number, sky, AT),
+          text: `${rig.name}${rig.source === 'target' ? ' · at target' : ''}${rig.staleReason ? ` (${rig.staleReason})` : ''}`,
+        }))
         .filter((entry) => entry.at.visible),
     [rigs, sky]
   );
@@ -327,6 +331,12 @@ export default function SkyMap({
             box.right >= view.x && box.left <= view.x + visibleWidth && box.bottom >= view.y && box.top <= view.y + visibleHeight
         )
       : [];
+  const rigLabels = placeRigLabels(
+    placedRigs.map(({ rig, at, text }) => ({ id: rig.id, text, at })),
+    [...drawn.flatMap(({ box }) => box ?? []), ...picturesInView.map(({ box }) => box)],
+    { left: view.x, top: view.y, right: view.x + visibleWidth, bottom: view.y + visibleHeight },
+    1 / view.k
+  );
   /** The picture drawn over the middle of a target's field, which its stack
    *  is not drawn under. */
   const pictureOver = (item: ShownTarget, at: { x: number; y: number }) =>
@@ -527,8 +537,9 @@ export default function SkyMap({
         )}
         {placedRigs.length > 0 && (
           <g className="sky-rigs" pointerEvents="none">
-            {placedRigs.map(({ rig, at }) => {
+            {placedRigs.map(({ rig, at, text }) => {
               const r = 8 * textScale;
+              const label = rigLabels.get(rig.id);
               return (
                 <g
                   key={rig.id}
@@ -542,9 +553,11 @@ export default function SkyMap({
                     d={`M${at.x - 1.8 * r} ${at.y}H${at.x - 1.1 * r}M${at.x + 1.1 * r} ${at.y}H${at.x + 1.8 * r}M${at.x} ${at.y - 1.8 * r}V${at.y - 1.1 * r}M${at.x} ${at.y + 1.1 * r}V${at.y + 1.8 * r}`}
                     vectorEffect="non-scaling-stroke"
                   />
-                  <text x={at.x + 2.1 * r} y={at.y - 1.2 * r} style={{ fontSize: 12 * textScale }}>
-                    {rig.name}{rig.source === 'target' ? ' · at target' : ''}{rig.staleReason ? ` (${rig.staleReason})` : ''}
-                  </text>
+                  {label && (
+                    <text x={label.x} y={label.y} textAnchor="middle" style={{ fontSize: RIG_LABEL_FONT * textScale }}>
+                      {text}
+                    </text>
+                  )}
                 </g>
               );
             })}

@@ -146,6 +146,8 @@ pointing on the map: a green ring while exposing, gold for other activity,
 dashed gray with "(quiet)" when it stops reporting, or "(old report)" when it is
 connected but its last status is over ten minutes old. A dotted ring labeled
 "at target" sits on the rig's target rather than a reported mount position.
+When you zoom in, each rig's name sits outside the images. When the images fill
+the map, the names are along its bottom edge.
 Saved pictures omit live rigs. A list beside the map shows each rig, whether it
 is online, and its reported activity; choosing a rig centers and zooms the map
 on it. Each rig's card, with its plans for tonight, is on **Rigs › Live**,
