@@ -80,3 +80,11 @@
 - The Docker image can run a mounted PixInsight installation with a
   virtual display. PSF Guard limits startup memory use under Xvfb and
   passes absolute paths to PixInsight even when the runs folder is relative.
+
+- Two workers with the same token and name, such as the desktop worker and
+  the Windows service on one computer, no longer replace each other many
+  times a second. One keeps running, and **Settings › Performance ›
+  Workers** warns about the other. You only need to update the server for
+  this. (#1437)
+- `psf-guard-cli worker-service install` stops the desktop worker that uses
+  the same settings and turns off **Start worker at login**. (#1437)

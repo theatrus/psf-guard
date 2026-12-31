@@ -79,6 +79,18 @@ fn board(dir: &Path, timings: Timings) -> Arc<Board> {
     Arc::new(Board::with_timings(dir.to_path_buf(), timings))
 }
 
+/// Make `session` one the server last heard from long enough ago that its
+/// worker may have crashed.
+fn fall_quiet(board: &Board, session: &str) {
+    let long_ago = Instant::now().checked_sub(RESPONDING).unwrap();
+    board
+        .lock()
+        .sessions
+        .get_mut(session)
+        .expect("the session is registered")
+        .last_seen = long_ago;
+}
+
 fn quick() -> Timings {
     Timings {
         lease: Duration::from_millis(200),
@@ -123,11 +135,13 @@ fn a_person_s_task_goes_first_and_a_worker_claims_only_what_it_can_run() {
     person
         .submit(task("person", true, needs("nxt", "2.6.6")))
         .unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let first = board.try_claim(&session).unwrap().unwrap();
     assert_eq!(first.label, "person");
     // Its one slot is busy.
@@ -154,11 +168,13 @@ fn a_finished_task_hands_back_its_checked_outputs() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("studio", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("studio", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     // A remote worker is told no paths for outputs: it uploads them.
     assert!(claimed.outputs.iter().all(|output| output.path.is_none()));
@@ -205,11 +221,13 @@ fn an_output_that_does_not_match_its_digest_fails_the_task() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     let mut out = written(&board, &session, &claimed, "out.bin", b"pixels");
     out.sha256 = "0".repeat(64);
@@ -236,11 +254,13 @@ fn a_missing_required_output_fails_the_task() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     let extra = written(&board, &session, &claimed, "extra.bin", b"stars");
     assert!(board
@@ -267,18 +287,22 @@ fn a_lost_lease_puts_the_task_back_and_a_late_answer_is_refused() {
     let board = board(dir.path(), quick());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let slow = board.register(
-        "token",
-        registration("slow", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let slow = board
+        .register(
+            "token",
+            registration("slow", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let first = board.try_claim(&slow).unwrap().unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    let fast = board.register(
-        "token",
-        registration("fast", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let fast = board
+        .register(
+            "token",
+            registration("fast", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let second = board.try_claim(&fast).unwrap().unwrap();
     assert_eq!(second.task, first.task);
     assert_ne!(second.lease, first.lease);
@@ -328,11 +352,13 @@ fn a_task_that_loses_every_lease_fails() {
     let board = board(dir.path(), quick());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("flaky", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("flaky", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     for _ in 0..MAX_ATTEMPTS {
         // Each claim runs out without a report.
         let mut claimed = None;
@@ -359,11 +385,13 @@ fn a_task_that_loses_every_lease_fails() {
 fn a_task_no_connected_worker_can_run_fails_after_the_grace() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), quick());
-    board.register(
-        "token",
-        registration("old", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    board
+        .register(
+            "token",
+            registration("old", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "2"))).unwrap();
     let started = Instant::now();
@@ -381,11 +409,13 @@ fn a_stop_takes_the_task_off_the_board_and_the_worker_is_told() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     assert_eq!(
         ticket.wait(&|| true, &mut |_, _| {}).unwrap_err(),
@@ -413,11 +443,13 @@ fn a_revoked_token_disconnects_its_worker_and_requeues_its_task() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let revoked = board.register(
-        "revoked",
-        registration("a", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let revoked = board
+        .register(
+            "revoked",
+            registration("a", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&revoked).unwrap().unwrap();
     board.revoke_token("revoked");
     assert_eq!(board.token_of(&revoked), None);
@@ -425,11 +457,13 @@ fn a_revoked_token_disconnects_its_worker_and_requeues_its_task() {
         board.progress(&revoked, &claimed.task, &claimed.lease, at(0.1)),
         Err(Refusal::UnknownSession)
     ));
-    let kept = board.register(
-        "kept",
-        registration("b", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let kept = board
+        .register(
+            "kept",
+            registration("b", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert_eq!(board.try_claim(&kept).unwrap().unwrap().task, claimed.task);
 }
 
@@ -437,16 +471,20 @@ fn a_revoked_token_disconnects_its_worker_and_requeues_its_task() {
 fn a_worker_that_registers_again_replaces_its_old_session() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
-    let first = board.register(
-        "token",
-        registration("studio", offers(&[]), FileAccess::default()),
-        false,
-    );
-    let second = board.register(
-        "token",
-        registration("studio", offers(&[]), FileAccess::default()),
-        false,
-    );
+    let first = board
+        .register(
+            "token",
+            registration("studio", offers(&[]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
+    let second = board
+        .register(
+            "token",
+            registration("studio", offers(&[]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert_eq!(board.token_of(&first), None);
     assert_eq!(board.token_of(&second).as_deref(), Some("token"));
     assert_eq!(board.summary().0.len(), 1);
@@ -463,11 +501,13 @@ fn a_shared_worker_gets_paths_once_it_answers_the_probe() {
             local: "/mnt".into(),
         }],
     };
-    let session = board.register(
-        "token",
-        registration("nas", offers(&[("bxt", "1")]), shared),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("nas", offers(&[("bxt", "1")]), shared),
+            false,
+        )
+        .unwrap();
     let probe = board.probe_of(&session).unwrap();
     // A wrong answer leaves the files going through the server.
     let result = board
@@ -482,18 +522,20 @@ fn a_shared_worker_gets_paths_once_it_answers_the_probe() {
     assert!(!result.shared);
     assert!(result.reason.is_some());
 
-    let again = board.register(
-        "token",
-        registration(
-            "nas",
-            offers(&[("bxt", "1")]),
-            FileAccess {
-                mode: FileMode::Shared,
-                maps: Vec::new(),
-            },
-        ),
-        false,
-    );
+    let again = board
+        .register(
+            "token",
+            registration(
+                "nas",
+                offers(&[("bxt", "1")]),
+                FileAccess {
+                    mode: FileMode::Shared,
+                    maps: Vec::new(),
+                },
+            ),
+            false,
+        )
+        .unwrap();
     assert_eq!(board.token_of(&session), None);
     let probe_again = board.probe_of(&again).unwrap();
     assert_ne!(probe.path, probe_again.path);
@@ -548,36 +590,44 @@ fn this_server_would_run_a_step_only_when_no_other_worker_could_claim_it() {
     let step = needs("sxt", "1");
     let here = || board.runs_here(TaskKind::RcAstroStep, &step);
     assert!(!here(), "this server has not offered the tool");
-    board.register(
-        "this-server",
-        registration(
-            "This server",
-            offers(&[("sxt", "1")]),
-            FileAccess::default(),
-        ),
-        true,
-    );
+    board
+        .register(
+            "this-server",
+            registration(
+                "This server",
+                offers(&[("sxt", "1")]),
+                FileAccess::default(),
+            ),
+            true,
+        )
+        .unwrap();
     assert!(here());
     // Workers whose tool is unlicensed, or at another version, cannot
     // claim the step.
     let mut unlicensed = offers(&[("sxt", "1")]);
     unlicensed.rc_astro[0].licensed = false;
-    board.register(
-        "token-a",
-        registration("unlicensed", unlicensed, FileAccess::default()),
-        false,
-    );
-    board.register(
-        "token-b",
-        registration("older", offers(&[("sxt", "0.9")]), FileAccess::default()),
-        false,
-    );
+    board
+        .register(
+            "token-a",
+            registration("unlicensed", unlicensed, FileAccess::default()),
+            false,
+        )
+        .unwrap();
+    board
+        .register(
+            "token-b",
+            registration("older", offers(&[("sxt", "0.9")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert!(here());
-    board.register(
-        "token-c",
-        registration("gpu-box", offers(&[("sxt", "1")]), FileAccess::default()),
-        false,
-    );
+    board
+        .register(
+            "token-c",
+            registration("gpu-box", offers(&[("sxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert!(!here(), "the worker that can claim it goes first");
     board.set_placement(TaskKind::RcAstroStep, WorkPlacement::ThisServer);
     assert!(here());
@@ -589,20 +639,24 @@ fn this_server_would_run_a_step_only_when_no_other_worker_could_claim_it() {
 fn this_server_runs_a_task_only_while_no_other_worker_can() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
-    let local = board.register(
-        "this-server",
-        registration(
-            "This server",
-            offers(&[("bxt", "1")]),
-            FileAccess::default(),
-        ),
-        true,
-    );
-    let remote = board.register(
-        "token",
-        registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let local = board
+        .register(
+            "this-server",
+            registration(
+                "This server",
+                offers(&[("bxt", "1")]),
+                FileAccess::default(),
+            ),
+            true,
+        )
+        .unwrap();
+    let remote = board
+        .register(
+            "token",
+            registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     // The remote worker goes first in the schema order, this server last.
     let order = board
         .step_offers()
@@ -646,11 +700,13 @@ fn a_worker_takes_only_the_work_it_advertises() {
     let board = board(dir.path(), quick());
     let mut declined = offers(&[("bxt", "1")]);
     declined.work.clear();
-    let session = board.register(
-        "token",
-        registration("cpu-box", declined, FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("cpu-box", declined, FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
     assert!(board.try_claim(&session).unwrap().is_none());
@@ -669,20 +725,25 @@ fn a_task_whose_worker_keeps_reconnecting_fails() {
     // Each time the worker claims the task, it crashes and its restart
     // registers again.
     for _ in 0..MAX_ATTEMPTS {
-        let session = board.register(
-            "token",
-            registration("crashy", offers(&[("bxt", "1")]), FileAccess::default()),
-            false,
-        );
+        let session = board
+            .register(
+                "token",
+                registration("crashy", offers(&[("bxt", "1")]), FileAccess::default()),
+                false,
+            )
+            .unwrap();
         if board.try_claim(&session).unwrap().is_none() {
             break;
         }
+        fall_quiet(&board, &session);
     }
-    board.register(
-        "token",
-        registration("crashy", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    board
+        .register(
+            "token",
+            registration("crashy", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let failed = ticket.wait(&|| false, &mut |_, _| {}).unwrap_err();
     assert!(
         matches!(&failed, WaitError::Failed(message)
@@ -692,16 +753,118 @@ fn a_task_whose_worker_keeps_reconnecting_fails() {
 }
 
 #[test]
+fn two_workers_with_one_token_and_name_do_not_replace_each_other_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = board(dir.path(), Timings::default());
+    let ticket = board.ticket().unwrap();
+    ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
+    let join = || {
+        board.register(
+            "token",
+            registration("study-pc", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+    };
+    let tray = join().unwrap();
+    assert!(!board.summary().0[0].duplicate);
+    // The second worker looks like a restart of the first.
+    let service = join().unwrap();
+    assert!(matches!(
+        board.try_claim(&tray),
+        Err(Refusal::UnknownSession)
+    ));
+    // The first one coming back shows that both run.
+    for _ in 0..5 {
+        assert_eq!(
+            join(),
+            Err(Refusal::Duplicate {
+                name: "study-pc".into()
+            })
+        );
+    }
+    let claimed = board.try_claim(&service).unwrap().unwrap();
+    assert_eq!(claimed.label, "t");
+    let row = &board.summary().0[0];
+    assert_eq!(row.session, service);
+    assert!(row.duplicate);
+    // A worker with another name or token is not affected.
+    for (token, name) in [("token", "other-pc"), ("other", "study-pc")] {
+        let session = board
+            .register(
+                token,
+                registration(name, offers(&[]), FileAccess::default()),
+                false,
+            )
+            .unwrap();
+        assert!(board.token_of(&session).is_some());
+    }
+    // The refused worker takes over once the other leaves.
+    board.leave(&service);
+    let tray = join().unwrap();
+    // The one that left comes back to find it running.
+    assert!(matches!(join(), Err(Refusal::Duplicate { .. })));
+    // A worker that crashed gives up its place too.
+    fall_quiet(&board, &tray);
+    join().unwrap();
+}
+
+#[test]
+fn a_refused_duplicate_is_told_to_wait_with_a_status_older_workers_retry_slowly() {
+    use axum::response::IntoResponse;
+    for refusal in [
+        Refusal::Duplicate {
+            name: "study-pc".into(),
+        },
+        Refusal::TokenFull,
+    ] {
+        // Older workers stop for good at 401 and show the wrong message at
+        // 404 and 409.
+        assert_eq!(
+            refusal.into_response().status(),
+            axum::http::StatusCode::LOCKED
+        );
+    }
+}
+
+#[test]
+fn a_token_with_its_most_workers_running_refuses_one_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = board(dir.path(), Timings::default());
+    let join = |name: &str| {
+        board.register(
+            "token",
+            registration(name, offers(&[]), FileAccess::default()),
+            false,
+        )
+    };
+    let first = join("w0").unwrap();
+    for index in 1..SESSIONS_PER_TOKEN {
+        join(&format!("w{index}")).unwrap();
+    }
+    assert_eq!(join("one-more"), Err(Refusal::TokenFull));
+    assert_eq!(board.summary().0.len(), SESSIONS_PER_TOKEN);
+    // A restart of one of them still joins.
+    join("w1").unwrap();
+    // A worker that fell quiet makes room.
+    fall_quiet(&board, &first);
+    join("one-more").unwrap();
+    assert!(board.token_of(&first).is_none());
+    assert_eq!(board.summary().0.len(), SESSIONS_PER_TOKEN);
+}
+
+#[test]
 fn a_worker_with_two_slots_runs_two_tasks_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
     let mut two = offers(&[("bxt", "1")]);
     two.slots = 2;
-    let session = board.register(
-        "token",
-        registration("gpu-box", two, FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("gpu-box", two, FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let tickets = (0..3)
         .map(|index| {
             let ticket = board.ticket().unwrap();
@@ -732,20 +895,24 @@ fn a_worker_with_two_slots_runs_two_tasks_at_once() {
 fn placement_keeps_work_on_workers_or_on_this_server() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), quick());
-    let local = board.register(
-        "this-server",
-        registration(
-            "This server",
-            offers(&[("bxt", "1")]),
-            FileAccess::default(),
-        ),
-        true,
-    );
-    let remote = board.register(
-        "token",
-        registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let local = board
+        .register(
+            "this-server",
+            registration(
+                "This server",
+                offers(&[("bxt", "1")]),
+                FileAccess::default(),
+            ),
+            true,
+        )
+        .unwrap();
+    let remote = board
+        .register(
+            "token",
+            registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
 
     // Workers only: this server never takes it, even with no worker free.
     board.set_placement(TaskKind::RcAstroStep, WorkPlacement::WorkersOnly);
@@ -769,11 +936,13 @@ fn placement_keeps_work_on_workers_or_on_this_server() {
 
     // This server only: a connected worker never takes it.
     board.set_placement(TaskKind::RcAstroStep, WorkPlacement::ThisServer);
-    let remote = board.register(
-        "token",
-        registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let remote = board
+        .register(
+            "token",
+            registration("gpu-box", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert_eq!(names(&board), ["This server"]);
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
@@ -816,24 +985,28 @@ fn a_server_start_removes_only_stale_task_files_it_made() {
 fn a_task_a_worker_fails_falls_back_to_this_server_when_it_can_run_it() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
-    let local = board.register(
-        "this-server",
-        registration(
-            "This server",
-            offers(&[("bxt", "1")]),
-            FileAccess::default(),
-        ),
-        true,
-    );
-    let remote = board.register(
-        "token",
-        registration(
-            "gpu-box",
-            offers(&[("bxt", "1"), ("nxt", "1")]),
-            FileAccess::default(),
-        ),
-        false,
-    );
+    let local = board
+        .register(
+            "this-server",
+            registration(
+                "This server",
+                offers(&[("bxt", "1")]),
+                FileAccess::default(),
+            ),
+            true,
+        )
+        .unwrap();
+    let remote = board
+        .register(
+            "token",
+            registration(
+                "gpu-box",
+                offers(&[("bxt", "1"), ("nxt", "1")]),
+                FileAccess::default(),
+            ),
+            false,
+        )
+        .unwrap();
     let ticket = board.ticket().unwrap();
     ticket
         .submit(task("blur", true, needs("bxt", "1")))
@@ -894,11 +1067,13 @@ fn events_arrive_once_in_order_even_when_a_report_is_sent_again() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     let report = |first_event: u64, events: &[i32]| {
         board
@@ -954,11 +1129,13 @@ fn only_the_newest_running_image_reaches_the_waiting_work_after_the_events() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     let image = |lease: &str, frames: u32| {
         board.preview(
@@ -1023,11 +1200,13 @@ fn a_stop_that_lets_the_worker_finish_hands_back_what_it_made() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let session = board.register(
-        "token",
-        registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let session = board
+        .register(
+            "token",
+            registration("w", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&session).unwrap().unwrap();
     let worker = {
         let (board, session, claimed) = (Arc::clone(&board), session.clone(), claimed.clone());
@@ -1098,21 +1277,25 @@ fn only_a_worker_that_stacks_at_the_same_version_takes_a_channel() {
         rc_astro_path: None,
         license_check: false,
     };
-    let older = board.register(
-        "token",
-        registration("older", stacker("37"), FileAccess::default()),
-        false,
-    );
+    let older = board
+        .register(
+            "token",
+            registration("older", stacker("37"), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let needs = TaskNeeds::Stack {
         stacking_version: "38".into(),
         release: "0.12".into(),
     };
     assert!(!board.remote_can_run(&needs));
-    let current = board.register(
-        "token",
-        registration("current", stacker("38"), FileAccess::default()),
-        false,
-    );
+    let current = board
+        .register(
+            "token",
+            registration("current", stacker("38"), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert!(board.remote_can_run(&needs));
     let ticket = board.ticket().unwrap();
     let mut channel = task("channel", true, needs);
@@ -1128,11 +1311,13 @@ fn a_requeued_task_takes_the_next_worker_s_events_from_the_start() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let first = board.register(
-        "token",
-        registration("first", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let first = board
+        .register(
+            "token",
+            registration("first", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let claimed = board.try_claim(&first).unwrap().unwrap();
     let event = |session: &str, claimed: &Assignment, number: u64| {
         board
@@ -1168,11 +1353,13 @@ fn a_requeued_task_takes_the_next_worker_s_events_from_the_start() {
         .tasks
         .values()
         .all(|task| task.preview.is_none()));
-    let second = board.register(
-        "token",
-        registration("second", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let second = board
+        .register(
+            "token",
+            registration("second", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let again = board.try_claim(&second).unwrap().unwrap();
     // The second worker's first event is taken, not skipped as a repeat.
     assert_eq!(event(&second, &again, 0).events_received, 1);
@@ -1184,11 +1371,13 @@ fn a_stopped_task_goes_to_no_new_worker() {
     let board = board(dir.path(), Timings::default());
     let ticket = board.ticket().unwrap();
     ticket.submit(task("t", true, needs("bxt", "1"))).unwrap();
-    let first = board.register(
-        "token",
-        registration("first", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let first = board
+        .register(
+            "token",
+            registration("first", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     board.try_claim(&first).unwrap().unwrap();
     let waiting = {
         std::thread::spawn(move || {
@@ -1204,11 +1393,13 @@ fn a_stopped_task_goes_to_no_new_worker() {
     // The stop is in place; the worker then leaves without finishing.
     std::thread::sleep(Duration::from_millis(100));
     board.leave(&first);
-    let second = board.register(
-        "token",
-        registration("second", offers(&[("bxt", "1")]), FileAccess::default()),
-        false,
-    );
+    let second = board
+        .register(
+            "token",
+            registration("second", offers(&[("bxt", "1")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     assert!(board.try_claim(&second).unwrap().is_none());
     assert_eq!(waiting.join().unwrap().unwrap_err(), WaitError::Stopped);
 }
@@ -1253,23 +1444,27 @@ fn a_noise_model_step_goes_only_to_a_worker_that_offers_the_same_model() {
         ("other-model", identity("noise-v2").schema()),
         ("other-backend", other_backend.schema()),
     ] {
-        let session = board.register(
-            name,
-            registration(name, step_offers(vec![offered]), FileAccess::default()),
-            false,
-        );
+        let session = board
+            .register(
+                name,
+                registration(name, step_offers(vec![offered]), FileAccess::default()),
+                false,
+            )
+            .unwrap();
         assert!(board.try_claim(&session).unwrap().is_none(), "{name}");
         assert!(!board.remote_can_run(&needs), "{name}");
     }
-    let session = board.register(
-        "same",
-        registration(
+    let session = board
+        .register(
             "same",
-            step_offers(vec![schema("nxt", "2.6.6", true), wanted.schema()]),
-            FileAccess::default(),
-        ),
-        false,
-    );
+            registration(
+                "same",
+                step_offers(vec![schema("nxt", "2.6.6", true), wanted.schema()]),
+                FileAccess::default(),
+            ),
+            false,
+        )
+        .unwrap();
     assert!(board.remote_can_run(&needs));
     let claimed = board.try_claim(&session).unwrap().unwrap();
     assert_eq!(claimed.kind, TaskKind::ProcessingStep);
@@ -1309,23 +1504,27 @@ fn a_sharpen_model_step_goes_only_to_a_worker_that_offers_the_sharpen_model() {
         ("noise-model", identity("noise-v1").schema()),
         ("other-model", identity("sharpen-v2").schema()),
     ] {
-        let session = board.register(
-            name,
-            registration(name, step_offers(vec![offered]), FileAccess::default()),
-            false,
-        );
+        let session = board
+            .register(
+                name,
+                registration(name, step_offers(vec![offered]), FileAccess::default()),
+                false,
+            )
+            .unwrap();
         assert!(board.try_claim(&session).unwrap().is_none(), "{name}");
         assert!(!board.remote_can_run(&needs), "{name}");
     }
-    let session = board.register(
-        "same",
-        registration(
+    let session = board
+        .register(
             "same",
-            step_offers(vec![identity("noise-v1").schema(), wanted.schema()]),
-            FileAccess::default(),
-        ),
-        false,
-    );
+            registration(
+                "same",
+                step_offers(vec![identity("noise-v1").schema(), wanted.schema()]),
+                FileAccess::default(),
+            ),
+            false,
+        )
+        .unwrap();
     assert!(board.remote_can_run(&needs));
     let claimed = board.try_claim(&session).unwrap().unwrap();
     assert_eq!(claimed.label, "sharpen");
@@ -1362,11 +1561,13 @@ fn a_worker_older_than_providers_is_sent_an_rc_astro_step_under_its_old_kind() {
     // heard of the new kind, so the step reaches it as `rc_astro_step`, with
     // the spec an RC-Astro task has always had beside the new fields.
     let _first = submit("first");
-    let old = board.register(
-        "old",
-        registration("old", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
-        false,
-    );
+    let old = board
+        .register(
+            "old",
+            registration("old", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let sent = board.try_claim(&old).unwrap().unwrap();
     assert_eq!(sent.kind, TaskKind::RcAstroStep);
     assert_eq!(
@@ -1390,15 +1591,17 @@ fn a_worker_older_than_providers_is_sent_an_rc_astro_step_under_its_old_kind() {
 
     // A worker of this release gets the same step under the one kind.
     let _second = submit("second");
-    let new = board.register(
-        "new",
-        registration(
+    let new = board
+        .register(
             "new",
-            step_offers(vec![schema("nxt", "2.6.6", true)]),
-            FileAccess::default(),
-        ),
-        false,
-    );
+            registration(
+                "new",
+                step_offers(vec![schema("nxt", "2.6.6", true)]),
+                FileAccess::default(),
+            ),
+            false,
+        )
+        .unwrap();
     let sent = board.try_claim(&new).unwrap().unwrap();
     assert_eq!(sent.kind, TaskKind::ProcessingStep);
 }
@@ -1424,15 +1627,17 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
     let model = crate::remote_work::noise_model::testing::identity("noise-v1");
-    let local = board.register(
-        crate::workers::THIS_SERVER,
-        registration(
-            "This server",
-            step_offers(vec![schema("nxt", "2.6.6", true), model.schema()]),
-            FileAccess::default(),
-        ),
-        true,
-    );
+    let local = board
+        .register(
+            crate::workers::THIS_SERVER,
+            registration(
+                "This server",
+                step_offers(vec![schema("nxt", "2.6.6", true), model.schema()]),
+                FileAccess::default(),
+            ),
+            true,
+        )
+        .unwrap();
     let step = |label: &str, person: bool, schema: &seiza_stacking::ExternalToolSchema| {
         let ticket = board.ticket().unwrap();
         ticket
@@ -1504,25 +1709,29 @@ fn a_person_s_step_takes_this_server_s_worker_from_automatic_work() {
 fn a_worker_s_row_shows_its_rc_astro_and_an_older_worker_cannot_be_asked() {
     let dir = tempfile::tempdir().unwrap();
     let board = board(dir.path(), Timings::default());
-    let studio = board.register(
-        "a",
-        registration(
-            "studio",
-            Offers {
-                rc_astro_path: Some("C:\\RC-Astro\\rc-astro.exe".into()),
-                license_check: true,
-                ..step_offers(vec![schema("nxt", "2.6.6", false)])
-            },
-            FileAccess::default(),
-        ),
-        false,
-    );
+    let studio = board
+        .register(
+            "a",
+            registration(
+                "studio",
+                Offers {
+                    rc_astro_path: Some("C:\\RC-Astro\\rc-astro.exe".into()),
+                    license_check: true,
+                    ..step_offers(vec![schema("nxt", "2.6.6", false)])
+                },
+                FileAccess::default(),
+            ),
+            false,
+        )
+        .unwrap();
     // A worker from before the check registers without the field.
-    let old = board.register(
-        "c",
-        registration("old", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
-        false,
-    );
+    let old = board
+        .register(
+            "c",
+            registration("old", offers(&[("nxt", "2.6.6")]), FileAccess::default()),
+            false,
+        )
+        .unwrap();
     let asked = board.license_checkable(&studio).unwrap();
     assert_eq!(
         (asked.token_id.as_str(), asked.name.as_str()),

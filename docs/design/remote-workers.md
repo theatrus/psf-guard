@@ -150,8 +150,14 @@ All under `/api/workers/v1`, with `Authorization: Bearer psfw_…`:
 `404` means the session is unknown, such as after a server restart: the
 worker stops its tasks and registers again. Either answer to a progress
 report stops the task in hand. The worker refuses an assignment whose task
-id is not a UUID or whose file names are not plain names. A worker that registers again under its name replaces its
-old session. The protocol has a version; a server refuses a worker that
+id is not a UUID or whose file names are not plain names. A worker that
+registers again under its name replaces its old session. `register` answers
+`423` when that would replace a running worker that itself replaced a
+running one within 150 seconds, or when the token already has 16 running
+workers: two workers with one token and name would otherwise replace each
+other without end. A worker counts as running when it was heard from within
+30 seconds. Workers up to 0.17 also back off at `423`, up to a minute
+between attempts. The protocol has a version; a server refuses a worker that
 speaks another one and explains which release to install.
 
 ## RC-Astro steps

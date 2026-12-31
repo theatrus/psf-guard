@@ -281,7 +281,8 @@ async fn register<H: WorkerHost>(
     })
     .await
     {
-        Ok(session) => session,
+        Ok(Ok(session)) => session,
+        Ok(Err(refused)) => return refused.into_response(),
         Err(error) => return refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
     };
     tracing::info!(worker = name, "A worker joined");

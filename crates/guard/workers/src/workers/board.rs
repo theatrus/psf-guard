@@ -35,8 +35,17 @@ pub const POLL: Duration = Duration::from_secs(25);
 const ONLINE: Duration = Duration::from_secs(90);
 /// A worker not heard from for this long leaves the list.
 const FORGOTTEN: Duration = Duration::from_secs(3600);
+/// A worker heard from this recently is running: an idle one is heard from
+/// each second and a busy one each sixth of a lease, so one that crashed
+/// falls quiet sooner than [`ONLINE`]. A second worker cannot take the
+/// place of a running one more than once.
+const RESPONDING: Duration = Duration::from_secs(30);
+/// How long after one worker replaced another, or was refused, a worker
+/// with the same token and name counts as the other one coming back. It is
+/// more than twice the longest wait between a worker's attempts to join.
+const DUPLICATE_WINDOW: Duration = Duration::from_secs(150);
 /// The most sessions one token may hold; registering another removes the
-/// one heard from longest ago.
+/// one heard from longest ago, unless that worker is still running.
 const SESSIONS_PER_TOKEN: usize = 16;
 /// How many times a task may go back in the queue before it fails.
 pub const MAX_ATTEMPTS: u32 = 3;
@@ -158,11 +167,15 @@ struct Session {
     exchange_problem: Option<String>,
     probe: Option<Probe>,
     connected_at: i64,
+    registered: Instant,
     last_seen: Instant,
     /// The tasks it holds leases on, at most its slots.
     tasks: Vec<String>,
     /// This server's own worker.
     local: bool,
+    /// It took the place of a session whose worker was still running, so
+    /// that worker may be a second one with the same token and name.
+    replaced_running: bool,
 }
 
 impl Session {
@@ -170,6 +183,12 @@ impl Session {
     /// tool it runs may report nothing for minutes.
     fn online(&self, now: Instant) -> bool {
         self.local || now.duration_since(self.last_seen) < ONLINE
+    }
+
+    /// Whether the worker was heard from so recently that it must still be
+    /// running.
+    fn responding(&self, now: Instant) -> bool {
+        self.local || now.duration_since(self.last_seen) < RESPONDING
     }
 
     fn slots(&self) -> usize {
@@ -185,6 +204,14 @@ impl Session {
     fn token_and_name(&self) -> String {
         format!("{}/{}", self.token_id, self.name)
     }
+
+    fn identity(&self) -> WorkerIdentity {
+        WorkerIdentity {
+            token_id: self.token_id.clone(),
+            name: self.name.clone(),
+            local: self.local,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -192,6 +219,13 @@ struct Probe {
     path: PathBuf,
     reply_path: PathBuf,
     digest: String,
+}
+
+impl Probe {
+    fn remove(&self) {
+        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_file(&self.reply_path);
+    }
 }
 
 #[derive(Debug)]
@@ -317,6 +351,12 @@ pub enum Refusal {
     NotCurrent,
     /// The request itself was wrong.
     Invalid(String),
+    /// Another running worker has the same token and name: this one tries
+    /// again later.
+    Duplicate { name: String },
+    /// The token has as many running workers as it may: this one tries
+    /// again later.
+    TokenFull,
 }
 
 impl std::fmt::Display for Refusal {
@@ -329,6 +369,16 @@ impl std::fmt::Display for Refusal {
                 "The task was stopped, or went to another worker after this worker's lease ran out",
             ),
             Refusal::Invalid(message) => formatter.write_str(message),
+            Refusal::Duplicate { name } => write!(
+                formatter,
+                "Another worker named {name} is connected with the same token. Stop one of the \
+                 two, or give each worker its own name"
+            ),
+            Refusal::TokenFull => write!(
+                formatter,
+                "This worker token already has {SESSIONS_PER_TOKEN} workers connected. Create \
+                 another token in Settings › Workers"
+            ),
         }
     }
 }
@@ -339,6 +389,10 @@ impl axum::response::IntoResponse for Refusal {
             Refusal::UnknownSession => axum::http::StatusCode::NOT_FOUND,
             Refusal::NotCurrent => axum::http::StatusCode::CONFLICT,
             Refusal::Invalid(_) => axum::http::StatusCode::BAD_REQUEST,
+            // Not 409: workers up to 0.17 read that as a lost task. They
+            // show the message of any status they do not know, and wait
+            // longer before each new attempt.
+            Refusal::Duplicate { .. } | Refusal::TokenFull => axum::http::StatusCode::LOCKED,
         };
         (
             status,
@@ -358,6 +412,9 @@ struct Inner {
     /// that worker has stopped them.
     draining: HashSet<String>,
     placements: HashMap<TaskKind, WorkPlacement>,
+    /// When a worker was last refused because another one was running with
+    /// its token and name.
+    duplicates: HashMap<WorkerIdentity, Instant>,
     /// Lease folders to remove once the lock is released.
     trash: Vec<PathBuf>,
     next_seq: u64,
@@ -365,6 +422,73 @@ struct Inner {
 }
 
 impl Inner {
+    /// Whether a worker was refused lately because `worker` was running
+    /// with the same token and name.
+    fn has_duplicate(&self, worker: &WorkerIdentity, now: Instant) -> bool {
+        self.duplicates
+            .get(worker)
+            .is_some_and(|refused| now.duration_since(*refused) < DUPLICATE_WINDOW)
+    }
+
+    /// Make room for a worker that registers as `worker`, and return whether
+    /// it took the place of one that was still running.
+    ///
+    /// A worker that restarted replaces its old session at once. Two workers
+    /// with one token and name would replace each other without end, so the
+    /// second one to come back is refused while the other runs.
+    fn admit(&mut self, worker: &WorkerIdentity, now: Instant) -> Result<bool, Refusal> {
+        self.duplicates
+            .retain(|_, refused| now.duration_since(*refused) < DUPLICATE_WINDOW);
+        let same = self
+            .sessions
+            .iter()
+            .find(|(_, found)| found.identity() == *worker)
+            .map(|(id, found)| (id.clone(), found.clone()));
+        let running = same
+            .as_ref()
+            .is_some_and(|(_, found)| found.responding(now));
+        if let Some((_, found)) = &same
+            && running
+        {
+            let just_replaced =
+                found.replaced_running && now.duration_since(found.registered) < DUPLICATE_WINDOW;
+            let known = self.has_duplicate(worker, now);
+            if just_replaced || known {
+                if !known {
+                    tracing::warn!(
+                        worker = worker.name,
+                        "Refused a second worker with the same token and name; stop one of the \
+                         two, or give each worker its own name"
+                    );
+                }
+                self.duplicates.insert(worker.clone(), now);
+                return Err(Refusal::Duplicate {
+                    name: worker.name.clone(),
+                });
+            }
+        }
+        // One token holds a limited number of sessions.
+        let mut of_token = self
+            .sessions
+            .iter()
+            .filter(|(_, found)| found.token_id == worker.token_id && found.identity() != *worker)
+            .map(|(id, found)| (found.last_seen, found.responding(now), id.clone()))
+            .collect::<Vec<_>>();
+        of_token.sort();
+        let excess = (of_token.len() + 1).saturating_sub(SESSIONS_PER_TOKEN);
+        of_token.truncate(excess);
+        if of_token.iter().any(|(_, responding, _)| *responding) {
+            return Err(Refusal::TokenFull);
+        }
+        if let Some((id, _)) = &same {
+            remove_session(self, id, "connected again");
+        }
+        for (_, _, id) in of_token {
+            remove_session(self, &id, "stopped answering");
+        }
+        Ok(running)
+    }
+
     fn placement(&self, kind: TaskKind) -> WorkPlacement {
         // One choice covers every provider's steps. It is stored under the
         // RC-Astro kind, which was the only one before providers.
@@ -521,6 +645,9 @@ pub struct SessionSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub exchange_problem: Option<String>,
+    /// Whether another worker tries to connect with the same token and name
+    /// while this one runs. The server refuses it.
+    pub duplicate: bool,
     /// The tasks it runs now, with how much of each is done.
     pub running: Vec<RunningSummary>,
 }
@@ -727,63 +854,72 @@ impl Board {
     }
 
     /// Register a worker under `token_id`. A worker in shared mode gets a
-    /// probe to read, unless it is this server's own.
-    pub fn register(&self, token_id: &str, registration: Registration, local: bool) -> String {
+    /// probe to read, unless it is this server's own. A worker that
+    /// registers again under the same name, such as after a restart,
+    /// replaces its old session, and its tasks go back in the queue.
+    pub fn register(
+        &self,
+        token_id: &str,
+        registration: Registration,
+        local: bool,
+    ) -> Result<String, Refusal> {
         let session = uuid::Uuid::new_v4().to_string();
-        let probe = (registration.files.mode == FileMode::Shared && !local)
-            .then(|| self.write_probe(&session))
-            .and_then(|probe| match probe {
-                Ok(probe) => Some(probe),
+        let wants_probe = registration.files.mode == FileMode::Shared && !local;
+        let worker = WorkerIdentity {
+            token_id: token_id.to_string(),
+            name: registration.name,
+            local,
+        };
+        {
+            let now = Instant::now();
+            let mut inner = self.lock();
+            forget_quiet_sessions(&mut inner, now);
+            let replaced_running = inner.admit(&worker, now)?;
+            inner.sessions.insert(
+                session.clone(),
+                Session {
+                    token_id: worker.token_id,
+                    name: worker.name,
+                    version: registration.version,
+                    offers: registration.offers,
+                    exchange_shared: local,
+                    exchange_problem: None,
+                    files: registration.files,
+                    probe: None,
+                    connected_at: psf_guard_core::auth_registry::unix_now(),
+                    registered: now,
+                    last_seen: now,
+                    tasks: Vec::new(),
+                    local,
+                    replaced_running,
+                },
+            );
+        }
+        // The exchange folder may be on a slow share, so the probe is
+        // written outside the lock, and only for a worker that was let in.
+        if wants_probe {
+            match self.write_probe(&session) {
+                Ok(probe) => {
+                    let joined = {
+                        let mut inner = self.lock();
+                        let found = inner.sessions.get_mut(&session);
+                        found
+                            .map(|found| found.probe = Some(probe.clone()))
+                            .is_some()
+                    };
+                    // Another worker may have replaced this one meanwhile.
+                    if !joined {
+                        probe.remove();
+                    }
+                }
                 Err(error) => {
                     tracing::warn!("Could not write the worker exchange probe: {error}");
-                    None
                 }
-            });
-        let now = Instant::now();
-        let mut inner = self.lock();
-        forget_quiet_sessions(&mut inner, now);
-        // A worker that registers again under the same name, such as after a
-        // restart, replaces its old session: its tasks go back in the queue.
-        let mut replaced = inner
-            .sessions
-            .iter()
-            .filter(|(_, old)| old.token_id == token_id && old.name == registration.name)
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        // One token holds a limited number of sessions.
-        let mut of_token = inner
-            .sessions
-            .iter()
-            .filter(|(id, old)| old.token_id == token_id && !replaced.contains(id))
-            .map(|(id, old)| (old.last_seen, id.clone()))
-            .collect::<Vec<_>>();
-        of_token.sort();
-        let excess = (of_token.len() + 1).saturating_sub(SESSIONS_PER_TOKEN);
-        replaced.extend(of_token.into_iter().take(excess).map(|(_, id)| id));
-        for old in replaced {
-            remove_session(&mut inner, &old, "connected again");
+            }
         }
-        inner.sessions.insert(
-            session.clone(),
-            Session {
-                token_id: token_id.to_string(),
-                name: registration.name,
-                version: registration.version,
-                offers: registration.offers,
-                exchange_shared: local,
-                exchange_problem: None,
-                files: registration.files,
-                probe,
-                connected_at: psf_guard_core::auth_registry::unix_now(),
-                last_seen: now,
-                tasks: Vec::new(),
-                local,
-            },
-        );
-        drop(inner);
         self.notify();
         self.sweep();
-        session
+        Ok(session)
     }
 
     fn write_probe(&self, session: &str) -> std::io::Result<Probe> {
@@ -849,8 +985,7 @@ impl Board {
                     }
                 },
             };
-        let _ = std::fs::remove_file(&probe.path);
-        let _ = std::fs::remove_file(&probe.reply_path);
+        probe.remove();
         let mut inner = self.lock();
         let found = inner
             .sessions
@@ -1449,23 +1584,13 @@ impl Board {
                 found.name
             ));
         }
-        Ok(WorkerIdentity {
-            token_id: found.token_id.clone(),
-            name: found.name.clone(),
-            local: found.local,
-        })
+        Ok(found.identity())
     }
 
     /// The token and name of the worker with `session`. A worker that
     /// registers again gets a new session and keeps these.
     pub fn identity_of(&self, session: &str) -> Option<WorkerIdentity> {
-        let inner = self.lock();
-        let found = inner.sessions.get(session)?;
-        Some(WorkerIdentity {
-            token_id: found.token_id.clone(),
-            name: found.name.clone(),
-            local: found.local,
-        })
+        self.lock().sessions.get(session).map(Session::identity)
     }
 
     /// The providers each connected worker offers and may run under the
@@ -1571,6 +1696,7 @@ impl Board {
                 file_mode: found.files.mode,
                 exchange_shared: found.exchange_shared,
                 exchange_problem: found.exchange_problem.clone(),
+                duplicate: inner.has_duplicate(&found.identity(), now),
                 running: found
                     .tasks
                     .iter()
@@ -1671,8 +1797,7 @@ fn remove_session(inner: &mut Inner, session: &str, why: &str) {
         return;
     };
     if let Some(probe) = &found.probe {
-        let _ = std::fs::remove_file(&probe.path);
-        let _ = std::fs::remove_file(&probe.reply_path);
+        probe.remove();
     }
     tracing::info!(worker = found.name, "A worker left: it {why}");
     for id in &found.tasks {

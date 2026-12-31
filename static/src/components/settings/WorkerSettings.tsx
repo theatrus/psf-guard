@@ -105,6 +105,14 @@ function WorkerRow({ worker }: { worker: WorkerSessionSummary }) {
             </span>
           )}
         </div>
+        {worker.duplicate && (
+          <div className="user-row-details">
+            <span className="worker-duplicate" role="status">
+              Another worker is trying to connect with this token and name. Stop
+              one of the two, or give each worker its own name.
+            </span>
+          </div>
+        )}
         {worker.connected && worker.license_check && (
           <RcAstroLicenseCheck
             where={worker.local ? 'this server' : worker.name}

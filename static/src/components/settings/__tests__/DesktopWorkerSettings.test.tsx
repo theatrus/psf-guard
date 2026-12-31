@@ -144,6 +144,17 @@ describe('this computer\'s worker', () => {
       : 'The PSF Guard Worker Windows service has not stopped. Stop it in Windows Services to use the desktop worker.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start worker' })).toBeDisabled();
     expect(screen.getByText(/updates the service's copies/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Start worker at login' })).toBeDisabled();
+  });
+
+  it('lets a desktop worker that starts beside the Windows service be turned off', async () => {
+    worker = { ...worker, service: 'running', start_at_login: true };
+    mount(<DesktopWorkerSettings />);
+    const login = await screen.findByRole('checkbox', { name: 'Start worker at login' });
+    expect(login).toBeEnabled();
+    await userEvent.click(login);
+    expect(login).not.toBeChecked();
+    expect(login).toBeDisabled();
   });
 
   it('points Linux at the systemd service', async () => {
