@@ -3036,7 +3036,7 @@ impl RegisteredChannels {
             // Star colors need two broadband stacks under the line. With one,
             // the line has one scale.
             let has = |wanted: &StackColorRole| roles.contains(wanted);
-            let color = continuum.config.color.filter(|color| {
+            let color = continuum.config.by_color().filter(|color| {
                 color.colors == ContinuumColors::Galaxy || color.references(*role).iter().all(has)
             });
             let wanted = match &color {
@@ -3161,6 +3161,7 @@ impl RegisteredChannels {
             // so Seiza's check of the stars' profiles is reported and does
             // not refuse the fit.
             let mut config = continuum.config.clone();
+            config.color = color;
             if starless[0] {
                 config.photometry.target = seiza_stacking::ContinuumTarget::Starless;
             }
@@ -3175,23 +3176,10 @@ impl RegisteredChannels {
             )
             .map_err(|error| anyhow!("the continuum of {}: {error}", role.label()))?;
             if let Some(color) = color {
-                // Seiza's checks choose the stars. Its own weights, which
-                // cannot be negative, are not used.
                 let diagnostics = match outcome {
                     ContinuumFitOutcome::Fitted { plan } => plan.diagnostics,
                     ContinuumFitOutcome::Skipped { diagnostics, .. } => Some(diagnostics),
                 };
-                let positions: Vec<[f64; 2]> = diagnostics
-                    .iter()
-                    .flat_map(|diagnostics| &diagnostics.stars)
-                    .filter(|star| {
-                        matches!(
-                            star.rejection,
-                            None | Some(seiza_stacking::ContinuumSkipReason::Outlier)
-                        )
-                    })
-                    .map(|star| [star.x, star.y])
-                    .collect();
                 let words = match self.subtract_by_color(
                     *role,
                     &color,
@@ -3199,7 +3187,7 @@ impl RegisteredChannels {
                     &all,
                     roles,
                     channel_names,
-                    &positions,
+                    diagnostics.as_ref(),
                 )? {
                     Ok(words) if starless[0] => format!("subtracted starless, {words}"),
                     Ok(words) => format!("subtracted with its stars, {words}"),
@@ -3253,9 +3241,9 @@ impl RegisteredChannels {
 
     /// Subtracts the continuum from the line `role` by color and adds the
     /// result as its line channel. `inputs` are the line and its broadband
-    /// channels, and `positions` the field stars to measure in them as they
-    /// were stacked. Returns what was done, or why nothing was, in words for
-    /// the run's report.
+    /// channels, and `diagnostics` Seiza's findings about the field stars in
+    /// them as they were stacked. Returns what was done, or why nothing was,
+    /// in words for the run's report.
     #[allow(clippy::too_many_arguments)]
     fn subtract_by_color(
         &mut self,
@@ -3265,10 +3253,9 @@ impl RegisteredChannels {
         inputs: &[usize],
         roles: &[StackColorRole],
         channel_names: &[String],
-        positions: &[[f64; 2]],
+        diagnostics: Option<&seiza_stacking::ContinuumDiagnostics>,
     ) -> Result<std::result::Result<String, String>> {
-        use crate::color::ContinuumColors;
-        use crate::color_continuum::{fit_stars, subtract, Broadband};
+        use crate::color_continuum::{fit_field_stars, subtract, Broadband};
         fn broadband<'a>(
             images: &'a [LinearImage],
             inputs: &[usize],
@@ -3289,28 +3276,17 @@ impl RegisteredChannels {
             .iter()
             .map(|input| LinearImage::new(width, height, 1, self.planes[*input].clone()))
             .collect::<Result<Vec<_>, _>>()?;
-        let photometry = &config.photometry;
-        let stars = fit_stars(
+        let stars = match fit_field_stars(
             role,
             &stacked[0],
             broadband(&stacked, inputs, roles),
-            positions,
-            seiza_stacking::ApertureGeometry::new(
-                photometry.aperture_radius,
-                photometry.annulus_inner,
-                photometry.annulus_outer,
-            ),
-        );
-        if let Some(stars) = &stars
-            && stars.left > config.fit.max_fractional_error
-            && color.colors == ContinuumColors::Stars
-        {
-            return Ok(Err(format!(
-                "the weights that fit the stars best leave {:.0}% of their light in the line",
-                stars.left * 100.0
-            )));
-        }
-        let stars = stars.filter(|stars| stars.left <= config.fit.max_fractional_error);
+            diagnostics,
+            color,
+            config,
+        ) {
+            Ok(stars) => stars,
+            Err(reason) => return Ok(Err(reason)),
+        };
         // Each input in its last linear state.
         let latest: Vec<LinearImage> = inputs
             .iter()
@@ -3327,34 +3303,7 @@ impl RegisteredChannels {
             Ok(line) => line,
             Err(reason) => return Ok(Err(reason)),
         };
-        let (first, second) = if role == StackColorRole::Oiii {
-            ("G", "B")
-        } else {
-            ("R", "G")
-        };
-        let star_words = stars.map(|stars| {
-            format!(
-                "star colors: weights {first} {:.3}, {second} {:.3} from {} stars, {:.1}% of their light left",
-                stars.weights[0],
-                stars.weights[1],
-                stars.used,
-                stars.left * 100.0
-            )
-        });
-        let mut words = match &line.galaxy {
-            None => star_words.unwrap_or_default(),
-            Some(galaxy) => {
-                let [red, middle, blue] = galaxy.thirds.map(|fit| fit.slope);
-                format!(
-                    "galaxy colors: slopes {red:.2} in the reddest third, {middle:.2} in the middle and {blue:.2} in the bluest, over {:.1}% of the picture; around it {}",
-                    galaxy.covered * 100.0,
-                    star_words.unwrap_or_else(|| "the scale of the galaxy's edge".to_string())
-                )
-            }
-        };
-        if color.strength != 1.0 {
-            words.push_str(&format!("; strength {:.0}%", color.strength * 100.0));
-        }
+        let words = line.words(role, color, stars.as_ref());
         self.names.push(line_channel(&channel_names[inputs[0]]));
         self.planes.push(line.image.data);
         Ok(Ok(words))

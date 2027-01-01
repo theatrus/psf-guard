@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import type { StackCombinedColorRecipe, StackColorRole, EmissionProcessing, EmissionFluxCalibration } from '../../api/types';
+import type {
+  ColorContinuum,
+  StackCombinedColorRecipe,
+  StackColorRole,
+  EmissionProcessing,
+  EmissionFluxCalibration,
+} from '../../api/types';
+import { startingColorContinuum } from '../../api/stepDefaults';
+import { continuumByColor } from './stackColorProcessing';
 const labels: Partial<Record<StackColorRole, string>> = {
   ha: 'Hα',
   oiii: 'OIII',
@@ -8,6 +16,98 @@ const labels: Partial<Record<StackColorRole, string>> = {
   green: 'G',
   blue: 'B',
 };
+
+const methodHints = {
+  one_scale:
+    'Gives each line one scale, whatever the color of the stars. Producer clipping maps exclude saturated stars, and an unreliable fit is refused.',
+  stars:
+    'For nebulae. Fits a weight for each of two stacks, so red and blue stars are both cleared: R and G under Hα and SII, G and B under OIII.',
+  galaxy:
+    'For galaxies. Fits the galaxy’s red, middle and blue thirds to their own colors, and the stars around it. Remove background gradients first.',
+};
+
+/** How the fit follows color, and how much of the continuum it subtracts. */
+function ContinuumMethod({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: EmissionProcessing;
+  disabled: boolean;
+  onChange: (value: EmissionProcessing) => void;
+}) {
+  const color = value.color;
+  const set = (patch: Partial<ColorContinuum>) =>
+    onChange({ ...value, color: { ...startingColorContinuum(), ...color, ...patch } });
+  const percent = (label: string, key: 'strength' | 'core_strength') => (
+    <label className="stack-stretch-field">
+      {label}{' '}
+      <input
+        type="number"
+        aria-label={label}
+        min="50"
+        max="150"
+        step="1"
+        disabled={disabled}
+        value={Number.isFinite(color?.[key]) ? Math.round(color![key] * 1000) / 10 : ''}
+        onChange={(event) => set({ [key]: event.target.valueAsNumber / 100 })}
+      />
+    </label>
+  );
+  return (
+    <>
+      <label className="stack-stretch-field">
+        Method{' '}
+        <select
+          aria-label="Continuum method"
+          disabled={disabled}
+          value={color?.colors ?? 'one_scale'}
+          onChange={(event) => {
+            if (event.target.value !== 'one_scale') {
+              set({ colors: event.target.value as ColorContinuum['colors'] });
+              return;
+            }
+            // Left out, as in settings that never followed color.
+            const next = { ...value };
+            delete next.color;
+            onChange(next);
+          }}
+        >
+          <option value="stars">Stars</option>
+          <option value="galaxy">Galaxy</option>
+          <option value="one_scale">One scale</option>
+        </select>
+      </label>
+      <p className="processing-setups-hint">{methodHints[color?.colors ?? 'one_scale']}</p>
+      {color && (
+        <div className="stack-stretch-fields">
+          {percent('Strength %', 'strength')}
+          {color.colors === 'galaxy' && (
+            <>
+              {percent('Core strength %', 'core_strength')}
+              <label className="stack-stretch-field">
+                Color cutoff{' '}
+                <input
+                  type="number"
+                  aria-label="Color cutoff"
+                  min="3"
+                  max="60"
+                  step="1"
+                  disabled={disabled}
+                  value={Number.isFinite(color.edge) ? color.edge : ''}
+                  onChange={(event) => set({ edge: event.target.valueAsNumber })}
+                />
+                <small>
+                  How many times the sky’s noise the galaxy must reach before its color is used.
+                </small>
+              </label>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 
 export default function StackEmissionControls({
   value,
@@ -23,6 +123,7 @@ export default function StackEmissionControls({
   onChange: (value: EmissionProcessing) => void;
 }) {
   const [fluxError, setFluxError] = useState<string | null>(null);
+  const byColor = continuumByColor(value) !== null;
   const updateLine = (
     role: StackColorRole,
     patch: Partial<NonNullable<EmissionProcessing['lines'][StackColorRole]>>,
@@ -119,15 +220,17 @@ export default function StackEmissionControls({
             onChange({ ...value, mode: event.target.value as EmissionProcessing['mode'] })
           }
         >
-          <option value="automatic">Automatic · validate stellar fit</option>
+          <option value="automatic">Automatic</option>
           <option value="manual">Manual weights</option>
           <option value="off">Off</option>
         </select>
       </label>
+      {value.mode === 'automatic' && (
+        <ContinuumMethod value={value} disabled={disabled} onChange={onChange} />
+      )}
       <p className="processing-setups-hint">
-        Fit aligned linear images before star removal. Producer clipping maps exclude saturated
-        stars. Missing evidence or an unreliable fit skips that line in RGB/LRGB; a mapped palette
-        stops and keeps the previous preview.
+        Each line is fitted on aligned linear images. RGB/LRGB leaves out a line that cannot be
+        fitted; a mapped palette stops and keeps the previous preview.
       </p>
       {value.mode === 'manual' && (
         <div className="stack-emission-lines">
@@ -191,7 +294,9 @@ export default function StackEmissionControls({
           <input
             type="checkbox"
             aria-label="Match continuum PSFs"
-            disabled={disabled || (value.mode !== 'automatic' && !value.photometry?.psfMatching)}
+            disabled={
+              disabled || byColor || (value.mode !== 'automatic' && !value.photometry?.psfMatching)
+            }
             checked={!!value.photometry?.psfMatching}
             onChange={(event) =>
               onChange({
@@ -205,9 +310,9 @@ export default function StackEmissionControls({
         <p className="processing-setups-hint">
           Broadens copies used for fitting and subtraction. RGB stars keep their own processing.
           Held-out pixel profiles must still pass; Gaussian matching may leave different halo
-          shapes.
+          shapes. {byColor && 'It applies to One scale only.'}
         </p>
-        {value.photometry?.psfMatching && (
+        {value.photometry?.psfMatching && !byColor && (
           <label className="stack-stretch-field">
             Target FWHM (pixels){' '}
             <input
@@ -296,7 +401,7 @@ export default function StackEmissionControls({
           source sample units, explicit calibrated residual zero levels, a shared flux unit and
           calibration revision. The server subtracts broadband line leakage and solves coupled
           responses. Filter names and widths cannot supply this calibration. Display amounts still
-          use the signed residuals.
+          use the signed residuals. {byColor && 'It needs One scale as the Method.'}
         </p>
         <label className="stack-stretch-field">
           Response calibration JSON{' '}
@@ -304,7 +409,7 @@ export default function StackEmissionControls({
             type="file"
             accept="application/json,.json"
             aria-label="Response calibration JSON"
-            disabled={disabled || value.mode === 'off'}
+            disabled={disabled || byColor || value.mode === 'off'}
             onChange={async (event) => {
               const file = event.target.files?.[0];
               if (!file) return;

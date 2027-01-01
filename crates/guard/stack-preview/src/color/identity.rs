@@ -73,6 +73,12 @@ pub(super) fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, Ap
             psf_guard_workers::remote_work::steps::identity_json(&combination)
                 .map_err(|e| AppError::InternalError(e.to_string()))?,
         );
+        // Empty for one scale, so those builds keep their ids.
+        let emission = request
+            .processing
+            .as_ref()
+            .and_then(|processing| processing.emission.as_ref());
+        hasher.update(super::emission::by_color_identity(emission).as_bytes());
     }
     hasher.update(STACK_COLOR_CACHE_VERSION.to_le_bytes());
     hasher.update(SEIZA_STACKING_OUTPUT_VERSION.as_bytes());

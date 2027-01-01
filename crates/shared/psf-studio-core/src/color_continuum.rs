@@ -36,10 +36,16 @@
 //!   subtraction has no step where one third ends.
 //! - The light needed to trust a color comes from the sky's measured noise.
 
-use crate::color::{ColorContinuum, ContinuumColors, StackColorRole};
+use crate::color::{ColorContinuum, ContinuumColors, EmissionProcessing, StackColorRole};
 use seiza_stacking::{
-    aperture_photometry, ApertureGeometry, ApertureMaps, AperturePhotometryOptions, LinearImage,
+    aperture_photometry, ApertureGeometry, ApertureMaps, AperturePhotometryOptions,
+    ContinuumDiagnostics, ContinuumSkipReason, LinearImage,
 };
+
+/// The version of the fits and the subtraction. Raise it when either gives
+/// other pixels, so that PSF Guard subtracts again instead of using a kept
+/// result.
+pub const VERSION: u32 = 1;
 
 /// The side of a block, in pixels.
 const BLOCK: usize = 4;
@@ -156,6 +162,19 @@ pub struct StarWeights {
     pub used: usize,
     /// The usual share of a star's light left in the line.
     pub left: f64,
+    /// The usual star in the two images and the line.
+    pub usual: UsualLight,
+}
+
+/// How a usual source of continuum compares in the line and the two images
+/// of its weights. A display that adds the line to a broadband picture
+/// scales it by this, because the continuum itself has no one scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UsualLight {
+    /// The light in the line, as a share of that in the first image.
+    pub share: f64,
+    /// The light in the second image, as a multiple of that in the first.
+    pub other: f64,
 }
 
 /// A line with its continuum subtracted by color, and what the fits found.
@@ -165,6 +184,59 @@ pub struct ColorLine {
     pub image: LinearImage,
     /// What was found in the galaxy, when its colors were followed.
     pub galaxy: Option<GalaxyFit>,
+    /// The usual star, or without star weights the galaxy's edge.
+    pub usual: UsualLight,
+    /// The shares of the two images subtracted outside a galaxy.
+    around: [f64; 2],
+    /// The sky of the two images, which is not subtracted.
+    sky: [f64; 2],
+}
+
+impl ColorLine {
+    /// The level, after the subtraction, of a place outside a galaxy where
+    /// the line was at `line` and the two images of its weights at `images`.
+    pub fn level(&self, line: f64, images: [f64; 2]) -> f64 {
+        line - self.around[0] * (images[0] - self.sky[0])
+            - self.around[1] * (images[1] - self.sky[1])
+    }
+
+    /// What was subtracted, in words for a run's report. `stars` are the
+    /// weights the subtraction used.
+    pub fn words(
+        &self,
+        role: StackColorRole,
+        color: &ColorContinuum,
+        stars: Option<&StarWeights>,
+    ) -> String {
+        let [first, second] = match Basis::of(role) {
+            Basis::Red => ["R", "G"],
+            Basis::Green => ["G", "B"],
+        };
+        let star_words = stars.map(|stars| {
+            format!(
+                "star colors: weights {first} {:.3}, {second} {:.3} from {} stars, {:.1}% of their light left",
+                stars.weights[0],
+                stars.weights[1],
+                stars.used,
+                stars.left * 100.0
+            )
+        });
+        let mut words = match &self.galaxy {
+            None => star_words.unwrap_or_default(),
+            Some(galaxy) => {
+                let [red, middle, blue] = galaxy.thirds.map(|fit| fit.slope);
+                format!(
+                    "galaxy colors: slopes {red:.2} in the reddest third, {middle:.2} in the middle and {blue:.2} in the bluest, over {:.1}% of the picture; around it {}",
+                    galaxy.covered * 100.0,
+                    star_words.unwrap_or_else(|| "the scale of the galaxy's edge".to_string())
+                )
+            }
+        };
+        if color.strength != 1.0 {
+            words.push_str(&format!("; strength {:.0}%", color.strength * 100.0));
+        }
+        words
+    }
 }
 
 /// The continuum of a galaxy.
@@ -174,6 +246,48 @@ pub struct GalaxyFit {
     pub thirds: [ColorFit; 3],
     /// The share of the picture the galaxy's colors were used in.
     pub covered: f64,
+}
+
+/// Fits the field stars for a subtraction by `color`. Seiza's checks, whose
+/// findings are in `diagnostics`, choose the stars. Its own weights are not
+/// used, because they cannot be negative.
+///
+/// `Ok(None)` when there are no weights to use. The error is why the stars'
+/// colors cannot be followed, when `color` follows nothing else.
+pub fn fit_field_stars(
+    role: StackColorRole,
+    line: &LinearImage,
+    broadband: Broadband<'_>,
+    diagnostics: Option<&ContinuumDiagnostics>,
+    color: &ColorContinuum,
+    config: &EmissionProcessing,
+) -> Result<Option<StarWeights>, String> {
+    let positions: Vec<[f64; 2]> = diagnostics
+        .iter()
+        .flat_map(|diagnostics| &diagnostics.stars)
+        // A star Seiza left out as an outlier may only have a strong color.
+        .filter(|star| matches!(star.rejection, None | Some(ContinuumSkipReason::Outlier)))
+        .map(|star| [star.x, star.y])
+        .collect();
+    let photometry = &config.photometry;
+    let geometry = ApertureGeometry::new(
+        photometry.aperture_radius,
+        photometry.annulus_inner,
+        photometry.annulus_outer,
+    );
+    let Some(stars) = fit_stars(role, line, broadband, &positions, geometry) else {
+        return Ok(None);
+    };
+    if stars.left <= config.fit.max_fractional_error {
+        return Ok(Some(stars));
+    }
+    if color.colors == ContinuumColors::Galaxy {
+        return Ok(None);
+    }
+    Err(format!(
+        "the weights that fit the stars best leave {:.0}% of their light in the line",
+        stars.left * 100.0
+    ))
 }
 
 /// Fits the weights of the field stars at `positions` under the line `role`,
@@ -268,13 +382,19 @@ fn weigh(stars: &[[f64; 2]]) -> Option<StarWeights> {
     let usual = median(&mut distances);
     let limit = (STAR_CLIP * 1.4826 * usual).max(1e-9);
     let used = distances.iter().filter(|left| **left < limit).count();
-    (used >= FEWEST_STARS && weights.iter().all(|weight| weight.is_finite())).then_some(
-        StarWeights {
-            weights,
-            used,
-            left: usual,
+    if used < FEWEST_STARS || weights.iter().any(|weight| !weight.is_finite()) {
+        return None;
+    }
+    let mut others: Vec<f64> = stars.iter().map(|[base, other]| other / base).collect();
+    Some(StarWeights {
+        weights,
+        used,
+        left: usual,
+        usual: UsualLight {
+            share: median(&mut shares),
+            other: median(&mut others),
         },
-    )
+    })
 }
 
 /// The mean light of each block in the line, R, G and B, above the sky. A
@@ -338,9 +458,9 @@ pub fn subtract(
     let followed = follows_galaxy
         .then(|| follow_galaxy(&blocks, basis, settings))
         .transpose()?;
-    let around = match (stars, &followed) {
-        (Some(stars), _) => stars.weights,
-        (None, Some(galaxy)) => [galaxy.edge_share, 0.0],
+    let (around, usual) = match (stars, &followed) {
+        (Some(stars), _) => (stars.weights, stars.usual),
+        (None, Some(galaxy)) => ([galaxy.edge.share, 0.0], galaxy.edge),
         (None, None) => return Err("too few field stars to fit their colors".into()),
     };
 
@@ -377,6 +497,9 @@ pub fn subtract(
         image: LinearImage::new(line.width, line.height, 1, output)
             .map_err(|error| error.to_string())?,
         galaxy: followed.map(|galaxy| galaxy.fit),
+        usual,
+        around: around.map(|weight| weight * settings.strength),
+        sky: [base_sky, other_sky],
     })
 }
 
@@ -387,8 +510,8 @@ struct Followed {
     trust: Vec<f32>,
     /// The continuum's share of the broadband light, times the trust.
     share: Vec<f32>,
-    /// The share at the galaxy's faint edge.
-    edge_share: f64,
+    /// The light at the galaxy's faint edge.
+    edge: UsualLight,
 }
 
 fn follow_galaxy(
@@ -400,7 +523,11 @@ fn follow_galaxy(
     let thirds = fit_thirds(blocks, &inside, basis, settings.edge)?;
     let mut trust = vec![0.0_f32; blocks.light.len()];
     let mut share = vec![0.0_f32; blocks.light.len()];
-    let mut edge_shares = Vec::new();
+    let (mut edge_shares, mut edge_others) = (Vec::new(), Vec::new());
+    let [base, other] = match basis {
+        Basis::Red => [RED, GREEN],
+        Basis::Green => [GREEN, BLUE],
+    };
     for (at, light) in blocks.light.iter().enumerate() {
         let Some(light) = light.filter(|_| inside[at]) else {
             continue;
@@ -413,6 +540,7 @@ fn follow_galaxy(
         let (by_color, core) = blended_share(&thirds, &light, basis);
         if trusted < 1.0 {
             edge_shares.push(by_color);
+            edge_others.push(light[other] / light[base]);
         }
         let core = 1.0 + (settings.core_strength - 1.0) * core;
         trust[at] = trusted as f32;
@@ -420,16 +548,22 @@ fn follow_galaxy(
     }
     let covered = trust.iter().map(|value| f64::from(*value)).sum::<f64>()
         / blocks.light.iter().flatten().count().max(1) as f64;
-    let edge_share = if edge_shares.is_empty() {
-        thirds[2].middle_share()
+    let edge = if edge_shares.is_empty() {
+        UsualLight {
+            share: thirds[2].middle_share(),
+            other: 10.0_f64.powf(-0.4 * thirds[2].center),
+        }
     } else {
-        median(&mut edge_shares)
+        UsualLight {
+            share: median(&mut edge_shares),
+            other: median(&mut edge_others),
+        }
     };
     Ok(Followed {
         fit: GalaxyFit { thirds, covered },
         trust,
         share,
-        edge_share,
+        edge,
     })
 }
 

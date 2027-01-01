@@ -8,6 +8,7 @@ use crate::catalog::StackCatalog;
 use crate::host::StackHost;
 // The continuum settings are shared with PSF Studio.
 use psf_stacking::ids::DatabaseId;
+use psf_studio_core::color::ContinuumColors;
 pub(crate) use psf_studio_core::color::{ContinuumMode, EmissionLineSettings, EmissionProcessing};
 use seiza_stacking::{
     ContinuumDiagnostics, ContinuumFitOutcome, ContinuumOrigin, ContinuumPlan, ContinuumSource,
@@ -22,6 +23,12 @@ pub enum CombinedColorRecipe {
     Emission,
     BroadbandStructure,
 }
+
+#[path = "emission/by_color.rs"]
+mod by_color;
+pub use by_color::ContinuumByColor;
+pub(crate) use by_color::{by_color_identity, refuse_flux_export};
+
 /// Mapped linear residuals ignore display blend strengths and flux exports.
 /// Keep those choices in the final composition key, outside BXT/SXT inputs.
 pub(super) fn mapped_input_identity(
@@ -34,14 +41,16 @@ pub(super) fn mapped_input_identity(
         linear.broadband_amount = 0.0;
         linear.positive_contribution = true;
         linear.flux_calibration = None;
+        linear.color = linear.by_color();
         for line in linear.lines.values_mut() {
             line.amount = EmissionLineSettings::default().amount;
         }
         linear
     });
     Ok(format!(
-        "{input_id}:continuum:{clipping_id}:{}",
-        serde_json::to_string(&linear).map_err(|e| AppError::InternalError(e.to_string()))?
+        "{input_id}:continuum:{clipping_id}:{}{}",
+        serde_json::to_string(&linear).map_err(|e| AppError::InternalError(e.to_string()))?,
+        by_color_identity(config),
     ))
 }
 
@@ -67,6 +76,11 @@ pub struct ContinuumLineResult {
     pub detail: String,
     pub plan: Option<ContinuumPlan>,
     pub diagnostics: Option<ContinuumDiagnostics>,
+    /// What was found when the subtraction followed color. There is no plan
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub by_color: Option<ContinuumByColor>,
     pub residual_fits_url: Option<String>,
     pub residual_preview_url: Option<String>,
     pub clipping_maps: bool,
@@ -253,6 +267,17 @@ fn clipping_map(
     )
 }
 
+/// A line without its continuum, and how the display reads it.
+struct Residual {
+    image: LinearImage,
+    /// The residual's level where the line and its references are at the
+    /// levels the display starts from.
+    background_offset: f64,
+    /// The scale of the residual in each channel it is added to.
+    plan: ContinuumPlan,
+    channels: Vec<StackColorRole>,
+}
+
 /// Fit and subtract exact pre-normalization images. The result is projected
 /// into the existing input normalization before BXT/SXT or display stretches.
 pub(super) fn apply<S: StackHost>(
@@ -339,11 +364,8 @@ pub(super) fn apply<S: StackHost>(
             .lines
             .get(&role)
             .ok_or_else(|| format!("Add continuum settings for {}", role.label()))?;
-        let references = if role == StackColorRole::Oiii {
-            vec![StackColorRole::Green, StackColorRole::Blue]
-        } else {
-            vec![StackColorRole::Red]
-        };
+        let color = config.by_color();
+        let references = by_color::references(role, color.as_ref());
         let mut result = ContinuumLineResult {
             role,
             flux_cache_id: None,
@@ -355,6 +377,7 @@ pub(super) fn apply<S: StackHost>(
             detail: "Continuum subtraction off".into(),
             plan: None,
             diagnostics: None,
+            by_color: None,
             residual_fits_url: None,
             residual_preview_url: None,
             clipping_maps: false,
@@ -389,81 +412,173 @@ pub(super) fn apply<S: StackHost>(
                 clipping_origin: seiza_stacking::ContinuumClippingOrigin::Producer,
             }
         };
+        // A galaxy's third stack gives its color alone, and the stars are not
+        // measured in it.
+        let references = &references[..references.len().min(2)];
         let sources = ContinuumSources {
             width: grid.0,
             height: grid.1,
             narrowband: source_for(role),
             references: references.iter().map(|r| source_for(*r)).collect(),
         };
-        let payload = psf_guard_workers::remote_work::steps::identity_json(&(
-            SEIZA_STACKING_OUTPUT_VERSION,
-            &sources,
-            config.mode,
-            &config.fit,
-            &config.photometry,
-            &settings.coefficients,
-            &settings.reference_flux_ratios,
-        ))
-        .map_err(|e| e.to_string())?;
-        let id = fingerprint(&payload);
-        let directory = cache_dir(root, input, &id);
-        let report_path = directory.join("report.json");
-        let fits_path = directory.join("residual.fits");
-        let preview_path = directory.join("preview.png");
-        result.cache_id = Some(id.clone());
-        result.report_url = Some(result_urls(job, role).2);
-        let cached = std::fs::read(&report_path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<ContinuumFitOutcome>(&b).ok())
-            .filter(|outcome| match outcome {
-                ContinuumFitOutcome::Fitted { plan } => {
-                    plan.sources == sources && fits_path.is_file()
-                }
-                ContinuumFitOutcome::Skipped { .. } => true,
-            });
-        let raw_references: Vec<_> = references.iter().map(|r| &raw[r]).collect();
-        let mut outcome = if let Some(cached) = cached {
-            cached
-        } else {
-            let line_masks: Vec<Option<&[u8]>> = std::iter::once(&role)
-                .chain(&references)
-                .map(|r| masks.get(r).map(Vec::as_slice))
-                .collect();
-            crate::color_steps::fit_continuum_line(
-                &raw[&role],
-                &raw_references,
-                &sources,
-                &line_masks,
+        let line_masks: Vec<Option<&[u8]>> = std::iter::once(&role)
+            .chain(references)
+            .map(|r| masks.get(r).map(Vec::as_slice))
+            .collect();
+        let directory;
+        let residual = if let Some(color) = color {
+            let line = by_color::Line {
+                role,
+                color,
                 config,
-                settings,
-                role.label(),
-            )?
-        };
-        if let ContinuumFitOutcome::Fitted { plan } = &mut outcome {
-            progress.begin(
-                StackColorProgressPhase::SubtractingContinuum,
-                format!("Subtracting {} continuum", role.label()),
-                Some(role),
-                None,
-            );
-            let residual = if fits_path.is_file() {
-                psf_studio_core::image_io::open_linear_frame(&fits_path)
-                    .map_err(|e| e.to_string())?
-                    .image
+                raw: &raw,
+                sources: &sources,
+                masks: &line_masks,
+                levels: &levels,
+            };
+            let id = line.cache_id()?;
+            directory = cache_dir(root, input, &id);
+            result.cache_id = Some(id);
+            match line.subtract(&directory, headers)? {
+                (
+                    Some(image),
+                    by_color::Report::Followed {
+                        found,
+                        background_offset,
+                        share,
+                        reference_flux_ratios,
+                        ..
+                    },
+                ) => {
+                    progress.begin(
+                        StackColorProgressPhase::SubtractingContinuum,
+                        format!("Subtracting {} continuum", role.label()),
+                        Some(role),
+                        None,
+                    );
+                    result.status = "applied".into();
+                    result.detail = match found.colors {
+                        ContinuumColors::Stars => "Follows the stars' colors",
+                        ContinuumColors::Galaxy => "Follows the galaxy's colors",
+                    }
+                    .into();
+                    result.by_color = Some(found);
+                    let (channels, plan) = line.display_plan(share, reference_flux_ratios);
+                    Some(Residual {
+                        image,
+                        background_offset,
+                        plan,
+                        channels,
+                    })
+                }
+                (_, report) => {
+                    result.status = "skipped".into();
+                    result.detail = report.detail().into();
+                    None
+                }
+            }
+        } else {
+            let payload = psf_guard_workers::remote_work::steps::identity_json(&(
+                SEIZA_STACKING_OUTPUT_VERSION,
+                &sources,
+                config.mode,
+                &config.fit,
+                &config.photometry,
+                &settings.coefficients,
+                &settings.reference_flux_ratios,
+            ))
+            .map_err(|e| e.to_string())?;
+            let id = fingerprint(&payload);
+            directory = cache_dir(root, input, &id);
+            result.cache_id = Some(id);
+            let report_path = directory.join("report.json");
+            let fits_path = directory.join("residual.fits");
+            let cached = std::fs::read(&report_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<ContinuumFitOutcome>(&b).ok())
+                .filter(|outcome| match outcome {
+                    ContinuumFitOutcome::Fitted { plan } => {
+                        plan.sources == sources && fits_path.is_file()
+                    }
+                    ContinuumFitOutcome::Skipped { .. } => true,
+                });
+            let raw_references: Vec<_> = references.iter().map(|r| &raw[r]).collect();
+            let mut outcome = if let Some(cached) = cached {
+                cached
             } else {
-                let residual = seiza_stacking::subtract_continuum(
+                crate::color_steps::fit_continuum_line(
                     &raw[&role],
                     &raw_references,
                     &sources,
-                    plan,
-                )
-                .map_err(|e| e.to_string())?;
-                write_linear(&fits_path, &residual, headers, role)?;
-                residual
+                    &line_masks,
+                    config,
+                    settings,
+                    role.label(),
+                )?
             };
+            let residual = if let ContinuumFitOutcome::Fitted { plan } = &mut outcome {
+                progress.begin(
+                    StackColorProgressPhase::SubtractingContinuum,
+                    format!("Subtracting {} continuum", role.label()),
+                    Some(role),
+                    None,
+                );
+                let residual = if fits_path.is_file() {
+                    psf_studio_core::image_io::open_linear_frame(&fits_path)
+                        .map_err(|e| e.to_string())?
+                        .image
+                } else {
+                    let residual = seiza_stacking::subtract_continuum(
+                        &raw[&role],
+                        &raw_references,
+                        &sources,
+                        plan,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    write_linear(&fits_path, &residual, headers, role)?;
+                    residual
+                };
+                let offset = levels[&role]
+                    - plan
+                        .coefficients
+                        .iter()
+                        .zip(references)
+                        .map(|(a, r)| a * levels[r])
+                        .sum::<f64>();
+                result.status = if plan.origin == ContinuumOrigin::Manual {
+                    "manual"
+                } else {
+                    "applied"
+                }
+                .into();
+                result.detail =
+                    "Signed residual retained; display baseline propagated separately".into();
+                Some(Residual {
+                    image: residual,
+                    background_offset: offset,
+                    plan: plan.clone(),
+                    channels: references.to_vec(),
+                })
+            } else {
+                if let ContinuumFitOutcome::Skipped { detail, .. } = &outcome {
+                    result.status = "skipped".into();
+                    result.detail = detail.clone();
+                }
+                None
+            };
+            let (plan, diagnostics) = compact(&outcome);
+            result.plan = plan;
+            result.diagnostics = Some(diagnostics);
+            std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+            write_json_atomic(&report_path, &outcome)?;
+            residual
+        };
+        result.report_url = Some(result_urls(job, role).2);
+        if let Some(residual) = residual {
+            let preview_path = directory.join("preview.png");
             if !preview_path.is_file() {
                 let _ = super::super::stretch::render_image_preview_atomic(
-                    &residual,
+                    &residual.image,
                     &super::super::stretch::default_linear_config(),
                     super::super::stretch::StackStretchSourceTransfer::Linear,
                     &preview_path,
@@ -472,29 +587,16 @@ pub(super) fn apply<S: StackHost>(
             let (fits_url, preview_url, _) = result_urls(job, role);
             result.residual_fits_url = Some(fits_url);
             result.residual_preview_url = preview_path.is_file().then_some(preview_url);
-            let offset = levels[&role]
-                - plan
-                    .coefficients
-                    .iter()
-                    .zip(&references)
-                    .map(|(a, r)| a * levels[r])
-                    .sum::<f64>();
+            let offset = residual.background_offset;
             result.background_offset = Some(offset);
-            result.status = if plan.origin == ContinuumOrigin::Manual {
-                "manual"
-            } else {
-                "applied"
-            }
-            .into();
-            result.detail =
-                "Signed residual retained; display baseline propagated separately".into();
             result.clipping_maps = std::iter::once(&role)
-                .chain(&references)
+                .chain(references)
                 .all(|r| masks.contains_key(r));
             if recipe == CombinedColorRecipe::Emission {
                 blend_lines.push(EmissionBlendLine {
-                    plan: plan.clone(),
-                    reference_channels: references
+                    plan: residual.plan,
+                    reference_channels: residual
+                        .channels
                         .iter()
                         .map(|r| {
                             RGB_ROLES
@@ -506,29 +608,23 @@ pub(super) fn apply<S: StackHost>(
                     amount: settings.amount,
                     background_offset: offset,
                 });
-                residuals.push(residual);
+                residuals.push(residual.image);
             } else {
                 let range = &ranges[&role];
                 let domain = seiza_stretch::ResolvedSampleDomain::PhysicalLinear {
                     black: offset as f32,
                     white: (offset + f64::from(range.white - range.black)) as f32,
                 };
-                let data = domain.apply(&residual.data, 1).map_err(|e| e.to_string())?;
+                let data = domain
+                    .apply(&residual.image.data, 1)
+                    .map_err(|e| e.to_string())?;
                 images.insert(
                     role,
                     LinearImage::new(grid.0, grid.1, 1, data).map_err(|e| e.to_string())?,
                 );
             }
             progress.advance(StackColorProgressPhase::SubtractingContinuum, 1);
-        } else if let ContinuumFitOutcome::Skipped { detail, .. } = &outcome {
-            result.status = "skipped".into();
-            result.detail = detail.clone();
         }
-        let (plan, diagnostics) = compact(&outcome);
-        result.plan = plan;
-        result.diagnostics = Some(diagnostics);
-        std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        write_json_atomic(&report_path, &outcome)?;
         progress.advance(StackColorProgressPhase::MeasuringContinuum, 1);
         results.push(result);
         state
@@ -614,7 +710,7 @@ pub(super) fn apply<S: StackHost>(
     if recipe == CombinedColorRecipe::BroadbandStructure
         && results.iter().any(|r| r.status == "skipped")
     {
-        return Err("A required mapped line failed continuum validation. Review its fit, choose Manual or Off, or choose another palette; the previous result is retained".into());
+        return Err("A required mapped line failed continuum validation. Review its fit, choose another Method, Manual or Off, or choose another palette; the previous result is retained".into());
     }
     let contribution = if recipe == CombinedColorRecipe::Emission && !blend_lines.is_empty() {
         let zero = LinearImage::new(grid.0, grid.1, 3, vec![0.0; grid.0 * grid.1 * 3])
@@ -919,7 +1015,7 @@ mod tests {
         assert!(mask.contains(&0));
     }
 
-    fn setup(
+    pub(super) fn setup(
         root: &FsPath,
         mode: ContinuumMode,
     ) -> (
@@ -977,7 +1073,7 @@ mod tests {
         assert!(state.stack_previews().insert_color(job.clone()));
         (state, job, images)
     }
-    fn run(
+    pub(super) fn run(
         state: &Arc<TestHost>,
         job: &StackColorJob,
         root: &FsPath,

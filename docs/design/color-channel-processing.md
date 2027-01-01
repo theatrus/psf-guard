@@ -375,6 +375,29 @@ therefore produces an actionable preparation error. Choose **Set in this
 build** and remove SXT, or use a mapped recipe with RGB-star restoration. Mapped
 recipes defer input SXT until after continuum subtraction.
 
+### Subtraction that follows color
+
+**Stars** and **Galaxy** (`EmissionProcessing::color`) replace steps 4 to 6.
+The fits and the subtraction are `psf_studio_core::color_continuum`, which PSF
+Studio runs too. PSF Guard keeps each line's residual and report under its own
+identity, which includes `color_continuum::VERSION`, the color settings, the
+source and mask revisions, and the fit and photometry options. One scale keeps
+the identities it had.
+
+- Seiza's fit still chooses the stars, from two references for every line.
+  Its nonnegative weights and its pixel-profile check are not used.
+- There is no `ContinuumPlan` for such a line, because its scale changes from
+  place to place. The result has `by_color` instead, and calibrated flux
+  export is refused, since it needs exact weights.
+- Natural color needs one scale for each channel a line is added to. It is
+  the usual field star's ratio between the line and its first reference, or
+  without star weights the ratio at the galaxy's edge. Ha and SII are added
+  to R, and OIII to G and B.
+- The subtraction keeps the line's own sky level. The display baseline is the
+  residual's level where the line and its references are at their own
+  baselines, outside a galaxy.
+- PSF matching is not applied.
+
 ### Outcomes and recovery
 
 **Automatic** records each accepted or skipped line. A skipped natural-color
