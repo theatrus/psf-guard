@@ -33,6 +33,7 @@ pub mod checkin;
 pub mod collaboration_activation;
 pub mod collaboration_auth;
 pub mod comet_track;
+pub mod dark_hours;
 pub mod equipment_report;
 pub mod feasibility;
 pub mod file_delivery;
@@ -85,6 +86,7 @@ pub const PLANNER_API_TYPES: &[&[psf_guard_api::declarations::Declaration]] = &[
     catalog_discovery::API_TYPES,
     catalog_rig::API_TYPES,
     checkin::API_TYPES,
+    dark_hours::API_TYPES,
     feasibility::API_TYPES,
     framing::API_TYPES,
     moonlight::API_TYPES,
@@ -1021,6 +1023,10 @@ pub fn routes<S: Host>() -> Router<Arc<S>> {
         .route(
             "/projects/{id}/plan/progress",
             get(plan_progress::progress::<S>),
+        )
+        .route(
+            "/projects/{id}/plan/dark-hours",
+            get(dark_hours::dark_hours::<S>),
         )
         .route("/sky/surveys", get(sky_image::surveys::<S>))
         .route("/sky/cutout", get(sky_image::cutout::<S>))

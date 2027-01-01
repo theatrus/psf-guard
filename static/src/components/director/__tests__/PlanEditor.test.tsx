@@ -247,6 +247,9 @@ describe('Plan editor', () => {
       rig_id: redcat.rig.id, project: { name: 'Heart Nebula', state: 1 }, note: null, other: frames(0, 0, 0, 0), total: frames(36, 30, 26, 2),
       objectives: [{ objective_id: 'o1', frames: frames(24, 26, 24, 2), exposure_plans: 2 }, { objective_id: 'o2', frames: frames(12, 4, 2, 0), exposure_plans: 1 }],
     }] }))));
+    server.use(http.get('/api/director/v1/projects/project/plan/dark-hours', () => HttpResponse.json(ok({ rigs: [{
+      rig_id: redcat.rig.id, objectives: [{ objective_id: 'o1', accepted_hours: 1.9, dark_equivalent_hours: 0.7, frames_left_out: 1 }],
+    }] }))));
     mount();
     const summary = await screen.findByTestId('summary-redcat');
     await waitFor(() => expect(summary).toHaveTextContent('All objectives · Heart Nebula'));
@@ -257,6 +260,9 @@ describe('Plan editor', () => {
     // Header, summary, then one row per objective.
     expect(rows[2]).toHaveTextContent('24 / 24');
     expect(rows[2]).toHaveTextContent('26 taken, 2 rejected');
+    await waitFor(() => expect(rows[2]).toHaveTextContent('1.9 h accepted, 42 min dark-equivalent'));
+    expect(within(rows[2]).getByTitle(/1 accepted frame is left out because its cost is not known/)).toBeInTheDocument();
+    expect(rows[3]).not.toHaveTextContent('dark-equivalent');
     expect(rows[2]).toHaveTextContent('Done');
     expect(rows[3]).toHaveTextContent('2 / 12');
     expect(rows[3]).toHaveTextContent('Active');

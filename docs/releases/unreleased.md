@@ -17,6 +17,10 @@
   narrowband filter in extra exposure time. The values are measured from your
   rig's own scanned frames, so they match your site, camera and filters.
 
+- A plan's **Exposures** show what each rig's accepted narrowband hours are
+  worth [under a dark sky](../DIRECTOR.md#what-moonlight-costs), beside the
+  hours themselves.
+
 - On a rig that Director schedules, you can
   [skip a filter while moonlight costs too much](../DIRECTOR.md#limit-what-moonlight-costs),
   such as more than 3× the exposure. Limits are off until you set one. They need

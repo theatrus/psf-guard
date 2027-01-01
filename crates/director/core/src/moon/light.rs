@@ -155,4 +155,14 @@ impl MoonlightResponse {
         let dark = 1.0 + self.sky * (sky.dark_sky()? - 1.0);
         Some(1.0 + self.moonlight * sky.moonlight()? / dark)
     }
+
+    /// The moonless exposure that matches `seconds` under this sky: all of
+    /// it while the Moon is down, at any altitude. `None` when the model
+    /// does not cover a sky with the Moon up.
+    pub fn dark_equivalent(&self, sky: &MoonlitSky, seconds: f64) -> Option<f64> {
+        if sky.moon_altitude_degrees <= 0.0 {
+            return Some(seconds);
+        }
+        Some(seconds / self.penalty(sky)?)
+    }
 }
