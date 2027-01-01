@@ -158,6 +158,33 @@ fn a_night_past_every_limit_waits_for_the_moon() {
 }
 
 #[test]
+fn work_that_opens_again_by_day_still_waits_for_the_moon() {
+    let (mut program, mut request, mut constraints) =
+        night(rule(H_ALPHA, Some(1.1)), rule(OIII, Some(1.1)));
+    // The assignment outlasts the night, and the Moon sets after dawn.
+    let expires = DUSK + 24 * HOUR;
+    program.assignment.expires_at_ms = expires;
+    for goal in &mut program.assignment.goals {
+        goal.eligible_windows = vec![interval(DUSK, expires)];
+    }
+    constraints.rig.orientation.valid_until_ms = expires + HOUR;
+    request.assignment = program.assignment.clone();
+    request.state.now_ms = DAWN - HOUR;
+    let geometry = compile(program, &request, constraints.clone()).unwrap();
+    let windows = geometry.windows("oiii").unwrap();
+    assert!(windows.iter().any(|window| window.start_ms > DAWN));
+    let mut waits = |now_ms| {
+        request.state.now_ms = now_ms;
+        match geometry.evaluate(&request, &constraints).unwrap() {
+            Decision::Wait { reason } => reason,
+            other => panic!("expected a wait: {other:?}"),
+        }
+    };
+    assert_eq!(waits(DAWN - HOUR), "moon_avoidance");
+    assert_eq!(waits(DAWN - 1), "observing_night_window_too_short");
+}
+
+#[test]
 fn a_program_without_moonlight_rules_keeps_its_wire_form_and_order() {
     let (program, request, constraints) = night(None, None);
     let written = serde_json::to_string(&program).unwrap();
@@ -181,4 +208,36 @@ fn a_rule_out_of_range_is_refused() {
             Some(program::Error::InvalidRecipe)
         );
     }
+}
+
+#[test]
+fn the_costs_explain_why_a_filter_was_passed_over() {
+    let (program, mut request, constraints) = night(rule(H_ALPHA, None), rule(OIII, Some(1.5)));
+    let geometry = compile(program, &request, constraints.clone()).unwrap();
+    request.state.now_ms = DAWN - HOUR;
+    assert_eq!(chosen(&geometry, &request, &constraints, DAWN - HOUR), "ha");
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    let ids: Vec<_> = costs.iter().map(|cost| cost.goal_id.as_str()).collect();
+    assert_eq!(ids, ["oiii", "ha"]);
+    assert_eq!([costs[0].limit, costs[1].limit], [Some(1.5), None]);
+    assert!(costs[0].penalty > 1.5 && costs[1].penalty < costs[0].penalty);
+    assert_eq!(
+        Some(costs[0].penalty),
+        geometry.moonlight_penalty("oiii", DAWN - HOUR)
+    );
+    // Work that is finished, or could not start anyway, explains nothing.
+    request.assignment.goals[1].accepted = request.assignment.goals[1].requested;
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    assert_eq!(costs.len(), 1);
+    request.state.now_ms = DAWN - 1;
+    assert_eq!(geometry.moonlight_costs(&request).unwrap(), []);
+}
+
+#[test]
+fn a_goal_without_a_moonlight_rule_has_no_cost() {
+    let (program, request, constraints) = night(None, rule(OIII, None));
+    let geometry = compile(program, &request, constraints).unwrap();
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    assert_eq!(costs.len(), 1);
+    assert_eq!((costs[0].goal_id.as_str(), costs[0].penalty), ("oiii", 1.0));
 }

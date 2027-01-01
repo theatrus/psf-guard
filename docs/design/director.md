@@ -2576,7 +2576,19 @@ reference is learned. Missing, stale, incompatible or unstable initial evidence 
 Unknown. Star loss must be corroborated by a physical-ADU background rise with
 stable HFR and usable eccentricity. Poor focus/tracking remains Unknown rather
 than being labeled cloud. Recovery requires the stricter good-star/background
-band. This screens degradation consistent with cloud or bright sky; it does
+band.
+
+`classify_quality` accepts an optional `moonlight`: the site, the target, the
+recipe's measured response and, when known, the background of a frame that saw
+no light (`dark_adu`). The background may then rise by what the Moon adds
+before it counts as a sign of cloud, or stops a clear frame from ending a
+hold. Without `dark_adu`, moonlight is credited with the largest rise it could
+have caused, so cloud under a bright Moon is found less often. The reply gives
+the predicted ratio as `moonlight_background_ratio`, apart from the measured
+ones. The star test does not change. A reference built while the Moon rises
+must still meet the plain background spread.
+
+This screens degradation consistent with cloud or bright sky; it does
 not prove a cloud, grade images, or reject a capture.
 
 `BoundGeometry::check_quality_probe` checks one exposure of the exact reference
@@ -2602,6 +2614,13 @@ converts the remaining duration to the planning clock without extending any
 caller deadline. Quality probes use the same separation for freshness and their
 one-shot recovery deadline. Omitting the field retains the single-clock contract.
 The host still checks its own clock and consumes dispatch callbacks only once.
+
+Runtime 0.16.0 / IPC 16 adds the read-only `moonlight_costs` ledger action and
+the optional `moonlight` in `classify_quality`. `moonlight_costs` lists what
+moonlight costs each measured goal that could start now if the Moon were down,
+with its template's limit, the costliest first. A host uses it to explain a
+choice, such as why it takes Ha while OIII waits. The decision stays with
+`evaluate_geometry`.
 
 Cloud monitoring/recovery stays off by default. Equipment failure shutdown is
 independent: failed slews and uncertain operations stop, and optional focus/guide

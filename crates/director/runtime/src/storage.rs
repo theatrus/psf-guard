@@ -57,6 +57,10 @@ pub enum Operation {
         constraints: Box<Constraints>,
         state: State,
     },
+    /// What moonlight costs the work that is left. Read only.
+    MoonlightCosts {
+        state: State,
+    },
     BeginGeometryPreparation {
         preparation_id: String,
         goal_id: String,
@@ -177,6 +181,9 @@ pub enum StorageReply {
         program_version: u32,
         constraints_version: u32,
     },
+    MoonlightCosted {
+        costs: Vec<psf_guard_director_core::geometry::MoonlightCost>,
+    },
     Evaluated {
         decision: psf_guard_director_core::Decision,
     },
@@ -237,6 +244,7 @@ impl Operation {
             Self::CheckGeometryPendingDispatch { state, .. }
             | Self::CheckGeometryCaptureDispatch { state, .. }
             | Self::EvaluateGeometry { state, .. }
+            | Self::MoonlightCosts { state }
             | Self::BeginGeometryPreparation { state, .. }
             | Self::AdvanceGeometryPreparation { state, .. }
             | Self::ReserveGeometryPrepared { state, .. }
@@ -488,6 +496,7 @@ impl Storage {
             }
             Operation::Reserve { state, .. }
             | Operation::Evaluate { state }
+            | Operation::MoonlightCosts { state }
             | Operation::BeginPreparation { state, .. }
             | Operation::AdvancePreparation { state, .. }
             | Operation::ReservePrepared { state, .. }
@@ -613,6 +622,9 @@ impl Storage {
             }
             Operation::EvaluateGeometry { constraints, state } => StorageReply::Evaluated {
                 decision: ledger.evaluate_geometry(state, &constraints)?,
+            },
+            Operation::MoonlightCosts { state } => StorageReply::MoonlightCosted {
+                costs: ledger.moonlight_costs(state)?,
             },
             Operation::BeginGeometryPreparation {
                 preparation_id,

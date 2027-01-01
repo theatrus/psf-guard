@@ -1878,6 +1878,36 @@ export type Contacts = {
   status: DirectorContact | null;
 };
 
+export type DirectorDarkHours = {
+  rigs: Array<DirectorRigDarkHours>;
+};
+
+/**
+ * A rig without a location, or with no measured filter, has no objectives
+ * here.
+ */
+export type DirectorRigDarkHours = {
+  rig_id: string;
+  objectives: Array<DirectorObjectiveDarkHours>;
+};
+
+export type DirectorObjectiveDarkHours = {
+  objective_id: string;
+  /**
+   * The accepted frames' exposure, without the frames left out.
+   */
+  accepted_hours: number;
+  /**
+   * The moonless hours that would match them.
+   */
+  dark_equivalent_hours: number;
+  /**
+   * Accepted frames left out: their sky is outside the model, or their
+   * filter has no measurement.
+   */
+  frames_left_out: number;
+};
+
 export type DirectorFeasibilityRequest = {
   nights?: number | null;
   /**

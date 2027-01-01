@@ -61,6 +61,7 @@ import type {
   DirectorAttached,
   DirectorTakenValues,
   DirectorRigScheduling,
+  DirectorDarkHours,
   DirectorPlanProgress,
   DirectorPlanDeletion,
   DirectorPlanDeletionOutcome,
@@ -411,6 +412,14 @@ export const directorApi = {
     const api = await getApi();
     const { data } = await api.get<ApiResponse<DirectorPlanProgress>>(`/director/v1/projects/${encodeURIComponent(projectId)}/plan/progress`);
     if (!data.data) throw new Error(data.error || 'Failed to load plan progress');
+    return data.data;
+  },
+
+  /** What each rig's accepted narrowband frames are worth under a dark sky. */
+  getDirectorDarkHours: async (projectId: string): Promise<DirectorDarkHours> => {
+    const api = await getApi();
+    const { data } = await api.get<ApiResponse<DirectorDarkHours>>(`/director/v1/projects/${encodeURIComponent(projectId)}/plan/dark-hours`);
+    if (!data.data) throw new Error(data.error || 'Failed to load dark-equivalent hours');
     return data.data;
   },
 

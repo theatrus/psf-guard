@@ -2,7 +2,12 @@
 //! A frozen reference is approved or built from a stable initial cohort in ADU.
 //! The classifier never learns from a deteriorating stream or issues hardware work.
 
-use crate::{recovery::Verdict, valid_id};
+use crate::{
+    moon::light::{MoonlightResponse, MoonlitSky},
+    recovery::Verdict,
+    valid_id,
+    visibility::{IcrsPosition, Site},
+};
 use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
@@ -49,6 +54,20 @@ pub struct Reference {
     /// retains its original cohort so its stability can be verified on readback.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub initial_group: Vec<Frame>,
+}
+
+/// What tells moonlight from cloud: where the frames were taken, and how the
+/// rig's filter responds to moonlight.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Moonlight {
+    pub site: Site,
+    pub target: IcrsPosition,
+    pub response: MoonlightResponse,
+    /// The background of a frame that saw no light, in ADU. 0 when unknown,
+    /// which credits moonlight with the largest rise it could have caused.
+    #[serde(default)]
+    pub dark_adu: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -105,6 +124,10 @@ pub struct Assessment {
     pub star_ratio: Option<f64>,
     pub background_ratio: Option<f64>,
     pub hfr_ratio: Option<f64>,
+    /// The background ratio moonlight alone would give, when it was asked
+    /// for. Predicted, unlike the measured ratios.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moonlight_background_ratio: Option<f64>,
     pub reference_quality_unknown: bool,
 }
 
@@ -176,15 +199,61 @@ impl Frame {
     }
 }
 
+impl Moonlight {
+    fn validate(&self) -> Result<(), Error> {
+        if !self.response.is_valid() || !self.dark_adu.is_finite() || self.dark_adu < 0.0 {
+            return Err(Error::InvalidFrame);
+        }
+        Ok(())
+    }
+
+    fn sky_level(&self, frame: &Frame) -> Option<f64> {
+        let sky = MoonlitSky::at(self.site, self.target, frame.observed_at_ms)?;
+        self.response.sky_level(&sky)
+    }
+
+    /// How many times brighter than `background_adu`, the reference's,
+    /// moonlight alone would make the frame. Never below 1, so a Moon that
+    /// has set makes no clear frame look bright. `None` when the model does
+    /// not cover the frames.
+    fn background_ratio(
+        &self,
+        reference: &Reference,
+        background_adu: f64,
+        frame: &Frame,
+    ) -> Option<f64> {
+        let group = match reference.initial_group.as_slice() {
+            [] => std::slice::from_ref(&reference.frame),
+            group => group,
+        };
+        let before = group
+            .iter()
+            .map(|f| self.sky_level(f))
+            .collect::<Option<Vec<_>>>()?;
+        let rise = (self.sky_level(frame)? / median(before)).max(1.0);
+        let light = (background_adu - self.dark_adu).max(0.0);
+        let ratio = 1.0 + light / background_adu * (rise - 1.0);
+        ratio.is_finite().then_some(ratio)
+    }
+}
+
+/// Compares a frame with the reference. With `moonlight`, the background may
+/// rise by what the Moon adds before it counts as a sign of cloud or keeps a
+/// clear frame from being good. Without it, or where the model has no
+/// answer, any rise counts.
 pub fn classify(
     policy: &Policy,
     reference: &Reference,
     frame: &Frame,
+    moonlight: Option<&Moonlight>,
     now_ms: u64,
 ) -> Result<Assessment, Error> {
     policy.validate()?;
     reference.frame.validate()?;
     frame.validate()?;
+    if let Some(moonlight) = moonlight {
+        moonlight.validate()?;
+    }
     if !valid_id(&reference.id) || now_ms > i64::MAX as u64 {
         return Err(Error::InvalidFrame);
     }
@@ -194,6 +263,7 @@ pub fn classify(
         star_ratio: None,
         background_ratio: None,
         hfr_ratio: None,
+        moonlight_background_ratio: None,
         reference_quality_unknown: !reference.approved,
     };
     let mut baseline = reference.frame.clone();
@@ -246,11 +316,17 @@ pub fn classify(
     if ![stars, background, hfr].into_iter().all(f64::is_finite) {
         return Err(Error::InvalidFrame);
     }
+    let expected = moonlight.and_then(|m| m.background_ratio(reference, rb, frame));
+    let allowed = expected.unwrap_or(1.0);
     let (verdict, reason) = if hfr > policy.maximum_hfr_ratio || e > policy.maximum_eccentricity {
         (Verdict::Unknown, Reason::FocusOrTracking)
-    } else if stars <= policy.poor_star_ratio && background >= policy.poor_background_ratio {
+    } else if stars <= policy.poor_star_ratio
+        && background >= policy.poor_background_ratio * allowed
+    {
         (Verdict::CorroboratedPoor, Reason::StarLossAndBackgroundRise)
-    } else if stars >= policy.good_star_ratio && background <= policy.good_background_ratio {
+    } else if stars >= policy.good_star_ratio
+        && background <= policy.good_background_ratio * allowed
+    {
         (Verdict::ConfirmedGood, Reason::ConsistentWithReference)
     } else {
         (Verdict::Unknown, Reason::Ambiguous)
@@ -261,6 +337,7 @@ pub fn classify(
         star_ratio: Some(stars),
         background_ratio: Some(background),
         hfr_ratio: Some(hfr),
+        moonlight_background_ratio: expected,
         reference_quality_unknown: !reference.approved,
     })
 }
@@ -336,16 +413,17 @@ pub fn build_initial_reference(
     })
 }
 
-fn group_metrics(frames: &[Frame]) -> Metrics {
-    fn median(mut values: Vec<f64>) -> f64 {
-        values.sort_by(f64::total_cmp);
-        let n = values.len();
-        if n.is_multiple_of(2) {
-            values[n / 2 - 1] / 2.0 + values[n / 2] / 2.0
-        } else {
-            values[n / 2]
-        }
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let n = values.len();
+    if n.is_multiple_of(2) {
+        values[n / 2 - 1] / 2.0 + values[n / 2] / 2.0
+    } else {
+        values[n / 2]
     }
+}
+
+fn group_metrics(frames: &[Frame]) -> Metrics {
     Metrics {
         stars: Some(
             median(

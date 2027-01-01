@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 mod moonlight;
 mod preparation;
 mod priority;
+pub use moonlight::MoonlightCost;
 pub use preparation::{GeometryPreparation, PreparationStart};
 pub use priority::PriorityError;
 
@@ -455,8 +456,14 @@ impl BoundGeometry {
         self.check_current(request, current)?;
         let narrowed = self.narrow(request)?;
         let result = crate::evaluate(&narrowed).map_err(Error::Planning)?;
-        if matches!(&result, Decision::CheckIn { reason } if reason == "no_authorized_feasible_work")
-        {
+        // Work the Moon blocks until dawn may have a window after it, and
+        // then it is the night that looks too short.
+        let blocked = match &result {
+            Decision::CheckIn { reason } => reason == "no_authorized_feasible_work",
+            Decision::Wait { reason } => reason == "observing_night_window_too_short",
+            _ => false,
+        };
+        if blocked {
             let mut without_moon = narrowed;
             for goal in &mut without_moon.assignment.goals {
                 goal.eligible_windows = self.non_lunar_windows[&goal.id].clone();

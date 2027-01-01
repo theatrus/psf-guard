@@ -17,11 +17,18 @@
   narrowband filter in extra exposure time. The values are measured from your
   rig's own scanned frames, so they match your site, camera and filters.
 
+- A plan's **Exposures** show what each rig's accepted narrowband hours are
+  worth [under a dark sky](../DIRECTOR.md#what-moonlight-costs), beside the
+  hours themselves.
+
 - On a rig that Director schedules, you can
   [skip a filter while moonlight costs too much](../DIRECTOR.md#limit-what-moonlight-costs),
   such as more than 3× the exposure. Limits are off until you set one. They need
   a Director plugin that supports them: an older plugin starts no new work from
   a plan with a limit.
+
+- When the Moon rules out the rest of a plan until dawn, the night forecast
+  now gives the Moon as the reason instead of **Nothing fits**.
 
 - Color previews and PSF Studio can combine
   [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),

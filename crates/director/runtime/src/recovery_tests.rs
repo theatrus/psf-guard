@@ -236,6 +236,7 @@ async fn quality_classification_is_scoped_read_only_and_not_a_dispatch_permit() 
             policy: q::Policy::default(),
             reference: Box::new(reference.clone()),
             frame: Box::new(frame.clone()),
+            moonlight: None,
             now_ms: 2000,
         },
     )
@@ -279,6 +280,7 @@ async fn quality_classification_is_scoped_read_only_and_not_a_dispatch_permit() 
             policy: q::Policy::default(),
             reference: initial,
             frame: Box::new(frame.clone()),
+            moonlight: None,
             now_ms: 2000,
         },
     )
@@ -302,6 +304,7 @@ async fn quality_classification_is_scoped_read_only_and_not_a_dispatch_permit() 
             policy: q::Policy::default(),
             reference: Box::new(reference),
             frame: Box::new(frame),
+            moonlight: None,
             now_ms: 2000,
         },
     )

@@ -517,3 +517,59 @@ async fn geometry_wire_requires_storage_and_an_explicit_open() {
         assert_eq!(task.await.unwrap(), Ok(()));
     }
 }
+
+#[tokio::test]
+async fn moonlight_costs_reach_the_host_without_changing_the_ledger() {
+    use psf_guard_director_core::moon::{light::MoonlightResponse, rule::MoonlightRule};
+    let dir = TempDir::new().unwrap();
+    let mut storage = Some(Storage::acquire(dir.path()).unwrap());
+    let f = Fixture::new();
+    let costs = |state: &State| Operation::MoonlightCosts {
+        state: state.clone(),
+    };
+    assert!(matches!(
+        execute(&mut storage, costs(&f.state), "rig-1")
+            .await
+            .unwrap(),
+        StorageReply::Error {
+            code: StorageError::NotOpen
+        }
+    ));
+    let mut program = f.program();
+    // High in the sky, under a full Moon.
+    (
+        program.targets[0].icrs_ra_mas,
+        program.targets[0].icrs_dec_mas,
+    ) = (1_188_000_000, 270_000_000);
+    program.recipes[0].moonlight = Some(MoonlightRule {
+        response: MoonlightResponse {
+            moonlight: 0.5,
+            sky: 0.9,
+        },
+        limit: Some(100.0),
+    });
+    let open = Operation::OpenGeometry {
+        program: Box::new(program),
+        constraints: Box::new(f.constraints.clone()),
+        state: f.state.clone(),
+    };
+    assert!(matches!(
+        execute(&mut storage, open, "rig-1").await.unwrap(),
+        StorageReply::GeometryOpened { .. }
+    ));
+    for _ in 0..2 {
+        let reply = execute(&mut storage, costs(&f.state), "rig-1").await;
+        let StorageReply::MoonlightCosted { costs } = reply.unwrap() else {
+            panic!("expected the costs")
+        };
+        assert_eq!(costs.len(), 1);
+        assert_eq!(costs[0].goal_id, "short-ha");
+        assert_eq!(costs[0].limit, Some(100.0));
+        assert!(costs[0].penalty > 1.0);
+    }
+    let mut foreign = f.state.clone();
+    foreign.rig_id = "rig-2".into();
+    assert!(execute(&mut storage, costs(&foreign), "rig-1")
+        .await
+        .is_err());
+}

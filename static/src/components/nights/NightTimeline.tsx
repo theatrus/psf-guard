@@ -24,7 +24,7 @@ const GAP_LABEL: Record<ScheduleGapReason, string> = {
 const GAP_HELP: Record<ScheduleGapReason, string> = {
   twilight: 'Too light to shoot.',
   unavailable: 'Outside the clear hours.',
-  moon: 'Moon avoidance rules out every target that is up.',
+  moon: 'Moon avoidance or a moonlight limit rules out every target that is up.',
   meridian: 'Waiting for the meridian flip, or outside a meridian window.',
   below_limits: 'No target is above its limits for long enough.',
   complete: 'Every target has its frames.',
