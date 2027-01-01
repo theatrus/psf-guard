@@ -121,7 +121,7 @@ fn future_schema_and_corrupt_instance_are_refused() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        41
+        42
     );
     conn.pragma_update(None, "user_version", 41).unwrap();
     conn.execute("UPDATE meta SET instance_id=?1", [Uuid::nil().to_string()])

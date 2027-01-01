@@ -58,7 +58,7 @@ it('turns a limit on at three times, edits it and turns it off', () => {
 
 it('says what a limit needs on the rig', () => {
   const { rerender } = render(<MoonlightLimit label="OIII" value={3} mode={null} onChange={() => {}} />);
-  expect(screen.getByRole('note').textContent).toContain('Update the Director plugin');
+  expect(screen.getByRole('note').textContent).toContain('Applies when Director schedules this rig');
   rerender(<MoonlightLimit label="OIII" value={3} mode="target_scheduler" onChange={() => {}} />);
   expect(screen.getByRole('note').textContent).toBe('Target Scheduler does not use this limit.');
   rerender(<MoonlightLimit label="OIII" value={null} mode="director" onChange={() => {}} />);

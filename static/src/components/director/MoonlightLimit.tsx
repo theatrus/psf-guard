@@ -4,7 +4,7 @@ import './MoonlightLimit.css';
 import { DEFAULT_MOONLIGHT_LIMIT } from './moonPolicy';
 
 export const MOONLIGHT_LIMIT_HELP = 'Director skips these exposures while moonlight makes them take this many times longer than with the Moon down. Target Scheduler does not use this limit.';
-const NEEDS_PLUGIN = 'Update the Director plugin first. A version without moonlight limits starts no new work from this plan.';
+const NEEDS_PLUGIN = 'Applies when Director schedules this rig, with a plugin that supports moonlight limits. An older plugin starts no new work from this plan.';
 const NOT_USED = 'Target Scheduler does not use this limit.';
 
 /** The most moonlight may cost a template's exposures, or no limit. */

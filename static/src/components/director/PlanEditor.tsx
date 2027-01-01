@@ -353,7 +353,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
                 {contribution && templateValue(contribution, library).startsWith('db:') && !matching.some(t => templateValue(contribution, library) === `db:${t.id}`) && <option value={templateValue(contribution, library)}>{contribution.template.name} (not in this rig's N.I.N.A. profile)</option>}
               </select>;
             })()}
-              {contribution && narrowband && <MoonlightLimit label={`${rig.catalog_name} ${label}`} value={contribution.template.moonlight_limit} mode={rig.mode ?? null} disabled={!canWrite}
+              {contribution && narrowband && <MoonlightLimit label={`${rig.catalog_name} ${label}`} value={contribution.template.moonlight_limit} mode={rig.profile?.mode ?? null} disabled={!canWrite}
                 onChange={limit => setContribution(rig, objective, current => current ? { ...current, template: withMoonlightLimit(current.template, limit) } : current)} />}
               {contribution && !hasFilter(rig.filter_list, contribution.template.filter_name, objective.bandpass_id) && <small className="plan-filter-warning" role="note">{rig.filter_list?.reported
                 ? `Template filter ${contribution.template.filter_name} matches no filter, or more than one, on the wheel the Director plugin reported. Choose another template, or rename the wheel's filter in N.I.N.A. to ${contribution.template.filter_name}.`

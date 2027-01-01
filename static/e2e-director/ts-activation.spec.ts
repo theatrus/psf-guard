@@ -107,6 +107,20 @@ test('activation previews the saved TS connection, refuses stale planning, and r
     await visibility.getByText(/^Legend and the next \d+ nights$/).click();
     await expect(visibility.getByRole('row').filter({ hasText: 'Rig: Not available' })).toBeVisible();
     await shot(visibility, 'visibility-projection', name => testInfo.outputPath(name), false);
+
+    // A moonlight limit is part of the plan, and fits beside the template.
+    await page.getByRole('tab', { name: 'Exposures' }).click();
+    const limited = page.getByRole('checkbox', { name: /^Limit moonlight for Observatory rig/ });
+    await limited.check();
+    await expect(page.getByLabel(/^Moonlight limit for Observatory rig/)).toHaveValue('3');
+    const exposures = page.getByRole('region', { name: 'Exposures per rig' });
+    await shot(exposures, 'moonlight-limit', name => testInfo.outputPath(name), false);
+    await save.getByRole('button', { name: 'Save changes' }).click();
+    await expect(save).toContainText('All changes saved');
+    await page.reload();
+    await expect(page.getByLabel(/^Moonlight limit for Observatory rig/)).toHaveValue('3');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await exposures.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   } finally {
     ts.close();
     await request.delete(`/api/databases/${slug}`);
