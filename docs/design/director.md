@@ -2087,6 +2087,22 @@ and a lunar-only wait reason. See [current behavior](../DIRECTOR.md#exposure-moo
 This does not complete the inheritance, configurable preference weights or
 detailed diagnostics below. A Moon chart alone is not acquisition enforcement.
 
+The cost of moonlight is a second measure, kept apart from these rules. It is
+the exposure time needed in moonlight over the time needed without it, and it
+is measured per rig (`moon::response` in the core crate) from the background
+noise of scanned frames:
+
+```text
+noise variance = target's own level + a × dark sky + S × moonlight
+```
+
+`S` over the dark level, with the sky's share of it, is a filter's response.
+No filter has a built-in value: across the rigs used to design it, the same
+filter's cost under a full Moon ranged from under 2× to about 5× with the sky
+at the site. Only the ratios between filters are built in, for a filter with
+no moonlit frames. Bright moonlight on several nights is required, because a
+fit to faint moonlight alone overstated a full Moon's cost by more than twice.
+
 Add a **Moon avoidance** group alongside filter, exposure and gain. Support
 inherit, explicit off, and a custom policy, displaying the effective values and
 their source. The custom policy includes minimum target-Moon separation,

@@ -12,7 +12,7 @@ use psf_guard_quality::star_detection::plugin_snapshot::{
 use psf_guard_sync::scheduler_sync::SchedulerSyncResponse;
 use psf_stacking::concurrency::Stop;
 use psf_stacking::ids::DatabaseId;
-use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,6 +28,8 @@ pub trait Catalog: Send + Sync + 'static {
     fn remote_image_upload_dir(&self) -> Option<&Path>;
     /// Plate solves measured from the catalog's frames.
     fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache>;
+    /// The background noise the quality scan measured in each frame.
+    fn frame_noise(&self) -> std::collections::HashMap<ImageId, FrameNoise>;
     /// Held while files in the image folders are moved or renamed.
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>>;
     /// The files in the image folders, from the last scan.
@@ -54,6 +56,16 @@ pub trait Catalog: Send + Sync + 'static {
         project_id: ProjectId,
         frames: &[psf_guard_frames::commands::project_removal::RemovedFrame],
     );
+}
+
+/// A frame's background noise, as the quality scan measured it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameNoise {
+    /// The name of the file it was measured from.
+    pub filename: String,
+    pub sky_noise_adu: f64,
+    /// Seconds since 1970.
+    pub computed_at: i64,
 }
 
 /// A finished stack of one target, as a contribution can offer it.
@@ -106,6 +118,9 @@ impl<C: Catalog + ?Sized> Catalog for Arc<C> {
     }
     fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         (**self).astrometry_evidence()
+    }
+    fn frame_noise(&self) -> std::collections::HashMap<ImageId, FrameNoise> {
+        (**self).frame_noise()
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         (**self).organization_mutex()

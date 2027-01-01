@@ -905,6 +905,32 @@ pub fn valid_entry(
         .cloned()
 }
 
+/// One frame's sky noise and the file it was measured from.
+pub struct SkyNoise {
+    pub image_id: ImageId,
+    pub filename: String,
+    pub sky_noise_adu: f64,
+    pub computed_at: i64,
+}
+
+/// The sky noise of every frame that has one.
+pub fn sky_noise(store: &RwLock<SpatialMetricsStore>) -> Vec<SkyNoise> {
+    let s = store.read().unwrap();
+    s.metrics
+        .values()
+        .filter_map(|entry| {
+            Some(SkyNoise {
+                image_id: entry.image_id,
+                filename: entry.filename.clone(),
+                sky_noise_adu: entry
+                    .sky_noise_adu
+                    .filter(|noise| noise.is_finite() && *noise > 0.0)?,
+                computed_at: entry.computed_at,
+            })
+        })
+        .collect()
+}
+
 /// Look up an entry whose pixel provenance still agrees with the durable
 /// remote-image mapping. Native scheduler files have no mapping revision; in
 /// that case a previously mapped entry must not be reused.

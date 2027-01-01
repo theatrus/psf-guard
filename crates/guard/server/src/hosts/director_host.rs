@@ -1,7 +1,7 @@
 //! The server as the planner's host: its state implements
 //! [`psf_guard_director::Host`] and each database [`Catalog`].
 
-use psf_stacking::ids::{ProjectId, StackTarget, TargetId};
+use psf_stacking::ids::{ImageId, ProjectId, StackTarget, TargetId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use crate::databases::database_context::DatabaseContext;
 use crate::state::AppState;
 use psf_guard_core::job_line::latest::LatestRun;
 use psf_guard_director::host::{
-    Catalog, FlatExchange, FusedStacks, Host, PlanningPush, StackOutput, UploadAnswer,
+    Catalog, FlatExchange, FrameNoise, FusedStacks, Host, PlanningPush, StackOutput, UploadAnswer,
 };
 use psf_guard_director::Service;
 use psf_guard_quality::star_detection::plugin_snapshot::{
@@ -38,6 +38,25 @@ impl Catalog for DatabaseContext {
     }
     fn astrometry_evidence(&self) -> &Arc<psf_guard_quality::astrometry::AstrometryEvidenceCache> {
         &self.astrometry_evidence
+    }
+    fn frame_noise(&self) -> std::collections::HashMap<ImageId, FrameNoise> {
+        psf_guard_quality::spatial_scan::ensure_loaded(
+            &self.spatial_metrics,
+            &self.catalog.cache_dir_path,
+        );
+        psf_guard_quality::spatial_scan::sky_noise(&self.spatial_metrics)
+            .into_iter()
+            .map(|noise| {
+                (
+                    noise.image_id,
+                    FrameNoise {
+                        filename: noise.filename,
+                        sky_noise_adu: noise.sky_noise_adu,
+                        computed_at: noise.computed_at,
+                    },
+                )
+            })
+            .collect()
     }
     fn organization_mutex(&self) -> &Arc<std::sync::Mutex<()>> {
         &self.organization_mutex

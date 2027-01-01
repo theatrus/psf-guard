@@ -57,6 +57,7 @@ pub mod live_rigs;
 #[cfg(any(test, feature = "test-support"))]
 pub use activation::create_director_tables as create_rig_tables_for_tests;
 pub mod measured;
+pub mod moonlight;
 pub mod mosaic;
 pub mod night_availability;
 pub mod night_overrides;
@@ -86,6 +87,7 @@ pub const PLANNER_API_TYPES: &[&[psf_guard_api::declarations::Declaration]] = &[
     checkin::API_TYPES,
     feasibility::API_TYPES,
     framing::API_TYPES,
+    moonlight::API_TYPES,
     mosaic::API_TYPES,
     plan::API_TYPES,
     plan_progress::API_TYPES,
@@ -247,6 +249,8 @@ pub struct Service {
     /// What the visible sky keeps across requests: night grids, and the
     /// skies of the nights a year is sampled on.
     pub visible_sky: visible_sky::Kept,
+    /// How each rig's filters respond to moonlight, until its frames change.
+    pub moonlight: moonlight::Kept,
     /// The writer's [`MetaStore::planning_rows_written`] after its last
     /// write: night plans kept from an older count may be out of date.
     planning_rows: std::sync::atomic::AtomicU64,
@@ -349,6 +353,7 @@ impl Service {
             tonights_plan: Default::default(),
             skies: night_sky::Skies::default(),
             visible_sky: visible_sky::Kept::default(),
+            moonlight: moonlight::Kept::default(),
             live_rigs: live_rigs::LiveRigs::default(),
             liveness,
             live_table: checkin::LiveTable::default(),
@@ -871,6 +876,10 @@ pub fn routes<S: Host>() -> Router<Arc<S>> {
                     psf_guard_director_core::MAX_REQUEST_BYTES,
                 )),
         )
+        .route(
+            "/rigs/{rig}/moonlight",
+            axum::routing::post(moonlight::tonight::<S>),
+        )
         .route("/rigs/{rig}/uploads", get(image_uploads::state::<S>))
         .route(
             "/rigs/{rig}/images",
@@ -1364,6 +1373,7 @@ pub const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
         declaration::<psf_guard_director_core::framing::measured::MeasuredGeometry>(),
         declaration::<psf_guard_director_core::framing::measured::MeasuredSource>(),
         declaration::<psf_guard_director_core::moon::MoonPolicy>(),
+        declaration::<psf_guard_director_core::moon::light::MoonlightResponse>(),
         declaration::<psf_guard_director_core::night::Night>(),
         declaration::<psf_guard_director_core::night::NightCurve>(),
         declaration::<psf_guard_director_meta::plan::Objective>(),

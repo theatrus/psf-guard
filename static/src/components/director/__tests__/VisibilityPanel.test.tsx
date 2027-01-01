@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../../test/msw-server';
@@ -34,10 +34,19 @@ const scheduled = {
   rig_id: 'a', catalog_name: 'RedCat 61', runtime: 'target_scheduler', outcome: { kind: 'scheduled', completes_on: '2026-09-27', unscheduled: 0 },
   dates: ['2026-09-25', '2026-09-26', '2026-09-27'], planned: [0, 72, 72], others: [{ name: 'Soul Nebula', hours: 9.6 }], notes: [],
 };
+const moonlight = {
+  rig: { id: 'a', name: 'RedCat 61', revision: 1 }, start_ms: noon, step_ms: 300_000,
+  filters: [
+    { filter_name: 'Ha', exposure_seconds: 300, frames: 400, moonlit_frames: 120, response: { moonlight: 0.3, sky: 0.5 }, basis: { kind: 'measured' },
+      penalties: Array.from({ length: 289 }, (_, i) => i < 84 || i > 204 ? null : i < 144 ? 1 : 1.6) },
+    { filter_name: 'SII', exposure_seconds: 0, frames: 0, moonlit_frames: 0, response: null, basis: null, penalties: Array.from({ length: 289 }, () => null) },
+  ],
+};
 function mount(view: DirectorFeasibility, compact = false, rigCenters?: Record<string, { ra_degrees: number; dec_degrees: number }>, projected: unknown = scheduled) {
   const bodies: unknown[] = [];
   server.use(
     http.post('/api/director/v1/projects/project/feasibility', async ({ request }) => { bodies.push(await request.json()); return ok(view); }),
+    http.post('/api/director/v1/rigs/:rig/moonlight', ({ params }) => ok(params.rig === 'a' ? moonlight : { ...moonlight, filters: [] })),
     http.post('/api/director/v1/projects/project/projection', () => ok({ nights: 14, warnings: [], rigs: [projected] })),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -61,13 +70,27 @@ describe('visibility panel', () => {
     expect(screen.getByTestId('visibility-estimate')).toHaveTextContent("12.0 h left on this rig: about 3 nights at the target's clear hours this week.");
     // The rig's own schedule ranks the plan against its other work.
     expect(await screen.findByText(/^Done by .+ on this rig's Target Scheduler schedule\. Before then, the rig also shoots Soul Nebula \(9\.6 h\)\.$/)).toBeInTheDocument();
-    expect(screen.getAllByRole('row')).toHaveLength(3);
+    const nights = within(screen.getByRole('columnheader', { name: 'Night' }).closest('table')!);
+    expect(nights.getAllByRole('row')).toHaveLength(3);
     // The nights show the clear hours and what set them.
-    expect(screen.getAllByRole('row')[2]).toHaveTextContent(/2\.0 h.*Forecast \(Open-Meteo, fetched .+\): Limited/);
+    expect(nights.getAllByRole('row')[2]).toHaveTextContent(/2\.0 h.*Forecast \(Open-Meteo, fetched .+\): Limited/);
     fireEvent.change(screen.getByLabelText('Visibility rig'), { target: { value: 'b' } });
     expect(await screen.findByTestId('visibility-verdict')).toHaveTextContent('Not visible tonight from C925 data: never above 25° while dark.');
     expect(screen.getByText(/minimum altitude 25°/)).toBeInTheDocument();
     expect(screen.queryByTestId('visibility-estimate')).not.toBeInTheDocument();
+  });
+
+  it('shows what moonlight costs each narrowband filter tonight', async () => {
+    mount({ center: { ra_degrees: 38.2, dec_degrees: 61.45 }, target_name: 'IC 1805', nights: 7, warnings: [],
+      rigs: [rig('RedCat 61', 'a', 6.2, false, true), rig('C925 data', 'b', 6, false, false)] });
+    expect(await screen.findByTestId('moonlight-words')).toHaveTextContent('Moonlight tonight. Ha: 1.0× to 1.6×; SII: not enough scanned frames to tell.');
+    const strip = screen.getByRole('img', { name: "Exposure needed in tonight's moonlight at RedCat 61" });
+    expect(strip.querySelectorAll('.cost').length).toBe(121);
+    expect(screen.getByRole('columnheader', { name: 'Ha' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '1.6×' }).length).toBeGreaterThan(3);
+    // A rig with no narrowband filter shows nothing.
+    fireEvent.change(screen.getByLabelText('Visibility rig'), { target: { value: 'b' } });
+    await waitFor(() => expect(screen.queryByTestId('moonlight-words')).not.toBeInTheDocument());
   });
 
   it('folds the nights table away under the framing stage and keeps the verdict, chart and estimate', async () => {

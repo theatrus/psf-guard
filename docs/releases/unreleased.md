@@ -12,6 +12,11 @@
   stacks keep their processing.
   [Choose a default setup](../STACKING_PREVIEWS.md#default-view-processing-setup).
 
+- A plan's **Visibility** now shows
+  [what tonight's moonlight costs](../DIRECTOR.md#what-moonlight-costs) each
+  narrowband filter in extra exposure time. The values are measured from your
+  rig's own scanned frames, so they match your site, camera and filters.
+
 - Color previews and PSF Studio can combine
   [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),
   such as 1×1 H-alpha with 2×2 OIII.

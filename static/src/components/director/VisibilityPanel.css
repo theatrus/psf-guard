@@ -24,6 +24,13 @@
 .visibility-chart .target { fill: none; stroke: var(--visibility-target); stroke-width: 2.5; }
 .visibility-chart .horizon { fill: none; stroke: var(--visibility-horizon); stroke-width: 2; }
 .visibility-chart .moon { fill: none; stroke: var(--visibility-moon); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.moonlight { width: 100%; min-width: 0; }
+.moonlight-strip { display: block; max-width: 100%; margin-top: 4px; background: var(--visibility-bg); border: 1px solid var(--color-border-secondary); border-radius: 6px; }
+.moonlight-strip .cost { fill: var(--visibility-moon); shape-rendering: crispEdges; }
+.moonlight-strip .filter, .moonlight-strip .reading { fill: var(--visibility-axis); font-size: 11px; }
+.moonlight-strip .filter { stroke: var(--visibility-bg); stroke-width: 3px; paint-order: stroke; }
+.moonlight-strip .pointer { stroke: var(--visibility-target); stroke-width: 1; }
+.moonlight p { margin: 4px 0; }
 .visibility-projection p { margin: 4px 0; }
 .visibility-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; margin: 6px 0; }
 .visibility-legend .key { display: inline-block; width: 14px; height: 3px; margin-right: 4px; vertical-align: middle; }

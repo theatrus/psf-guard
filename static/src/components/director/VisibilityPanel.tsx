@@ -1,48 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../api/client';
 import type { DirectorFeasibility, DirectorRigFeasibility, DirectorRigProjection, DirectorSkyPosition } from '../../api/types';
 import { RUNTIME_LABEL, STATE_LABEL, formatClock, formatNightDate, markOrigin } from '../nights/nightsModel';
 import { formatHours } from './visibilityFormat';
 import { roundRa } from './framingModel';
+import MoonlightStrip from './MoonlightStrip';
 import { retryWhenBusy } from './retry';
+import { DEFAULT_W, PAD, chartSpan, clock, useMeasuredWidth } from './visibilityChart';
 import { visibilityRig, type ShownRig } from './visibilityRig';
 import './VisibilityPanel.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Feasibility request failed';
-/** The chart is drawn at one unit per CSS pixel: its width follows the box
- *  it sits in, its height is fixed, so nothing stretches and the box holds
- *  nothing but the chart. */
-const DEFAULT_W = 720;
 const FULL_H = 240;
 /** The compact chart is a strip: tonight's shape at a glance. */
 const H_COMPACT = 132;
-const PAD = { left: 34, right: 12, top: 10, bottom: 26 };
-
-/** The width of an element in CSS pixels, kept up to date as it is resized. */
-function useMeasuredWidth<T extends HTMLElement>(fallback: number): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(fallback);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const measure = () => { const w = Math.round(element.getBoundingClientRect().width); if (w > 0) setWidth(w); };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width];
-}
 
 function useDebounced<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => { const timer = setTimeout(() => setDebounced(value), delay); return () => clearTimeout(timer); }, [value, delay]);
   return debounced;
-}
-
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Tonight's altitude chart for one rig: target, its horizon at each
@@ -54,8 +31,7 @@ export function AltitudeChart({ rig, compact = false }: { rig: DirectorRigFeasib
   const W = Math.max(320, measured);
   const samples = rig.curve.samples;
   const night = rig.curve.night;
-  const start = night.dusk_ms !== null ? night.dusk_ms - 3_600_000 : night.noon_ms;
-  const end = night.dawn_ms !== null ? night.dawn_ms + 3_600_000 : night.noon_ms + 86_400_000;
+  const { start, end } = chartSpan(rig);
   const shown = samples.filter(s => s.t_ms >= start && s.t_ms <= end);
   if (shown.length < 2) return <p className="director-muted">No curve for tonight.</p>;
   const x = (t: number) => PAD.left + ((t - start) / (end - start)) * (W - PAD.left - PAD.right);
@@ -181,7 +157,7 @@ export default function VisibilityPanel({ projectId, center, rigCenters, framing
     // take the right, so the box holds nothing empty.
     return <section className="visibility is-compact" aria-label="Visibility">
       <div className="visibility-strip">
-        <div className="visibility-strip-chart">{rig ? <AltitudeChart rig={rig} compact /> : notes}</div>
+        <div className="visibility-strip-chart">{rig ? <><AltitudeChart rig={rig} compact /><MoonlightStrip key={rig.rig.id} rig={rig} /></> : notes}</div>
         <div className="visibility-strip-words">
           <div className="director-toolbar"><h3>Visibility</h3>{rigSelect}</div>
           {rig && notes}
@@ -199,6 +175,7 @@ export default function VisibilityPanel({ projectId, center, rigCenters, framing
     {rig && <>
       {verdict}
       <AltitudeChart rig={rig} />
+      <MoonlightStrip key={rig.rig.id} rig={rig} />
       {legend}
       {estimate}
       {projected}
