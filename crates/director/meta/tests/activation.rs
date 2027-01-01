@@ -39,6 +39,7 @@ fn activations_advance_a_revision_and_read_back_after_reopen() {
                 exposureplan_guid: Uuid::new_v4(),
                 required_frames: 72,
                 intent: None,
+                moonlight_limit: None,
             }],
         }],
         inactive_rigs: vec![InactiveRig {
@@ -101,6 +102,7 @@ fn validate_refuses_a_record_the_store_would_refuse() {
                 exposureplan_guid: Uuid::new_v4(),
                 required_frames: 1,
                 intent: None,
+                moonlight_limit: None,
             })
             .collect(),
     };

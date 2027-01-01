@@ -11,6 +11,7 @@ use axum::http::header::{ETAG, IF_NONE_MATCH};
 use axum::http::HeaderMap;
 use psf_guard_director_core::{
     bandpass::bandpass_for_filter,
+    moon::rule::MoonlightRule,
     night::NightDate,
     optics::Rotation,
     overrides::Narrowing,
@@ -219,8 +220,22 @@ pub fn require_plugin_support(program: &Program, headers: &HeaderMap) -> Result<
             comet.name
         )));
     }
+    if program
+        .recipes
+        .iter()
+        .any(|recipe| recipe.moonlight.is_some())
+        && !supports(MOONLIGHT_CAPABILITY)
+    {
+        return Err(PullError::NotReady(
+            "Update the Director plugin to use this plan's moonlight limits, or remove the limits from the plan. No new work was started.".into(),
+        ));
+    }
     Ok(())
 }
+
+/// The plugin capability of applying a recipe's moonlight rule: see
+/// [`psf_guard_director_core::moon::rule::MoonlightRule`].
+pub const MOONLIGHT_CAPABILITY: &str = "director_moonlight_v1";
 
 /// The plugin capability of following a target's track: see
 /// [`psf_guard_director_core::program::Target::track`].
@@ -238,6 +253,7 @@ pub async fn pull<S: Host>(
     }
     let catalogs: Vec<Arc<dyn Catalog>> = state.all_databases();
     let orbits = super::comet_track::CometOrbits::load(state.astrometry());
+    super::moonlight::remeasure_when_due(&state, &service, rig, query.catalog_id);
     let if_none_match = headers
         .get(IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())
@@ -309,6 +325,32 @@ pub struct Gathered {
 impl Gathered {
     pub fn calibration_recipes(&self) -> &[Recipe] {
         &self.built.calibration_recipes
+    }
+
+    /// The moonlight rule an exposure plan runs under, by the plan's guid.
+    /// Where several objectives share the plan, the one that allows most.
+    pub fn moonlight_rule(&self, exposureplan_guid: &str) -> Option<MoonlightRule> {
+        let guid = Uuid::parse_str(exposureplan_guid).ok()?;
+        self.built
+            .links
+            .iter()
+            .filter(|link| link.exposureplan_guid == guid)
+            .filter_map(|link| {
+                let binding = self
+                    .built
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.goal_id == link.goal_id)?;
+                self.built
+                    .recipes
+                    .iter()
+                    .find(|recipe| recipe.id == binding.recipe_id)?
+                    .moonlight
+            })
+            .max_by(|a, b| {
+                let most = |rule: &MoonlightRule| rule.limit.unwrap_or(f64::INFINITY);
+                most(a).total_cmp(&most(b))
+            })
     }
 
     pub fn goals(&self) -> &[Goal] {
@@ -698,6 +740,7 @@ pub fn gather(
         orbits,
     )?;
     snapshot.commit()?;
+    apply_moonlight(&mut built, store.rig_moonlight(rig)?.as_ref());
     // Freeze each project's effective policy into its goals. Missing sides are
     // intentionally unresolved until the plugin supplies its session defaults.
     let mut meridian = BTreeMap::new();
@@ -1037,10 +1080,20 @@ struct Built {
     /// The comet each moving target follows, by target id.
     comets: BTreeMap<String, psf_guard_director_meta::activation::CometFraming>,
     recipes: Vec<Recipe>,
+    /// What each recipe asks of moonlight, by recipe id.
+    moonlight: BTreeMap<String, MoonlightAsk>,
     calibration_recipes: Vec<Recipe>,
     bindings: Vec<Binding>,
     links: Vec<Link>,
     omitted: Vec<String>,
+}
+
+/// What one recipe asks of moonlight.
+struct MoonlightAsk {
+    /// The template's filter, which is also how the rig's frames name it.
+    /// The plugin may report the same filter under an id of its own.
+    filter_name: String,
+    limit: Option<f64>,
 }
 
 /// One live plan row, read back from the rig database by GUID.
@@ -1061,6 +1114,38 @@ struct PlanRow {
 
 /// The core's limit on goals in one program.
 const MAX_PROGRAM_GOALS: usize = 256;
+
+/// Give each recipe its filter's response to moonlight, and its limit, once
+/// any recipe of the rig has a limit. Every measured filter gets its
+/// response then, because the rig also chooses between them by moonlight. A
+/// rig without a limit keeps the program and the order it had. A filter
+/// without a measurement keeps only its Moon avoidance rules.
+fn apply_moonlight(
+    built: &mut Built,
+    measured: Option<&psf_guard_director_meta::moonlight::RigMoonlight>,
+) {
+    let Some(measured) = measured.filter(|_| built.limits_moonlight()) else {
+        return;
+    };
+    for recipe in &mut built.recipes {
+        let ask = &built.moonlight[&recipe.id];
+        recipe.moonlight = measured
+            .response(&ask.filter_name)
+            .map(|response| MoonlightRule {
+                response,
+                limit: ask.limit,
+            });
+    }
+}
+
+impl Built {
+    /// Whether any recipe a goal still needs has a moonlight limit.
+    fn limits_moonlight(&self) -> bool {
+        self.recipes
+            .iter()
+            .any(|recipe| self.moonlight[&recipe.id].limit.is_some())
+    }
+}
 
 /// Drop targets and recipes no goal is bound to.
 fn prune_unbound(built: &mut Built) {
@@ -1108,6 +1193,7 @@ fn build(
         targets: vec![],
         comets: BTreeMap::new(),
         recipes: vec![],
+        moonlight: BTreeMap::new(),
         calibration_recipes: vec![],
         bindings: vec![],
         links: vec![],
@@ -1319,6 +1405,8 @@ fn build(
                     None
                 },
                 moon: row.template_moon.enabled.then_some(row.template_moon),
+                // Filled in from the rig's measurement; see `apply_moonlight`.
+                moonlight: None,
             };
             match recipes_seen.get(&recipe_id) {
                 Some(existing) if *existing != recipe => {
@@ -1333,6 +1421,13 @@ fn build(
                 Some(_) => {}
                 None => {
                     recipes_seen.insert(recipe_id.clone(), recipe.clone());
+                    built.moonlight.insert(
+                        recipe_id.clone(),
+                        MoonlightAsk {
+                            filter_name: row.template_filter.clone(),
+                            limit: activated.moonlight_limit,
+                        },
+                    );
                     built.recipes.push(recipe);
                 }
             }

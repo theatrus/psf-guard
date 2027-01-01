@@ -3076,6 +3076,7 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                     purpose: part.objective.purpose.clone(),
                     priority: part.objective.priority,
                 }),
+                moonlight_limit: part.contribution.template.moonlight_limit,
             });
         }
         let (row_id, desired, acquired, filter, gain, offset): (i64, i64, i64, String, Option<i64>, Option<i64>) = tx.query_row(
@@ -4387,6 +4388,7 @@ mod goal_tests {
                 readout_mode: None,
                 moon: None,
                 dither_every: None,
+                moonlight_limit: None,
             },
             exposure_seconds: 300.0,
             panel_ids: vec![],

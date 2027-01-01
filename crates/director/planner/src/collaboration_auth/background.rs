@@ -761,6 +761,7 @@ async fn seed_recipes(
                 readout_mode: template.readout_mode,
                 moon: Some(template.moon.clone()),
                 dither_every: template.dither_every,
+                moonlight_limit: None,
             },
             exposure_seconds: demand.exposure_ms as f64 / 1000.0,
             panel_ids: vec![],

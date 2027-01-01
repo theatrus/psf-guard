@@ -27,7 +27,7 @@ pub struct ActivatedTarget {
     pub target_guid: Uuid,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActivatedPlan {
@@ -42,6 +42,10 @@ pub struct ActivatedPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub intent: Option<PlanIntent>,
+    /// The contribution's moonlight limit as activated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub moonlight_limit: Option<f64>,
 }
 
 /// The objective's band, purpose and priority as activated.
@@ -54,7 +58,7 @@ pub struct PlanIntent {
     pub priority: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActivatedRig {
@@ -126,7 +130,7 @@ pub const MAX_PUSH_ERROR_CHARS: usize = 500;
 /// The longest peer name a record keeps; callers cut longer ones.
 pub const MAX_PEER_NAME_CHARS: usize = 256;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(rename = "DirectorActivation"))]
@@ -233,6 +237,12 @@ fn validate_activation(activation: &Activation) -> Result<(), Error> {
                     || intent.bandpass_id.len() > 64
                     || intent.purpose.len() > 64
                     || intent.priority > 1000)
+            {
+                return Err(Error::InvalidInput);
+            }
+            if plan
+                .moonlight_limit
+                .is_some_and(|limit| !psf_guard_director_core::moon::rule::limit_is_valid(limit))
             {
                 return Err(Error::InvalidInput);
             }

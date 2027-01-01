@@ -4,6 +4,7 @@
 //! from sampled positions; the rig still decides at dispatch time.
 
 use crate::ephemeris::{moon_illumination, moon_position, separation_degrees, sun_position};
+use crate::moon::rule::{Course, MoonlightRule, SkyTrack};
 use crate::moon::{MoonCell, MoonPolicy, MoonTrack};
 use crate::visibility::{
     meridian_windows, AltitudeLimits, AltitudeTest, EarthOrientation, Horizon, IcrsPosition,
@@ -133,7 +134,36 @@ pub struct NightTarget {
     /// are any, the night counts the hours at least one of them allows
     /// (`hours_up_moon_allowed`).
     #[serde(default)]
-    pub moon: Vec<MoonPolicy>,
+    pub moon: Vec<FilterMoon>,
+}
+
+/// What one filter's recipe asks of the Moon.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FilterMoon {
+    pub policy: MoonPolicy,
+    #[serde(default)]
+    pub moonlight: Option<MoonlightRule>,
+}
+
+impl FilterMoon {
+    /// Whether the filter shoots whatever the Moon does.
+    pub fn allows_any_moon(&self) -> bool {
+        !self.policy.enabled && !self.limits_moonlight()
+    }
+
+    fn limits_moonlight(&self) -> bool {
+        self.moonlight.is_some_and(|rule| rule.limit.is_some())
+    }
+}
+
+impl From<MoonPolicy> for FilterMoon {
+    fn from(policy: MoonPolicy) -> Self {
+        Self {
+            policy,
+            moonlight: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -317,7 +347,10 @@ fn validate(request: &NightRequest) -> Result<(), NightError> {
         || request.targets.len() > MAX_TARGETS
         || request.targets.iter().any(|target| {
             target.moon.len() > MAX_MOON_POLICIES
-                || target.moon.iter().any(|policy| policy.validate().is_err())
+                || target.moon.iter().any(|filter| {
+                    filter.policy.validate().is_err()
+                        || filter.moonlight.is_some_and(|rule| !rule.is_valid())
+                })
         })
         || !request.dark_below_degrees.is_finite()
         || !(-30.0..=0.0).contains(&request.dark_below_degrees)
@@ -518,6 +551,9 @@ pub struct NightSky {
     /// Built on first use, by the first summary whose targets have Moon
     /// rules, unless set beforehand.
     track: std::sync::OnceLock<Result<MoonTrack, VisibilityError>>,
+    /// The Moon through the night for moonlight limits, kept once one is
+    /// asked for.
+    light: std::sync::OnceLock<Result<SkyTrack, VisibilityError>>,
     /// Each target's windows outside a meridian pause, by its position, the
     /// pause and the span searched: kept as summaries ask for them.
     meridian: std::sync::Mutex<std::collections::HashMap<MeridianKey, MeridianFound>>,
@@ -583,6 +619,7 @@ impl NightSky {
             step_ms,
             steps,
             track: std::sync::OnceLock::new(),
+            light: std::sync::OnceLock::new(),
             meridian: std::sync::Mutex::default(),
             moon_strip: std::sync::OnceLock::new(),
         })
@@ -718,6 +755,30 @@ impl NightSky {
             .as_ref()
             .map_err(|error| NightError::Visibility(*error))
     }
+
+    /// When a filter may shoot `target`: its Moon rules and its moonlight
+    /// limit both allow it.
+    fn moon_windows(
+        &self,
+        filter: &FilterMoon,
+        target: impl crate::visibility::SkyPath,
+    ) -> Result<Vec<Interval>, NightError> {
+        let allowed = if filter.policy.enabled {
+            self.moon_track()?.windows(&filter.policy, target)?
+        } else {
+            vec![self.span()]
+        };
+        let Some(rule) = filter.moonlight.filter(|_| filter.limits_moonlight()) else {
+            return Ok(allowed);
+        };
+        let light = self
+            .light
+            .get_or_init(|| SkyTrack::new(self.site, self.span()))
+            .as_ref()
+            .map_err(|error| NightError::Visibility(*error))?;
+        let course = Course::new(&rule, &light.over(target)?);
+        Ok(intersection(&allowed, &course.windows()?))
+    }
 }
 
 /// A one-target feasibility estimate using the same camera track as dispatch.
@@ -832,35 +893,29 @@ fn one_night(
                 .map(Some)
         })
         .collect::<Result<_, VisibilityError>>()?;
-    // Where each target's Moon rules allow imaging, met with availability:
-    // one Moon track for the night, shared by every target and rule.
+    // Where each target's Moon rules allow imaging, met with availability.
     let night_span = Interval {
         start_ms: noon,
         end_ms: next_noon,
-    };
-    let track = if request.targets.iter().any(|target| !target.moon.is_empty()) {
-        Some(sky.moon_track()?)
-    } else {
-        None
     };
     let open = available.clone().unwrap_or_else(|| vec![night_span]);
     let moon_allowed: Vec<Option<Vec<Interval>>> = request
         .targets
         .iter()
         .map(|target| {
-            let Some(track) = track.as_ref().filter(|_| !target.moon.is_empty()) else {
+            if target.moon.is_empty() {
                 return Ok(None);
-            };
+            }
             let mut allowed = Vec::new();
-            for policy in &target.moon {
+            for filter in &target.moon {
                 allowed.extend(match moving {
-                    Some(path) => track.windows(policy, path)?,
-                    None => track.windows(policy, target.position)?,
+                    Some(path) => sky.moon_windows(filter, path)?,
+                    None => sky.moon_windows(filter, target.position)?,
                 });
             }
             Ok(Some(intersection(&merged(&allowed), &open)))
         })
-        .collect::<Result<_, VisibilityError>>()?;
+        .collect::<Result<_, NightError>>()?;
     let mut last_hour_angle: Vec<Option<f64>> = vec![None; request.targets.len()];
     // The request's horizon and limits were validated with it: once here
     // for every sample, not a pass over the horizon curve at each.
@@ -1143,14 +1198,14 @@ mod tests {
             ..MoonPolicy::default()
         };
         let mut ruled = request();
-        ruled.targets[0].moon = vec![strict.clone()];
+        ruled.targets[0].moon = vec![strict.clone().into()];
         let blocked = night_preview(&ruled).unwrap()[0].targets[0].hours_up_moon_allowed;
         assert!(
             blocked < heart.hours_up - 1.0,
             "{blocked} of {}",
             heart.hours_up
         );
-        ruled.targets[0].moon = vec![strict, lenient];
+        ruled.targets[0].moon = vec![strict.into(), lenient.into()];
         let either = night_preview(&ruled).unwrap()[0].targets[0].hours_up_moon_allowed;
         assert!(
             either > blocked && either <= heart.hours_up + 1e-9,
@@ -1162,11 +1217,31 @@ mod tests {
             night_preview(&ruled).unwrap()[0].targets[0].hours_up_moon_allowed,
             0.0
         );
+        let limited = |limit| {
+            let mut night = request();
+            night.targets[0].moon = vec![FilterMoon {
+                policy: MoonPolicy::default(),
+                moonlight: Some(MoonlightRule {
+                    response: crate::moon::light::MoonlightResponse {
+                        moonlight: 0.5,
+                        sky: 0.5,
+                    },
+                    limit,
+                }),
+            }];
+            night_preview(&night)
+        };
+        let hours = |limit| limited(limit).unwrap()[0].targets[0].hours_up_moon_allowed;
+        assert_eq!(hours(None), heart.hours_up);
+        assert!(hours(Some(1.5)) < hours(Some(6.0)));
+        assert!(hours(Some(1.5)) < heart.hours_up - 1.0);
+        assert_eq!(limited(Some(1.0)), Err(NightError::InvalidRequest));
         let mut bad = request();
         bad.targets[0].moon = vec![MoonPolicy {
             width_days: 0.5,
             ..MoonPolicy::default()
-        }];
+        }
+        .into()];
         assert_eq!(night_preview(&bad), Err(NightError::InvalidRequest));
     }
 
@@ -1532,8 +1607,8 @@ mod tests {
                         return Ok(None);
                     };
                     let mut allowed = Vec::new();
-                    for policy in &target.moon {
-                        allowed.extend(track.windows(policy, target.position)?);
+                    for filter in &target.moon {
+                        allowed.extend(track.windows(&filter.policy, target.position)?);
                     }
                     Ok(Some(intersection(&merged(&allowed), &open)))
                 })
@@ -1714,8 +1789,8 @@ mod tests {
                     },
                     moon: match i % 3 {
                         0 => vec![],
-                        1 => vec![strict.clone()],
-                        _ => vec![strict.clone(), loose.clone()],
+                        1 => vec![strict.clone().into()],
+                        _ => vec![strict.clone().into(), loose.clone().into()],
                     },
                 })
                 .collect();

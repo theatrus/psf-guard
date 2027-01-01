@@ -21,6 +21,7 @@ fn template(name: &str, filter: &str) -> ExposureTemplate {
         default_exposure_seconds: 300.0,
         moon: None,
         dither_every: None,
+        moonlight_limit: None,
         updated_at_ms: 1,
     }
 }

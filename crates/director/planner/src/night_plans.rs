@@ -15,10 +15,9 @@ use super::*;
 use crate::Host;
 use psf_guard_director_core::{
     ephemeris::{moon_at_site, separation_degrees},
-    moon::MoonPolicy,
     night::{
-        night_summary_under, planning_orientation, NightDate, NightRequest, NightSky, NightTarget,
-        EARLIEST_START_MS, LATEST_START_MS, MAX_NIGHTS, MAX_TARGETS,
+        night_summary_under, planning_orientation, FilterMoon, NightDate, NightRequest, NightSky,
+        NightTarget, EARLIEST_START_MS, LATEST_START_MS, MAX_NIGHTS, MAX_TARGETS,
     },
     visibility::{observe, AltitudeLimits, Horizon, IcrsPosition, Site},
     windows::Interval,
@@ -967,7 +966,19 @@ async fn compute<S: Host>(
                     .map(|draft| draft.changes.clone());
                 let profile = stored.unwrap_or_else(|| RigProfile::empty(rig.id, 0));
                 let rig_warnings = Vec::new();
-                let wanted = options.nights > 0
+                let activations = store.activations_for_rig(rig.id)?;
+                let activated_here = || {
+                    activations
+                        .iter()
+                        .flat_map(|activation| &activation.rigs)
+                        .filter(|activated| activated.rig_id == rig.id)
+                };
+                let activated = activated_here().map(|a| a.project_guid).collect();
+                let limited = activated_here()
+                    .any(|a| a.plans.iter().any(|plan| plan.moonlight_limit.is_some()));
+                // The hours a moonlight limit leaves come from the program
+                // too, so they are the same with or without a schedule.
+                let wanted = (options.nights > 0 || limited)
                     && match options.runtime {
                         RuntimeChoice::Auto => runtime == Runtime::Director,
                         RuntimeChoice::Director => true,
@@ -983,13 +994,6 @@ async fn compute<S: Host>(
                         &orbits,
                     )
                 });
-                let activated = store
-                    .activations_for_rig(rig.id)?
-                    .into_iter()
-                    .flat_map(|activation| activation.rigs)
-                    .filter(|activated| activated.rig_id == rig.id)
-                    .map(|activated| activated.project_guid)
-                    .collect();
                 let first = match first_night {
                     Some(date) => date,
                     None => {
@@ -1389,6 +1393,14 @@ fn rig_nights(
                 .resolve(profile.limits.value.meridian_exclusion);
         }
         let meridian_exclusion = applied.meridian_exclusion;
+        // Target Scheduler has no moonlight limit, so only a night that runs
+        // under Director is planned with one.
+        let moonlight_rule = |plan_guid: Option<&str>| match &director {
+            Some(Ok(input)) if used == Runtime::Director => {
+                input.gathered.moonlight_rule(plan_guid?)
+            }
+            _ => None,
+        };
         let horizon = if project.use_custom_horizon {
             placed.horizon.clone()
         } else {
@@ -1400,7 +1412,7 @@ fn rig_nights(
             let mut frames = 0u32;
             let mut seconds = 0.0;
             let mut filters = Vec::new();
-            let mut moon: Vec<MoonPolicy> = Vec::new();
+            let mut moon: Vec<FilterMoon> = Vec::new();
             for plan in target.exposure_plans.iter().filter(|p| p.enabled) {
                 let Some(template) = snapshot.templates.iter().find(|t| t.id == plan.template_id)
                 else {
@@ -1424,16 +1436,20 @@ fn rig_nights(
                 if !filters.contains(&template.filter_name) {
                     filters.push(template.filter_name.clone());
                 }
-                if !moon.contains(&template.moon) {
-                    moon.push(template.moon.clone());
+                let asks = FilterMoon {
+                    policy: template.moon.clone(),
+                    moonlight: moonlight_rule(plan.guid.as_deref()),
+                };
+                if !moon.contains(&asks) {
+                    moon.push(asks);
                 }
             }
             if frames == 0 {
                 continue;
             }
-            // A filter with Moon avoidance off can shoot whenever the
+            // A filter that the Moon never stops can shoot whenever the
             // target is up, so it alone decides the Moon-free hours.
-            if moon.iter().any(|policy| !policy.enabled) {
+            if moon.iter().any(FilterMoon::allows_any_moon) {
                 moon.clear();
             }
             let hours_owed = seconds / 3600.0;
@@ -1516,10 +1532,13 @@ fn rig_nights(
     let projects_ms = lap();
     // Moon rules need each night's Moon track. The request computed the
     // tracks its sites need at its start; this fills any it missed.
-    if chunks
-        .iter()
-        .any(|chunk| chunk.request.targets.iter().any(|t| !t.moon.is_empty()))
-    {
+    if chunks.iter().any(|chunk| {
+        chunk
+            .request
+            .targets
+            .iter()
+            .any(|t| t.moon.iter().any(|filter| filter.policy.enabled))
+    }) {
         skies.add_moon_tracks(location, &night_skies);
     }
     let computed: Vec<Result<psf_guard_director_core::night::Night, _>> = (0..chunks.len()

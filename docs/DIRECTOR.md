@@ -489,7 +489,8 @@ rules creates a separate rig template instead of changing other plans.
 
 The shared engine excludes blocked recipes before choosing a target. Objective
 priority wins among eligible work; equal-priority work prefers the more
-Moon-sensitive recipe. When only lunar restrictions block the remaining work,
+Moon-sensitive recipe, or follows [what moonlight costs](#limit-what-moonlight-costs)
+on a rig with a moonlight limit. When only lunar restrictions block the remaining work,
 the core returns `moon_avoidance`; the NINA session waits and, with Park on Wait,
 parks. The immutable grant carries these rules for disconnected execution.
 Automatic work requests need `prepared_target_v2` or `local_sequence_v2` for
@@ -2092,7 +2093,8 @@ comet plan. To stack the frames on the comet, see
 Open **Settings → Presets → Exposure templates** to compare filters,
 exposures, dither intervals and camera settings. Choose **New template**
 or click **Edit** beside an existing template. Enter the filter name as
-it appears on the rig. Open **Moon** to set Moon avoidance. Click
+it appears on the rig. Open **Moon** to set Moon avoidance or a
+[moonlight limit](#limit-what-moonlight-costs). Click
 **Save** to save that template or **Undo** to restore its saved values.
 
 Use **Copy from** to copy a rig's templates into the library. When you
@@ -2757,8 +2759,9 @@ can image the target.
 
 The values are predictions for a clear sky. They combine the Moon's position
 and phase with measurements from the rig's own frames, because the same filter
-can cost several times more at a dark site than under city light. They do not
-change what the rig shoots, and no frame is rejected because of them.
+can cost several times more at a dark site than under city light. They change
+what a rig shoots only after you set a [moonlight limit](#limit-what-moonlight-costs),
+and no frame is rejected because of them.
 
 To measure a filter, PSF Guard needs:
 
@@ -2780,6 +2783,45 @@ No value is shown when the target is below 20° or within 10° of the Moon.
 
 The Moon's brightness follows Krisciunas and Schaefer (1991).
 
+### Limit what moonlight costs
+
+A moonlight limit applies to rigs that Director schedules. Target Scheduler has
+no such setting and ignores it.
+
+**Update the Director plugin first.** A rig whose plugin does not support
+moonlight limits starts no new work from a plan that has one, and shows a
+message that asks you to update the plugin or remove the limits.
+
+To set a limit for one rig:
+
+1. Open the plan and find the rig's narrowband objective.
+2. Select **Limit moonlight** under its template, and enter the limit. It starts
+   at 3×.
+3. Save and activate the plan.
+
+To start new plans with a limit, set it on a library template instead: open
+**Moon** for the template in **Settings → Presets → Exposure templates**.
+Changing the library template does not change plans that already use it.
+
+Director then skips the filter while its predicted cost is over the limit, and
+returns to it when the cost falls. Moon avoidance still applies: both must allow
+the exposure. A limited filter is also skipped while the Moon is up and within
+10° of the target. While the target is below 20°, only Moon avoidance applies.
+
+A limit also changes the order of work on that rig. Objective priority still
+comes first. Among objectives of equal priority, Director shoots the filters
+that moonlight costs most while the sky is dark, and the filters it costs least
+while the Moon is bright.
+
+The plan's nights to complete and the [Nights](#nights) tab then count only the
+hours that the limit allows. When a plan still needs several filters, an hour
+counts if at least one of them can be used.
+
+Director uses the rig's own measurements, and repeats them once a day. A filter
+with no value under **What moonlight costs** keeps only its Moon avoidance
+rules. If the first measurement is not ready when the rig asks for its program,
+the limit starts to apply at a later check-in.
+
 ### Estimates for a rig in the plan
 
 A rig in the plan gets two estimates:
@@ -2787,7 +2829,9 @@ A rig in the plan gets two estimates:
 - **The hours it still owes**, its goal less the frames Target Scheduler
   already accepted there, and the nights that takes at the target's clear
   hours this week. Tonight counts from now; nights marked out or forecast
-  cloudy count for less; nights past the week count as clear. This
+  cloudy count for less, and so do nights when every filter it still needs is
+  over its [moonlight limit](#limit-what-moonlight-costs); nights past the
+  week count as clear. This
   estimate leaves out the rig's other plans.
 - **The rig's own schedule**, once the plan is activated there: the night
   the rig's runtime, Target Scheduler or Director, plans the last of the

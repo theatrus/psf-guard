@@ -1138,7 +1138,7 @@ missing-evidence flags, so a future UI can explain why one objective won.
 | Importance | Explicit user value, scaled from 0-100. |
 | Window urgency | Complete operation cost divided by time remaining in the current hard eligibility window; includes exposure and estimated overhead. This is local window urgency, not a seasonal deadline prediction. |
 | Altitude | Sine of current observed altitude, clamped to 0-1; geometry preference, not measured image quality. |
-| Moon opportunity | Declared recipe Moon sensitivity while its hard lunar window permits acquisition. It favors sensitive filters when eligible, not an invented prediction of sky brightness. |
+| Moon opportunity | Declared recipe Moon sensitivity while its hard lunar window permits acquisition. It favors sensitive filters when eligible, not an invented prediction of sky brightness. On a rig with a moonlight limit, the measured cost of moonlight replaces it. |
 | Completion | Accepted fraction of this objective. Pending images reserve work but are not accepted completion; this is not combined-project completion. |
 | Efficiency | Exposure time divided by exposure plus estimated overhead. Timing learning must later provide the same estimates on server and rig. |
 | Continuity | Prefer the current target, including another recipe for that target. |
@@ -2102,6 +2102,28 @@ filter's cost under a full Moon ranged from under 2× to about 5× with the sky
 at the site. Only the ratios between filters are built in, for a filter with
 no moonlit frames. Bright moonlight on several nights is required, because a
 fit to faint moonlight alone overstated a full Moon's cost by more than twice.
+
+A plan contribution may carry a limit on this cost. Target Scheduler has no
+column for it, so it is stored in the library template, the plan and the
+activation record, never in the rig's database. Once a goal the rig still owes
+has a limit, every recipe with a measured filter carries a `moonlight` rule: the
+filter's response, and the limit where there is one. A rig without a limit gets
+the program it had before.
+
+- `moon::rule` samples the sky every five minutes. The brighter end of a step
+  decides whether the limit allows it. Outside the model's range the limit
+  decides nothing, except that work within 10° of a risen Moon is blocked.
+- Allowed windows are intersected with the lunar windows. Blocked work waits
+  with the existing `moon_avoidance` reason.
+- Within one objective priority, the time counts as dark when the most
+  sensitive goal that can start costs at most 1.1×, or less than 0.9 of its mean
+  over the windows it has left. Dark time goes to the most sensitive filter and
+  other time to the filter that moonlight costs least now.
+- The server saves each rig's measurement (`rig_moonlight`) and repeats it after
+  24 hours, beside a program pull or work request. The pull does not wait.
+- Programs with these rules need the `director_moonlight_v1` plugin capability.
+  Without it the server refuses the program, because an older executor rejects
+  the unknown field.
 
 Add a **Moon avoidance** group alongside filter, exposure and gain. Support
 inherit, explicit off, and a custom policy, displaying the effective values and

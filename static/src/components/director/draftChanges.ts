@@ -112,7 +112,9 @@ export function describePlanChanges(before: DirectorPlanDraft | null, after: Dir
     if (!old) { if (!whole) changes.push(`${label} added`); continue; }
     if (old.enabled !== contribution.enabled && !whole) changes.push(`${label} ${contribution.enabled ? 'on' : 'off'}`);
     if (old.exposure_seconds !== contribution.exposure_seconds) changes.push(`${label} exposure ${old.exposure_seconds} s → ${contribution.exposure_seconds} s`);
-    if (!same(old.template, contribution.template)) changes.push(`${label} template ${old.template.name} → ${contribution.template.name}`);
+    const limit = contribution.template.moonlight_limit ?? null;
+    if ((old.template.moonlight_limit ?? null) !== limit) changes.push(`${label} moonlight limit ${limit === null ? 'off' : `${limit}×`}`);
+    if (!same({ ...old.template, moonlight_limit: null }, { ...contribution.template, moonlight_limit: null })) changes.push(`${label} template ${old.template.name} → ${contribution.template.name}`);
     if (!same(old.goal ?? null, contribution.goal ?? null)) {
       const text = (goal: DirectorGoal | null | undefined) => goal ? (goal.kind === 'hours' ? `${goal.value} h` : `${goal.value} frames`) : "plan's goal";
       changes.push(`${label} goal ${text(old.goal)} → ${text(contribution.goal)}`);

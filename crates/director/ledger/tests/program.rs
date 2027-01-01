@@ -65,6 +65,7 @@ fn program() -> Program {
             offset: None,
             readout_mode: 0,
             dither_override: None,
+            moonlight: None,
             moon: None,
         }],
         bindings: vec![Binding {

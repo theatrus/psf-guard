@@ -337,6 +337,7 @@ fn import_task(
             readout_mode: None,
             moon: None,
             dither_every: None,
+            moonlight_limit: None,
         },
         exposure_seconds: 300.0,
         panel_ids: vec![],

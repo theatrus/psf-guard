@@ -293,7 +293,11 @@ mod tests {
                         ra_degrees: 40.0 + 80.0 * f64::from(i),
                         dec_degrees: 10.0 + 12.0 * f64::from(i),
                     },
-                    moon: if moon { vec![policy.clone()] } else { vec![] },
+                    moon: if moon {
+                        vec![policy.clone().into()]
+                    } else {
+                        vec![]
+                    },
                 })
                 .collect(),
             start_ms: 1_790_294_400_000,

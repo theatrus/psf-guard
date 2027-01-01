@@ -302,6 +302,7 @@ export const directorApi = {
       bin: template.bin, readout_mode: template.readout_mode,
       default_exposure_seconds: template.default_exposure_seconds,
       moon: template.moon, dither_every: template.dither_every ?? null,
+      moonlight_limit: template.moonlight_limit ?? null,
       updated_at_ms: template.updated_at_ms,
     };
     const { data } = await api.put<ApiResponse<DirectorLibraryTemplate>>(`/director/v1/templates/${encodeURIComponent(template.id)}`, payload);

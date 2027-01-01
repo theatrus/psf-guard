@@ -10,7 +10,8 @@ import { useAccess } from '../../auth/access';
 import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/types';
 import { layoutOf } from './framingModel';
 import { hasFilter } from './rigProfileForm';
-import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, choiceFrom, convertGoal, coverageGaps, goalFor, panelLabelsByRig, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor } from './planModel';
+import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, convertGoal, coverageGaps, goalFor, panelLabelsByRig, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownChoice, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor, withMoonlightLimit } from './planModel';
+import MoonlightLimit from './MoonlightLimit';
 import './PlanEditor.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Plan request failed';
@@ -318,6 +319,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
           const contribution = plan.contributions.find(c => c.rig_id === rig.rig.id && c.objective_id === objective.id) ?? null;
           const matching = templatesFor(objective.bandpass_id, templates);
           const label = options.find(o => o.id === objective.bandpass_id)?.name ?? objective.bandpass_id;
+          const narrowband = bandpassKind(objective.bandpass_id, templatesByRig, library) === 'narrowband';
           const goal = contribution ? goalFor(contribution, objective) : objective.goal;
           const frames = contribution ? framesFor(goal, contribution.exposure_seconds) : null;
           const suggested = contribution && !contribution.goal ? speedAdjustedHours(objective.goal, rig.field_of_view?.focal_ratio) : null;
@@ -338,7 +340,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
                 setContribution(rig, objective, current => {
                   if (own) {
                     const exposure = defaultExposure(rig, bandpassKind(objective.bandpass_id, templatesByRig, library), own);
-                    return { ...(current ?? newContribution(objective, rig, own, exposure)), template: choiceFrom(own), exposure_seconds: exposure };
+                    return { ...(current ?? newContribution(objective, rig, own, exposure)), template: ownChoice(own, current?.template), exposure_seconds: exposure };
                   }
                   if (fromLibrary) return { ...(current ?? newLibraryContribution(objective, rig, fromLibrary)), template: libraryChoice(fromLibrary), exposure_seconds: fromLibrary.default_exposure_seconds };
                   return null;
@@ -351,6 +353,8 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
                 {contribution && templateValue(contribution, library).startsWith('db:') && !matching.some(t => templateValue(contribution, library) === `db:${t.id}`) && <option value={templateValue(contribution, library)}>{contribution.template.name} (not in this rig's N.I.N.A. profile)</option>}
               </select>;
             })()}
+              {contribution && narrowband && <MoonlightLimit label={`${rig.catalog_name} ${label}`} value={contribution.template.moonlight_limit} mode={rig.profile?.mode ?? null} disabled={!canWrite}
+                onChange={limit => setContribution(rig, objective, current => current ? { ...current, template: withMoonlightLimit(current.template, limit) } : current)} />}
               {contribution && !hasFilter(rig.filter_list, contribution.template.filter_name, objective.bandpass_id) && <small className="plan-filter-warning" role="note">{rig.filter_list?.reported
                 ? `Template filter ${contribution.template.filter_name} matches no filter, or more than one, on the wheel the Director plugin reported. Choose another template, or rename the wheel's filter in N.I.N.A. to ${contribution.template.filter_name}.`
                 : `Filter ${contribution.template.filter_name} isn't on this rig's filter list. Choose another template, or add the filter in Rig setup.`}</small>}

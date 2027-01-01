@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 pub mod light;
 pub mod response;
+pub mod rule;
 mod windows;
 pub use windows::moon_windows;
 pub(crate) use windows::{Cell as MoonCell, MoonTrack};

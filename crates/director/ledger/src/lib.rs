@@ -242,7 +242,7 @@ impl Ledger {
         if program
             .recipes
             .iter()
-            .any(|r| r.moon.as_ref().is_some_and(|p| p.enabled))
+            .any(psf_guard_director_core::program::Recipe::minds_the_moon)
         {
             return Err(Error::ConflictingEvidence);
         }
@@ -376,9 +376,12 @@ impl Ledger {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         let legacy_compatible = engine == "0.2.0"
-            && program
-                .as_ref()
-                .is_none_or(|p| p.snapshot().recipes.iter().all(|r| r.moon.is_none()));
+            && program.as_ref().is_none_or(|p| {
+                p.snapshot()
+                    .recipes
+                    .iter()
+                    .all(|r| r.moon.is_none() && r.moonlight.is_none())
+            });
         if contract != CONTRACT_VERSION || (engine != ENGINE_VERSION && !legacy_compatible) {
             return Err(Error::UnsupportedEngine);
         }

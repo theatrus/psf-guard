@@ -11,7 +11,8 @@ import NumberInput from '../shared/NumberInput';
 import { retryWhenBusy } from './retry';
 import { newId } from './planModel';
 import MoonSettings from './MoonSettings';
-import { defaultMoonPolicy, moonProblem } from './moonPolicy';
+import MoonlightLimit, { MOONLIGHT_LIMIT_HELP } from './MoonlightLimit';
+import { defaultMoonPolicy, moonlightLimitProblem, moonProblem } from './moonPolicy';
 import './TemplateLibrary.css';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Template request failed';
@@ -22,7 +23,7 @@ const numberOrNull = (value: string): number | null => { const parsed = Number(v
 /** Moon settings compared field by field, whatever order the keys arrived in. */
 const moonKey = (moon: Draft['moon']) => moon ? JSON.stringify(moon, Object.keys(moon).sort()) : '';
 const same = (a: Draft, b: Draft) => a.name === b.name && a.filter_name === b.filter_name && a.gain === b.gain && a.offset === b.offset && a.bin === b.bin && a.readout_mode === b.readout_mode && a.default_exposure_seconds === b.default_exposure_seconds && moonKey(a.moon) === moonKey(b.moon)
-  && (a.dither_every ?? null) === (b.dither_every ?? null);
+  && (a.dither_every ?? null) === (b.dither_every ?? null) && (a.moonlight_limit ?? null) === (b.moonlight_limit ?? null);
 /** A rig template set beside the library's of the same name and filter:
  *  whether one of them has the same settings, and if none does and there is
  *  just one, that row brought up to the rig's. A row without Moon settings
@@ -30,7 +31,7 @@ const same = (a: Draft, b: Draft) => a.name === b.name && a.filter_name === b.fi
 function inLibrary(template: DirectorTemplate, saved: Draft[]): { matches: boolean; differs?: Draft } {
   const twins = saved.filter(t => t.name === template.name && t.filter_name.toLowerCase() === template.filter_name.toLowerCase());
   const settings = (draft: Draft) => ({ ...draft, bin: draft.bin ?? 1, moon: draft.moon ?? defaultMoonPolicy() });
-  const as = (twin: Draft): Draft => ({ ...fromRig(template), id: twin.id, revision: twin.revision, updated_at_ms: twin.updated_at_ms, filter_name: twin.filter_name });
+  const as = (twin: Draft): Draft => ({ ...fromRig(template), id: twin.id, revision: twin.revision, updated_at_ms: twin.updated_at_ms, filter_name: twin.filter_name, moonlight_limit: twin.moonlight_limit });
   if (twins.some(twin => same(settings(as(twin)), settings(twin)))) return { matches: true };
   return twins.length === 1 ? { matches: false, differs: as(twins[0]) } : { matches: false };
 }
@@ -103,7 +104,7 @@ export default function TemplateLibrary() {
     if (!draft.filter_name.trim()) return 'Enter the filter as the rig spells it.';
     if (!(draft.default_exposure_seconds > 0)) return 'The exposure must be above zero seconds.';
     if (draft.dither_every != null && (!Number.isInteger(draft.dither_every) || draft.dither_every < 0 || draft.dither_every > 10_000)) return 'Enter a whole number from 1 to 10,000 frames between dithers.';
-    return moonProblem(draft.moon);
+    return moonlightLimitProblem(draft.moonlight_limit) ?? moonProblem(draft.moon);
   };
   return <section aria-label="Exposure template library" className="director-records template-library">
     <div className="director-toolbar"><h2>Exposure templates</h2>
@@ -143,7 +144,13 @@ export default function TemplateLibrary() {
       return <TemplateRow key={row.id} name={row.name} filter={row.filter_name} seconds={row.default_exposure_seconds}
         note={band && `${band.name}${band.kind === 'narrowband' ? ' (narrowband)' : ''}`} camera={row}
         dirty={dirty} fresh={!stored} readOnly={!canWrite}
-        conditions={<MoonSettings value={row.moon} disabled={!canWrite || save.isPending} onChange={moon => edit(row.id, { moon })} />}
+        conditions={<>
+          <MoonSettings value={row.moon} disabled={!canWrite || save.isPending} onChange={moon => edit(row.id, { moon })} />
+          <fieldset className="template-moon" disabled={!canWrite || save.isPending}><legend>Moonlight</legend>
+            <MoonlightLimit label={row.name || 'template'} value={row.moonlight_limit} onChange={moonlight_limit => edit(row.id, { moonlight_limit })} />
+            <p className="template-hint">{MOONLIGHT_LIMIT_HELP} The cost is measured from each rig's own frames. A rig needs a Director plugin that supports moonlight limits; an older one starts no new work from a plan with a limit.</p>
+          </fieldset>
+        </>}
         actions={<>
             {canWrite && dirty && <button type="button" className="save-button" aria-label={`Save ${row.name || 'template'}`} title={trouble ?? 'Save'} disabled={!!trouble || save.isPending} onClick={() => save.mutate(row)}><Check size={16} />Save</button>}
             {canWrite && dirty && stored && <button type="button" aria-label={`Drop changes to ${stored.name}`} title="Drop changes" disabled={save.isPending} onClick={() => forget(row.id)}>Undo</button>}
