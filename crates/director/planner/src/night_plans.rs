@@ -966,7 +966,19 @@ async fn compute<S: Host>(
                     .map(|draft| draft.changes.clone());
                 let profile = stored.unwrap_or_else(|| RigProfile::empty(rig.id, 0));
                 let rig_warnings = Vec::new();
-                let wanted = options.nights > 0
+                let activations = store.activations_for_rig(rig.id)?;
+                let activated_here = || {
+                    activations
+                        .iter()
+                        .flat_map(|activation| &activation.rigs)
+                        .filter(|activated| activated.rig_id == rig.id)
+                };
+                let activated = activated_here().map(|a| a.project_guid).collect();
+                let limited = activated_here()
+                    .any(|a| a.plans.iter().any(|plan| plan.moonlight_limit.is_some()));
+                // The hours a moonlight limit leaves come from the program
+                // too, so they are the same with or without a schedule.
+                let wanted = (options.nights > 0 || limited)
                     && match options.runtime {
                         RuntimeChoice::Auto => runtime == Runtime::Director,
                         RuntimeChoice::Director => true,
@@ -982,13 +994,6 @@ async fn compute<S: Host>(
                         &orbits,
                     )
                 });
-                let activated = store
-                    .activations_for_rig(rig.id)?
-                    .into_iter()
-                    .flat_map(|activation| activation.rigs)
-                    .filter(|activated| activated.rig_id == rig.id)
-                    .map(|activated| activated.project_guid)
-                    .collect();
                 let first = match first_night {
                     Some(date) => date,
                     None => {

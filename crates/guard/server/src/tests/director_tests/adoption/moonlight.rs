@@ -220,6 +220,13 @@ async fn a_moonlight_limit_goes_only_to_a_plugin_that_applies_it() {
         let night = &view["data"]["rigs"][0]["nights"][0]["targets"][0];
         night["hours_up_moon_allowed"].as_f64().unwrap()
     };
+    let blocked = async || {
+        let ask = json!({"rigs": [a.rig], "nights": 1, "start_ms": START_MS});
+        let (status, plans) = call(&a.f.app, "POST", "/night-plans", ask, None).await;
+        assert_eq!(status, StatusCode::OK, "{plans}");
+        let night = &plans["data"]["rigs"][0]["nights"][0];
+        night["targets"][0]["hours_moon_blocked"].as_f64().unwrap()
+    };
     let whole = estimate().await;
 
     {
@@ -237,6 +244,7 @@ async fn a_moonlight_limit_goes_only_to_a_plugin_that_applies_it() {
 
     // Before a measurement the limit cannot be counted.
     assert_eq!(estimate().await, whole);
+    assert_eq!(blocked().await, 0.0);
 
     // The pull starts the first measurement, which the program then carries.
     pull("director_moonlight_v1").await;
@@ -251,6 +259,8 @@ async fn a_moonlight_limit_goes_only_to_a_plugin_that_applies_it() {
     let measured = measured.expect("the rig was not measured");
     let limited = estimate().await;
     assert!(limited < whole - 1.0, "{limited} of {whole}");
+    let blocked = blocked().await;
+    assert!((blocked - (whole - limited)).abs() < 0.2, "{blocked}");
     let (status, refused) = pull("").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert!(

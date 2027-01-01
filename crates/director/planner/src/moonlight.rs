@@ -514,12 +514,29 @@ pub(crate) fn remeasure_when_due<S: Host>(
         return;
     }
     let (state, service) = (state.clone(), service.clone());
+    let measuring = Measuring {
+        service: service.clone(),
+        rig,
+    };
     tokio::spawn(async move {
+        let _measuring = measuring;
         if let Err(error) = remeasure(&state, &service, rig, catalog_id).await {
             tracing::warn!(?error, %rig, "the rig's moonlight was not measured");
         }
-        service.moonlight.running().remove(&rig);
     });
+}
+
+/// Lets the rig be measured again once this measurement ends, however it
+/// ends.
+struct Measuring {
+    service: Arc<Service>,
+    rig: Uuid,
+}
+
+impl Drop for Measuring {
+    fn drop(&mut self) {
+        self.service.moonlight.running().remove(&self.rig);
+    }
 }
 
 async fn remeasure<S: Host>(

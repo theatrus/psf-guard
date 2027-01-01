@@ -328,17 +328,29 @@ impl Gathered {
     }
 
     /// The moonlight rule an exposure plan runs under, by the plan's guid.
+    /// Where several objectives share the plan, the one that allows most.
     pub fn moonlight_rule(&self, exposureplan_guid: &str) -> Option<MoonlightRule> {
-        let binding = self
-            .built
-            .bindings
-            .iter()
-            .find(|binding| binding.goal_id.eq_ignore_ascii_case(exposureplan_guid))?;
+        let guid = Uuid::parse_str(exposureplan_guid).ok()?;
         self.built
-            .recipes
+            .links
             .iter()
-            .find(|recipe| recipe.id == binding.recipe_id)?
-            .moonlight
+            .filter(|link| link.exposureplan_guid == guid)
+            .filter_map(|link| {
+                let binding = self
+                    .built
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.goal_id == link.goal_id)?;
+                self.built
+                    .recipes
+                    .iter()
+                    .find(|recipe| recipe.id == binding.recipe_id)?
+                    .moonlight
+            })
+            .max_by(|a, b| {
+                let most = |rule: &MoonlightRule| rule.limit.unwrap_or(f64::INFINITY);
+                most(a).total_cmp(&most(b))
+            })
     }
 
     pub fn goals(&self) -> &[Goal] {
