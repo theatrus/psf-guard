@@ -203,7 +203,7 @@ export type ContinuumColors = "stars" | "galaxy";
 
 /**
  * Continuum subtraction whose scale follows the color at each place
- * ([`crate::color_continuum`]), in PSF Studio.
+ * ([`crate::color_continuum`]).
  */
 export type ColorContinuum = {
   colors: ContinuumColors;
@@ -409,8 +409,8 @@ export type EmissionProcessing = {
    */
   flux_calibration?: EmissionFluxCalibration | null;
   /**
-   * Follow the color at each place, in PSF Studio. Without it, one scale
-   * fitted from field stars is used in the whole picture.
+   * Follow the color at each place, in Automatic mode. Without it, one
+   * scale fitted from field stars is used in the whole picture.
    */
   color?: ColorContinuum | null;
 };

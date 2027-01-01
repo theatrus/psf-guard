@@ -10,7 +10,7 @@
  * `PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults`.
  */
 import generated from '../generated/stepDefaults.json';
-import type {BackgroundConfig, StackBackgroundExtraction, StackColorCalibration, StackColorProcessing, StackColorRole, DeconvolutionConfig, EmissionProcessing, ColorStrategy, StretchModel} from './types';
+import type {BackgroundConfig, StackBackgroundExtraction, StackColorCalibration, StackColorProcessing, StackColorRole, ColorContinuum, DeconvolutionConfig, EmissionProcessing, ColorStrategy, StretchModel} from './types';
 
 export type StretchModelType = StretchModel['type'];
 export type BackgroundModelKind = BackgroundConfig['model']['kind'];
@@ -31,6 +31,7 @@ interface StepDefaultsFile {
   emission: Pick<EmissionProcessing, 'mode' | 'positive_contribution' | 'broadband_amount'> & {
     lines: Partial<Record<string, EmissionLineSettings>>;
   };
+  color_continuum: ColorContinuum;
   background_extraction: StackBackgroundExtraction;
   background_models: Partial<Record<string, BackgroundConfig['model']>>;
   color_calibration: StackColorCalibration;
@@ -91,6 +92,11 @@ export function startingEmission(): Pick<
     positive_contribution: starting(emission.positive_contribution, 'positive contribution setting'),
     broadband_amount: starting(emission.broadband_amount, 'broadband amount'),
   };
+}
+
+/** The settings continuum subtraction by color starts with. */
+export function startingColorContinuum(): ColorContinuum {
+  return starting(file.color_continuum, 'settings for continuum subtraction by color');
 }
 
 /** The settings one emission line starts with. */

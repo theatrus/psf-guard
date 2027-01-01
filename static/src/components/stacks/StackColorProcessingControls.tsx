@@ -23,6 +23,8 @@ import {
   defaultStarStretchAmount,
   automaticNarrowbandProcessing,
   combinedColorProcessing,
+  continuumByColorProblem,
+  continuumSummary,
 } from './stackColorProcessing';
 import { useDefaultColorProcessing } from './defaultColorSetup';
 import ColorCalibrationSwitch from './ColorCalibrationSwitch';
@@ -868,6 +870,11 @@ export default function StackColorProcessingControls({
         );
         return;
       }
+      const colorProblem = continuumByColorProblem(e);
+      if (colorProblem) {
+        setError(colorProblem);
+        return;
+      }
       if (e.mode === 'manual' && e.photometry?.psfMatching) {
         setError('Disable PSF matching before using Manual continuum weights');
         return;
@@ -1090,7 +1097,7 @@ export default function StackColorProcessingControls({
           {combination && draft.emission && (
             <ProcessingStep
               title="Subtract continuum"
-              summary={`${draft.emission.mode === 'automatic' ? 'Automatic stellar fit' : draft.emission.mode === 'manual' ? 'Manual weights' : 'Off'} · Signed residuals retained`}
+              summary={`${continuumSummary(draft.emission)} · Signed residuals retained`}
             >
               {combination && draft.emission && (
                 <StackEmissionControls

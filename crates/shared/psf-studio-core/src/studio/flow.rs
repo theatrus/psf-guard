@@ -487,7 +487,7 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
         if !channels.contains(&name) {
             return false;
         }
-        let under = match &emission.color {
+        let under = match emission.by_color() {
             Some(color) => color.references(*line),
             None if *line == StackColorRole::Oiii => {
                 vec![StackColorRole::Green, StackColorRole::Blue]

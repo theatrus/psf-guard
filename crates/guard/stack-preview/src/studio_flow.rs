@@ -59,7 +59,7 @@ pub fn processing_from_document(document: &Document) -> Result<StackColorProcess
     let processing: StackColorProcessing =
         serde_json::from_value(color_setup_from_document(document)?).map_err(refuse)?;
     if let Some(emission) = &processing.emission {
-        crate::color::one_scale_for_each_line(emission).map_err(refuse)?;
+        crate::color::emission::refuse_flux_export(emission).map_err(refuse)?;
     }
     Ok(processing)
 }
@@ -192,17 +192,31 @@ mod tests {
         assert_eq!(as_json(&back), as_json(&processing));
     }
 
-    /// A setup with it would be saved, and then refused by every preview.
+    /// A flux export needs exact weights. A setup with both would be saved,
+    /// and then refused by every preview.
     #[test]
-    fn continuum_subtraction_by_color_is_not_made_a_setup() {
+    fn continuum_subtraction_by_color_is_made_a_setup_without_a_flux_export() {
         let mut processing = default_processing();
         processing.emission = Some(Default::default());
-        let one_scale = document_from_processing("One scale", &processing, &SHO).unwrap();
-        assert!(processing_from_document(&one_scale).is_ok());
-
         processing.emission.as_mut().unwrap().color = Some(Default::default());
         let by_color = document_from_processing("Stars", &processing, &SHO).unwrap();
-        let refused = processing_from_document(&by_color).unwrap_err();
+        let back = processing_from_document(&by_color).unwrap();
+        assert_eq!(as_json(&back), as_json(&processing));
+
+        processing.emission.as_mut().unwrap().flux_calibration =
+            Some(seiza_stacking::EmissionFluxCalibration {
+                revision: "response-v1".into(),
+                unit: "flux/pixel".into(),
+                lines: vec!["ha".into()],
+                sources: Vec::new(),
+                narrowband_response: Vec::new(),
+                continuum_coefficients: Vec::new(),
+                residual_zero_levels: Vec::new(),
+                reference_response: Vec::new(),
+                residual_covariance: None,
+            });
+        let with_flux = document_from_processing("Flux", &processing, &SHO).unwrap();
+        let refused = processing_from_document(&with_flux).unwrap_err();
         assert!(refused.to_string().contains("One scale"), "{refused}");
     }
 

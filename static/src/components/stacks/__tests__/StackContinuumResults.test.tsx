@@ -65,3 +65,16 @@ it('explains a clipped-core rejection even when held-out profiles are clean', as
   await userEvent.click(screen.getByText(/Hα · Skipped/));
   expect(screen.getByText(/Clipped stellar cores: 2 \/ 2 profiles checked · maximum absolute residual 80.0%/)).toBeInTheDocument();
 });
+
+it('lists the weights and the galaxy when the subtraction followed color', async () => {
+  mount({ role: 'ha', references: ['red', 'green', 'blue'], status: 'applied', detail: 'Follows the galaxy\u2019s colors',
+    clipping_maps: true, report_url: '/report', residual_fits_url: '/signed.fits',
+    by_color: { colors: 'galaxy', star_weights: [0.0712, -0.0213], stars_used: 128, starlight_left: 0.021,
+      galaxy_slopes: [0.4, 0.52, 0.61], galaxy_covered: 0.124 } });
+  await userEvent.click(screen.getByText(/Hα · Applied/));
+  expect(screen.getByText('Star weights: R 0.0712, G -0.0213 · 128 stars · 2.1% of their light left')).toBeInTheDocument();
+  expect(screen.getByText(/0.40 in the reddest third, 0.52 in the middle, 0.61 in the bluest · 12.4% of the picture/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Full report' })).toHaveAttribute('href', '/report');
+  // The report has no residuals of a one-scale fit to plot.
+  expect(screen.queryByRole('button', { name: 'Inspect stellar residuals' })).not.toBeInTheDocument();
+});

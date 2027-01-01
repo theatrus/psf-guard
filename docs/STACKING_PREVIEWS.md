@@ -907,8 +907,7 @@ An editor also has:
 - **Save as a Color setup**, which saves the document's steps as a Color
   processing setup that color previews can start from. It works when every
   step is one PSF Guard's color pipeline runs; otherwise the page explains
-  which step is not. Continuum subtraction must use **One scale** under
-  **Method** in PSF Studio.
+  which step is not.
 - **Delete**, which asks first and then deletes the document, its revisions,
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.
@@ -3236,8 +3235,9 @@ Ordinary RGB/LRGB and narrowband cards retain their current recipe.
 
 Open **Processing stack → Subtract continuum**:
 
-- **Automatic** fits isolated stars on aligned linear inputs. R supplies the
-  Ha/SII reference; G and B supply independently fitted OIII references.
+- **Automatic** fits each line on aligned linear inputs. Choose how under
+  **Method**; see
+  [Choose how the continuum is fitted](#choose-how-the-continuum-is-fitted).
   Producer clipping maps exclude saturated stars. If those maps are missing,
   enter known saturation limits for the exact prepared pixel units under
   **Advanced fit and saturation limits**, or choose Manual/Off. The server
@@ -3247,6 +3247,36 @@ Open **Processing stack → Subtract continuum**:
   cannot measure it. Manual results are labeled as manual.
 - **Off** preserves the original narrowband signal, including continuum.
   In RGB/LRGB + emission it adds no emission contribution.
+
+#### Choose how the continuum is fitted
+
+With **Automatic**, **Method** has the three choices PSF Studio has:
+
+- **Stars**, for nebulae and star fields. It fits a weight for each of two
+  stacks, so red and blue stars are both cleared: R and G under Ha and SII,
+  G and B under OIII. A weight may be negative.
+- **Galaxy**, for galaxies. It fits the galaxy's red, middle and blue thirds
+  to their own colors, and the field stars around it. Turn on background
+  extraction first if the stacks have gradients.
+- **One scale** gives each line one scale, whatever the color of the stars:
+  R under Ha and SII, and G and B under OIII. New previews start with it,
+  and saved previews and setups keep it until you change **Method**.
+
+**Strength %** changes how much is subtracted. **Galaxy** also has **Core
+strength %** and **Color cutoff**. See
+[Subtract continuum from a line](../studio/README.md#subtract-continuum-from-a-line)
+for when to change them.
+
+**Stars** and **Galaxy** judge the fit by the light left in the stars. They
+do not use the pixel profile check, which can refuse **One scale** when the
+narrowband and broadband stars differ in shape. Look at **Residual preview**
+for rings around bright stars. **Galaxy** can still run without clipping maps
+or saturation limits, and then uses the scale of the galaxy's edge around it.
+
+**Match continuum PSFs** works with **One scale** only. **Calibrated line-flux
+export** works with **One scale** or **Manual**.
+
+#### Set the amounts and check the result
 
 Each natural-color line starts with **Emission amount** 0.25. **Add positive
 emission only** starts on and affects only the display contribution; signed
@@ -3259,10 +3289,11 @@ A mapped palette starts with **Broadband structure** 0, using the mapped nebula.
 Increase it toward 1 to mix the prepared starless broadband structure. Choose
 RGB/Automatic stars to restore one RGB star layer, or None for a starless
 result. **RGB branch processing** applies BXT/NXT to the RGB branch used for
-broadband structure as well as its optional stars. SXT is required for both branches. A required line that fails Automatic
-stops that build and keeps the previous preview; inspect its fit, choose Manual
-or Off, or choose another palette. Continuum subtraction always precedes SXT on
-the exact linear inputs. No fitted plan is transferred onto changed starless
+broadband structure as well as its optional stars. SXT is required for both
+branches. A required line that fails Automatic stops that build and keeps the
+previous preview; inspect its fit, choose another **Method**, Manual or Off, or
+choose another palette. Continuum subtraction always precedes SXT on the exact
+linear inputs. No fitted plan is transferred onto changed starless
 pixels.
 
 Expand **Continuum results** to inspect weights, used and held-out star counts,
@@ -3271,13 +3302,13 @@ or download **Signed residual FITS**. The residual is not calibrated pure line
 flux: broadband filters can also transmit nebular lines, and aperture-level
 PSF compatibility does not guarantee perfect cancellation of every star.
 Fits examine eligibility before the 400 usable-star budget and validate the
-sample against the broader eligible pool. Automatic fits also require held-out
+sample against the broader eligible pool. **One scale** also requires held-out
 pixel-profile validation: the 90th percentile noise-adjusted absolute residual
 must be at most 15% of stellar flux. The report shows separate core/halo
 fractions. This catches rings that an aperture-sum check can miss.
 
-Under **Advanced fit and saturation limits**, enable **Match continuum PSFs
-with Gaussian broadening** to prepare copies for fitting and subtraction.
+With **One scale**, under **Advanced fit and saturation limits**, enable
+**Match continuum PSFs with Gaussian broadening** to prepare copies for fitting and subtraction.
 Leave **Target FWHM (pixels)** blank to choose 1.05 times the broadest measured
 profile, or enter a target at least as broad as every input.
 Default 8/12/20 photometry permits targets up to **8 pixels**. Larger targets

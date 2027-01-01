@@ -923,7 +923,7 @@ pub enum ContinuumColors {
 }
 
 /// Continuum subtraction whose scale follows the color at each place
-/// ([`crate::color_continuum`]), in PSF Studio.
+/// ([`crate::color_continuum`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
@@ -1006,8 +1006,8 @@ pub struct EmissionProcessing {
     /// Optional scientific export in calibrated physical units, independent of display amounts.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub flux_calibration: Option<seiza_stacking::EmissionFluxCalibration>,
-    /// Follow the color at each place, in PSF Studio. Without it, one scale
-    /// fitted from field stars is used in the whole picture.
+    /// Follow the color at each place, in Automatic mode. Without it, one
+    /// scale fitted from field stars is used in the whole picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub color: Option<ColorContinuum>,
@@ -1035,8 +1035,15 @@ impl Default for EmissionProcessing {
     }
 }
 impl EmissionProcessing {
+    /// How the continuum is followed by color, when it is. Manual weights
+    /// are one scale for each stack.
+    pub fn by_color(&self) -> Option<ColorContinuum> {
+        self.color.filter(|_| self.mode == ContinuumMode::Automatic)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        if let Some(color) = &self.color {
+        // Numbers a mode does not read are kept, and stop nothing.
+        if let Some(color) = self.by_color() {
             color.validate()?;
         }
         if self.mode == ContinuumMode::Automatic && self.photometry.max_pixel_residual.is_none() {
@@ -1097,6 +1104,12 @@ pub fn fit_continuum_line(
     let have_evidence = std::iter::once(&sources.narrowband)
         .chain(&sources.references)
         .all(|source| source.saturation.is_some() || source.clipping_revision.is_some());
+    let mut photometry = config.photometry.clone();
+    if config.by_color().is_some() {
+        // Subtraction by color reads the stacks as they are, without
+        // matched star profiles.
+        photometry.psf_matching = None;
+    }
     let measured = if have_evidence {
         seiza_stacking::measure_and_fit_continuum_masked(
             line,
@@ -1105,7 +1118,7 @@ pub fn fit_continuum_line(
             masks,
             &[],
             &config.fit,
-            &config.photometry,
+            &photometry,
         )
         .map_err(|error| error.to_string())?
     } else {

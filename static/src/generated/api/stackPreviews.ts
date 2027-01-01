@@ -4,7 +4,7 @@
 
 import type { CalibrationKind, CalibrationFrameSpan, CalibrationMasterUsage } from './calibrations';
 
-import type { ProcessingChain, StackColorCalibration, StackColorProcessing, DeconvolutionConfig, ExposureGroup, AstrometryCatalogFileSignature } from './common';
+import type { ContinuumColors, ProcessingChain, StackColorCalibration, StackColorProcessing, DeconvolutionConfig, ExposureGroup, AstrometryCatalogFileSignature } from './common';
 
 import type { StackMethod, StackScoringSettings } from './stacking';
 
@@ -2462,6 +2462,32 @@ export type StackColorSourceReference = {
   artifact_revision: string;
 };
 
+/**
+ * What continuum subtraction by color found in one line.
+ */
+export type StackContinuumByColor = {
+  colors: ContinuumColors;
+  /**
+   * The field stars' weights for the first two references. Without them,
+   * the light around a galaxy is subtracted at the scale of its edge.
+   */
+  star_weights: [number, number] | null;
+  stars_used: number;
+  /**
+   * The usual share of a star's light left in the line.
+   */
+  starlight_left: number | null;
+  /**
+   * How the scale changes with color in the reddest, middle and bluest
+   * thirds of the galaxy.
+   */
+  galaxy_slopes: [number, number, number] | null;
+  /**
+   * The share of the picture the galaxy's own colors were used in.
+   */
+  galaxy_covered: number | null;
+};
+
 export type StackContinuumResult = {
   role: StackColorRole;
   flux_cache_id?: string;
@@ -2473,6 +2499,11 @@ export type StackContinuumResult = {
   detail: string;
   plan: ContinuumPlan | null;
   diagnostics: ContinuumDiagnostics | null;
+  /**
+   * What was found when the subtraction followed color. There is no plan
+   * then.
+   */
+  by_color?: StackContinuumByColor;
   residual_fits_url: string | null;
   residual_preview_url: string | null;
   clipping_maps: boolean;

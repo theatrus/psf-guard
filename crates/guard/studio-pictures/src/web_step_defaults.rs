@@ -89,6 +89,7 @@ pub fn web_step_defaults() -> Value {
         "deconvolution": starting_settings(op::DECONVOLUTION),
         "star_stretch": starting_settings(op::STAR_STRETCH),
         "emission": starting_settings(op::EMISSION),
+        "color_continuum": psf_studio_core::color::ColorContinuum::default(),
         "background_extraction": background_extraction(),
         "background_models": background_models,
         "color_calibration": starting_settings(op::COLOR_CALIBRATION),

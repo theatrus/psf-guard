@@ -145,6 +145,20 @@ fn the_core_and_the_arms_are_both_cleared() {
         assert!(core.abs() < 0.01, "{role:?} core: {core}");
         assert!(arms.abs() < 0.03, "{role:?} arms: {arms}");
 
+        // Without stars, the display's scale is that of the galaxy's edge,
+        // where the light is 0.1 magnitudes redder in each color.
+        let usual = 10.0_f64.powf(-0.4 * (INTERCEPT + SLOPE * 0.1));
+        assert!(
+            (line.usual.share / usual - 1.0).abs() < 0.05,
+            "{role:?}: {:?}",
+            line.usual
+        );
+        assert!(
+            (line.usual.other - 10.0_f64.powf(-0.04)).abs() < 0.05,
+            "{role:?}: {:?}",
+            line.usual
+        );
+
         // One scale that clears the core cannot clear the arms.
         let base = if role == StackColorRole::Oiii {
             &galaxy.green
@@ -271,6 +285,9 @@ fn a_weight_may_be_negative() {
     assert!((fit.weights[0] - 0.07).abs() < 1e-6, "{fit:?}");
     assert!((fit.weights[1] + 0.03).abs() < 1e-6, "{fit:?}");
     assert_eq!(fit.used, 60);
+    // The usual star is halfway along the colors, from 0.3 to 0.9.
+    assert!((fit.usual.other - 0.6).abs() < 0.02, "{fit:?}");
+    assert!((fit.usual.share - 0.052).abs() < 0.001, "{fit:?}");
 }
 
 #[test]
@@ -320,6 +337,10 @@ fn star_weights_clear_the_whole_picture_and_keep_the_sky() {
         weights: [0.07, -0.03],
         used: 50,
         left: 0.01,
+        usual: UsualLight {
+            share: 0.055,
+            other: 0.5,
+        },
     };
     let settings = ColorContinuum::default();
     let result = subtract(
@@ -334,6 +355,12 @@ fn star_weights_clear_the_whole_picture_and_keep_the_sky() {
     for value in &result.image.data {
         assert!((value - 0.1005).abs() < 0.001, "{value}");
     }
+    // The level of the sky is the line's own, and that of a lit place has
+    // the continuum taken out.
+    let sky = result.level(0.1005, [0.2005, 0.3005]);
+    assert!((sky - 0.1005).abs() < 1e-4, "{sky}");
+    let lit = result.level(0.1005 + 0.055, [1.2005, 0.8005]);
+    assert!((lit - 0.1005).abs() < 1e-4, "{lit}");
     let refused = |role, stars| subtract(role, &line, broadband, &settings, stars).unwrap_err();
     assert!(refused(StackColorRole::Ha, None).contains("too few"));
     assert!(refused(StackColorRole::Oiii, Some(&stars)).contains("G and B"));

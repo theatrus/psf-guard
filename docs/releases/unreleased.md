@@ -113,3 +113,10 @@
   **Strength %** if too much or too little is subtracted. Pictures you
   already made keep **One scale** until you change **Method**.
   [Subtract continuum from a line](../../studio/README.md#subtract-continuum-from-a-line).
+- PSF Guard's **RGB + emission**, **LRGB + emission** and **Narrowband +
+  broadband structure** previews can subtract continuum by **Stars** or
+  **Galaxy** too: choose it as the **Method** under **Subtract continuum**.
+  They can apply a line that **One scale** refuses because its stars differ
+  in shape from the broadband ones. A Studio picture that uses them can be
+  saved as a Color setup. Your saved previews and setups keep **One scale**.
+  [Choose how the continuum is fitted](../STACKING_PREVIEWS.md#choose-how-the-continuum-is-fitted).

@@ -1,4 +1,4 @@
-import type {BackgroundConfig, StackBackgroundExtraction, StackColorCalibration, StackCombinedColorRecipe, StackColorJob, StackColorProcessing, StackColorRole} from '../../api/types';
+import type {BackgroundConfig, ColorContinuum, EmissionProcessing, StackBackgroundExtraction, StackColorCalibration, StackCombinedColorRecipe, StackColorJob, StackColorProcessing, StackColorRole} from '../../api/types';
 import {
   startingBackgroundExtraction,
   startingBackgroundModel,
@@ -129,6 +129,32 @@ export function processingForColorBuild(
     input_deconvolutions: processing.input_deconvolutions ?? {},
     input_rc_astro: processing.input_rc_astro ?? {},
   };
+}
+
+/** How the continuum follows color, when it does. Manual weights and Off do not. */
+export function continuumByColor(emission: EmissionProcessing): ColorContinuum | null {
+  return (emission.mode === 'automatic' && emission.color) || null;
+}
+
+/** Why the color settings cannot be built, or null when they can. */
+export function continuumByColorProblem(emission: EmissionProcessing): string | null {
+  const color = continuumByColor(emission);
+  if (!color) return null;
+  const within = (value: number, low: number, high: number) => value >= low && value <= high;
+  if (!within(color.strength, 0.5, 1.5) || !within(color.core_strength, 0.5, 1.5) || !within(color.edge, 3, 60)) {
+    return 'Enter Strength % and Core strength % from 50 to 150, and Color cutoff from 3 to 60';
+  }
+  return emission.flux_calibration
+    ? 'Remove the flux calibration, or choose One scale as the Method'
+    : null;
+}
+
+/** The Subtract continuum step's summary. */
+export function continuumSummary(emission: EmissionProcessing): string {
+  if (emission.mode === 'off') return 'Off';
+  if (emission.mode === 'manual') return 'Manual weights';
+  const colors = continuumByColor(emission)?.colors;
+  return colors === 'stars' ? 'Stars' : colors === 'galaxy' ? 'Galaxy' : 'One scale';
 }
 
 /** Combined recipes opt into continuum processing; ordinary saved recipes keep their settings. */
