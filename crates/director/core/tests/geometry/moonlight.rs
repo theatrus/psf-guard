@@ -182,3 +182,35 @@ fn a_rule_out_of_range_is_refused() {
         );
     }
 }
+
+#[test]
+fn the_costs_explain_why_a_filter_was_passed_over() {
+    let (program, mut request, constraints) = night(rule(H_ALPHA, None), rule(OIII, Some(1.5)));
+    let geometry = compile(program, &request, constraints.clone()).unwrap();
+    request.state.now_ms = DAWN - HOUR;
+    assert_eq!(chosen(&geometry, &request, &constraints, DAWN - HOUR), "ha");
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    let ids: Vec<_> = costs.iter().map(|cost| cost.goal_id.as_str()).collect();
+    assert_eq!(ids, ["oiii", "ha"]);
+    assert_eq!([costs[0].limit, costs[1].limit], [Some(1.5), None]);
+    assert!(costs[0].penalty > 1.5 && costs[1].penalty < costs[0].penalty);
+    assert_eq!(
+        Some(costs[0].penalty),
+        geometry.moonlight_penalty("oiii", DAWN - HOUR)
+    );
+    // Work that is finished, or could not start anyway, explains nothing.
+    request.assignment.goals[1].accepted = request.assignment.goals[1].requested;
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    assert_eq!(costs.len(), 1);
+    request.state.now_ms = DAWN - 1;
+    assert_eq!(geometry.moonlight_costs(&request).unwrap(), []);
+}
+
+#[test]
+fn a_goal_without_a_moonlight_rule_has_no_cost() {
+    let (program, request, constraints) = night(None, rule(OIII, None));
+    let geometry = compile(program, &request, constraints).unwrap();
+    let costs = geometry.moonlight_costs(&request).unwrap();
+    assert_eq!(costs.len(), 1);
+    assert_eq!((costs[0].goal_id.as_str(), costs[0].penalty), ("oiii", 1.0));
+}

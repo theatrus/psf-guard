@@ -2,7 +2,7 @@
 
 use super::*;
 use psf_guard_director_core::dispatch::DispatchCheck;
-use psf_guard_director_core::geometry::QualityProbe;
+use psf_guard_director_core::geometry::{MoonlightCost, QualityProbe};
 use psf_guard_director_core::preparation::{Command, Estimates, Next};
 use psf_guard_director_core::program::{Configuration, LocalState};
 use sha2::{Digest, Sha256};
@@ -139,6 +139,23 @@ impl Ledger {
         current: &Constraints,
     ) -> Result<Decision, Error> {
         self.evaluate_inner(state, Some(current))
+    }
+
+    /// What moonlight costs the work that is left, to explain a decision.
+    /// Read only.
+    pub fn moonlight_costs(&mut self, state: State) -> Result<Vec<MoonlightCost>, Error> {
+        let tx = self.connection.transaction()?;
+        let request = Request {
+            contract_version: CONTRACT_VERSION,
+            assignment: current_assignment(&tx, &self.assignment)?,
+            state,
+        };
+        tx.commit()?;
+        self.geometry
+            .as_ref()
+            .ok_or(Error::ConflictingEvidence)?
+            .moonlight_costs(&request)
+            .map_err(Error::Geometry)
     }
 
     pub fn begin_geometry_preparation(

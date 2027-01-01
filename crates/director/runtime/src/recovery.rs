@@ -31,6 +31,9 @@ pub enum Operation {
         policy: psf_guard_director_core::quality::Policy,
         reference: Box<psf_guard_director_core::quality::Reference>,
         frame: Box<psf_guard_director_core::quality::Frame>,
+        /// Lets the background rise by what the Moon adds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moonlight: Option<psf_guard_director_core::quality::Moonlight>,
         now_ms: u64,
     },
     ReviewRestart {
@@ -275,12 +278,17 @@ impl Storage {
             policy,
             reference,
             frame,
+            moonlight,
             now_ms,
         } = &request.operation
         {
             return Ok(Reply::QualityClassified {
                 assessment: psf_guard_director_core::quality::classify(
-                    policy, reference, frame, *now_ms,
+                    policy,
+                    reference,
+                    frame,
+                    moonlight.as_ref(),
+                    *now_ms,
                 )
                 .map_err(|_| Error::InvalidInput)?,
             });

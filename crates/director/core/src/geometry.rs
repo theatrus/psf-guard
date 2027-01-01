@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 mod moonlight;
 mod preparation;
 mod priority;
+pub use moonlight::MoonlightCost;
 pub use preparation::{GeometryPreparation, PreparationStart};
 pub use priority::PriorityError;
 
