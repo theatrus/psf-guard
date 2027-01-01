@@ -596,11 +596,9 @@ fn limited_filters(
     owed: &[f64],
     measured: &RigMoonlight,
 ) -> Vec<FilterMoon> {
-    let moon: Vec<FilterMoon> = contributions
-        .iter()
-        .zip(owed)
-        .filter(|(_, hours)| **hours > 0.0)
-        .map(|(c, _)| FilterMoon {
+    let mut moon: Vec<FilterMoon> = vec![];
+    for (c, _) in contributions.iter().zip(owed).filter(|(_, h)| **h > 0.0) {
+        let asks = FilterMoon {
             policy: c.template.moon.clone().unwrap_or_default(),
             moonlight: measured
                 .response(&c.template.filter_name)
@@ -608,8 +606,12 @@ fn limited_filters(
                     response,
                     limit: c.template.moonlight_limit,
                 }),
-        })
-        .collect();
+        };
+        // Many objectives may share a filter, and a target takes few rules.
+        if !moon.contains(&asks) {
+            moon.push(asks);
+        }
+    }
     if moon.iter().any(FilterMoon::allows_any_moon) {
         return vec![];
     }
@@ -776,3 +778,49 @@ pub const API_TYPES: &[psf_guard_api::declarations::Declaration] = {
         declaration::<RigFeasibility>(),
     ]
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use psf_guard_director_core::moon::light::MoonlightResponse;
+    use psf_guard_director_meta::moonlight::FilterResponse;
+
+    fn contribution(filter: &str, limit: Option<f64>) -> Contribution {
+        let mut value = serde_json::json!({
+            "id": Uuid::new_v4(), "objective_id": Uuid::new_v4(), "rig_id": Uuid::new_v4(),
+            "template": {"template_guid": null, "template_id": 1, "name": filter,
+                "filter_name": filter, "gain": null, "offset": null, "bin": null, "readout_mode": null},
+            "exposure_seconds": 300.0, "panel_ids": [], "enabled": true,
+        });
+        if let Some(limit) = limit {
+            value["template"]["moonlight_limit"] = limit.into();
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_plans_limits_count_once_per_filter_that_still_owes_hours() {
+        let response = MoonlightResponse {
+            moonlight: 0.5,
+            sky: 0.5,
+        };
+        let measured = RigMoonlight {
+            measured_at_ms: 1,
+            filters: vec![FilterResponse {
+                filter_name: "OIII".into(),
+                response,
+            }],
+        };
+        let mut plan = vec![contribution("OIII", Some(3.0)); 20];
+        let mut owed = vec![1.0; 20];
+        let found = limited_filters(&plan, &owed, &measured);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].moonlight.unwrap().limit, Some(3.0));
+        // A filter without a limit can use every hour, until it is done.
+        plan.push(contribution("Ha", None));
+        owed.push(2.0);
+        assert!(limited_filters(&plan, &owed, &measured).is_empty());
+        owed[20] = 0.0;
+        assert_eq!(limited_filters(&plan, &owed, &measured).len(), 1);
+    }
+}
