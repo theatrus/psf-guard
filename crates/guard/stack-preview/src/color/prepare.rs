@@ -41,6 +41,12 @@ pub(super) fn validate_request(request: &StackColorRequest) -> Result<(), AppErr
                 AppError::BadRequest("Combined previews require emission settings".into())
             })?;
         config.validate().map_err(AppError::BadRequest)?;
+        if config.color.is_some() {
+            return Err(AppError::BadRequest(
+                "Color previews subtract one scale for each line. Use PSF Studio to subtract by the colors of stars or of a galaxy"
+                    .into(),
+            ));
+        }
         if matches!(
             (recipe, request.kind),
             (

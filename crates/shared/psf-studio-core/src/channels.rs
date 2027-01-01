@@ -3019,6 +3019,7 @@ impl RegisteredChannels {
         channel_names: &[String],
         place: &dyn Fn(usize, LinearImage) -> Result<Vec<f32>>,
     ) -> Result<()> {
+        use crate::color::ContinuumColors;
         use seiza_stacking::{
             ContinuumClippingOrigin, ContinuumFitOutcome, ContinuumSource, ContinuumSources,
             ContinuumTransfer,
@@ -3032,23 +3033,36 @@ impl RegisteredChannels {
             let Some(settings) = continuum.config.lines.get(role) else {
                 continue;
             };
-            let wanted = if *role == StackColorRole::Oiii {
-                vec![StackColorRole::Green, StackColorRole::Blue]
-            } else {
-                vec![StackColorRole::Red]
+            // Star colors need two broadband stacks under the line. With one,
+            // the line has one scale.
+            let has = |wanted: &StackColorRole| roles.contains(wanted);
+            let color = continuum.config.color.filter(|color| {
+                color.colors == ContinuumColors::Galaxy || color.references(*role).iter().all(has)
+            });
+            let wanted = match &color {
+                Some(color) => color.references(*role),
+                None if *role == StackColorRole::Oiii => {
+                    vec![StackColorRole::Green, StackColorRole::Blue]
+                }
+                None => vec![StackColorRole::Red],
             };
             let Some(references) = wanted
                 .iter()
                 .map(|wanted| roles.iter().position(|other| other == wanted))
                 .collect::<Option<Vec<usize>>>()
             else {
-                self.continuum.push((
-                    *role,
-                    "not subtracted: the broadband channel under it is missing".to_string(),
-                ));
+                let missing = if color.is_some() {
+                    "not subtracted: a galaxy's colors need the R, G and B stacks"
+                } else {
+                    "not subtracted: the broadband channel under it is missing"
+                };
+                self.continuum.push((*role, missing.to_string()));
                 continue;
             };
-            let inputs: Vec<usize> = std::iter::once(line).chain(references.clone()).collect();
+            let all: Vec<usize> = std::iter::once(line).chain(references).collect();
+            // The stars are measured in the line and the two stacks their
+            // weights are for. A galaxy's third stack gives its color alone.
+            let inputs: Vec<usize> = all.iter().copied().take(3).collect();
             // Each stack's clipping map, which its stacker recorded, or else
             // the stars measured as saturated in its pixels with what a
             // person painted over them, which Seiza is told was measured:
@@ -3130,7 +3144,7 @@ impl RegisteredChannels {
             // The inputs must agree on their stars: all starless, or all
             // with their stars, or the line keeps or loses the stars of its
             // references.
-            let starless: Vec<bool> = inputs
+            let starless: Vec<bool> = all
                 .iter()
                 .map(|input| self.names.contains(&stars_channel(&channel_names[*input])))
                 .collect();
@@ -3160,6 +3174,40 @@ impl RegisteredChannels {
                 role.label(),
             )
             .map_err(|error| anyhow!("the continuum of {}: {error}", role.label()))?;
+            if let Some(color) = color {
+                // Seiza's checks choose the stars. Its own weights, which
+                // cannot be negative, are not used.
+                let diagnostics = match outcome {
+                    ContinuumFitOutcome::Fitted { plan } => plan.diagnostics,
+                    ContinuumFitOutcome::Skipped { diagnostics, .. } => Some(diagnostics),
+                };
+                let positions: Vec<[f64; 2]> = diagnostics
+                    .iter()
+                    .flat_map(|diagnostics| &diagnostics.stars)
+                    .filter(|star| {
+                        matches!(
+                            star.rejection,
+                            None | Some(seiza_stacking::ContinuumSkipReason::Outlier)
+                        )
+                    })
+                    .map(|star| [star.x, star.y])
+                    .collect();
+                let words = match self.subtract_by_color(
+                    *role,
+                    &color,
+                    &continuum.config,
+                    &all,
+                    roles,
+                    channel_names,
+                    &positions,
+                )? {
+                    Ok(words) if starless[0] => format!("subtracted starless, {words}"),
+                    Ok(words) => format!("subtracted with its stars, {words}"),
+                    Err(reason) => format!("not subtracted: {reason}"),
+                };
+                self.continuum.push((*role, words));
+                continue;
+            }
             let plan = match outcome {
                 ContinuumFitOutcome::Fitted { plan } => plan,
                 ContinuumFitOutcome::Skipped { detail, .. } => {
@@ -3201,6 +3249,115 @@ impl RegisteredChannels {
             ));
         }
         Ok(())
+    }
+
+    /// Subtracts the continuum from the line `role` by color and adds the
+    /// result as its line channel. `inputs` are the line and its broadband
+    /// channels, and `positions` the field stars to measure in them as they
+    /// were stacked. Returns what was done, or why nothing was, in words for
+    /// the run's report.
+    #[allow(clippy::too_many_arguments)]
+    fn subtract_by_color(
+        &mut self,
+        role: StackColorRole,
+        color: &crate::color::ColorContinuum,
+        config: &EmissionProcessing,
+        inputs: &[usize],
+        roles: &[StackColorRole],
+        channel_names: &[String],
+        positions: &[[f64; 2]],
+    ) -> Result<std::result::Result<String, String>> {
+        use crate::color::ContinuumColors;
+        use crate::color_continuum::{fit_stars, subtract, Broadband};
+        fn broadband<'a>(
+            images: &'a [LinearImage],
+            inputs: &[usize],
+            roles: &[StackColorRole],
+        ) -> Broadband<'a> {
+            let of = |role: StackColorRole| {
+                let at = inputs.iter().position(|input| roles[*input] == role)?;
+                images.get(at)
+            };
+            Broadband {
+                red: of(StackColorRole::Red),
+                green: of(StackColorRole::Green),
+                blue: of(StackColorRole::Blue),
+            }
+        }
+        let (width, height) = (self.shape.width, self.shape.height);
+        let stacked = inputs
+            .iter()
+            .map(|input| LinearImage::new(width, height, 1, self.planes[*input].clone()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let photometry = &config.photometry;
+        let stars = fit_stars(
+            role,
+            &stacked[0],
+            broadband(&stacked, inputs, roles),
+            positions,
+            seiza_stacking::ApertureGeometry::new(
+                photometry.aperture_radius,
+                photometry.annulus_inner,
+                photometry.annulus_outer,
+            ),
+        );
+        if let Some(stars) = &stars
+            && stars.left > config.fit.max_fractional_error
+            && color.colors == ContinuumColors::Stars
+        {
+            return Ok(Err(format!(
+                "the weights that fit the stars best leave {:.0}% of their light in the line",
+                stars.left * 100.0
+            )));
+        }
+        let stars = stars.filter(|stars| stars.left <= config.fit.max_fractional_error);
+        // Each input in its last linear state.
+        let latest: Vec<LinearImage> = inputs
+            .iter()
+            .zip(stacked)
+            .map(|(input, stacked)| self.last_state(&channel_names[*input]).unwrap_or(stacked))
+            .collect();
+        let line = match subtract(
+            role,
+            &latest[0],
+            broadband(&latest, inputs, roles),
+            color,
+            stars.as_ref(),
+        ) {
+            Ok(line) => line,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let (first, second) = if role == StackColorRole::Oiii {
+            ("G", "B")
+        } else {
+            ("R", "G")
+        };
+        let star_words = stars.map(|stars| {
+            format!(
+                "star colors: weights {first} {:.3}, {second} {:.3} from {} stars, {:.1}% of their light left",
+                stars.weights[0],
+                stars.weights[1],
+                stars.used,
+                stars.left * 100.0
+            )
+        });
+        let mut words = match &line.galaxy {
+            None => star_words.unwrap_or_default(),
+            Some(galaxy) => {
+                let [red, middle, blue] = galaxy.thirds.map(|fit| fit.slope);
+                format!(
+                    "galaxy colors: slopes {red:.2} in the reddest third, {middle:.2} in the middle and {blue:.2} in the bluest, over {:.1}% of the picture; around it {}",
+                    galaxy.covered * 100.0,
+                    star_words.unwrap_or_else(|| "the scale of the galaxy's edge".to_string())
+                )
+            }
+        };
+        if color.strength != 1.0 {
+            words.push_str(&format!("; strength {:.0}%", color.strength * 100.0));
+        }
+        self.names.push(line_channel(&channel_names[inputs[0]]));
+        self.planes.push(line.image.data);
+        Ok(Ok(words))
     }
 
     /// One channel in its last linear state, on the reference grid: after

@@ -947,3 +947,23 @@ fn a_line_sum_adds_the_lines_of_its_own_set() {
     assert!(!document.channels().contains(&"ha.2@sum".to_string()));
     assert!(!document.remove_line_sum(2));
 }
+
+/// A stack keeps its last linear state for each line whose continuum is made
+/// from it: which stacks those are depends on whose colors are followed.
+#[test]
+fn the_stacks_under_a_line_follow_the_continuum_method() {
+    let under = |emission: serde_json::Value| {
+        let channels = ["ha", "red", "green", "blue"];
+        let document = document_from_color_setup(
+            "Field",
+            &serde_json::json!({ "emission": emission }),
+            &channels,
+        )
+        .unwrap();
+        channels.map(|channel| super::flow::bakes_last_state(&document, channel))
+    };
+    assert_eq!(under(serde_json::json!({})), [true, true, false, false]);
+    let by = |colors: &str| under(serde_json::json!({ "color": { "colors": colors } }));
+    assert_eq!(by("stars"), [true, true, true, false]);
+    assert_eq!(by("galaxy"), [true; 4]);
+}

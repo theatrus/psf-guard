@@ -909,6 +909,85 @@ impl Default for EmissionLineSettings {
         }
     }
 }
+
+/// Whose colors continuum subtraction by color follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuumColors {
+    /// The field stars': for nebulae.
+    #[default]
+    Stars,
+    /// The galaxy's own where there is one, and the field stars' around it.
+    Galaxy,
+}
+
+/// Continuum subtraction whose scale follows the color at each place
+/// ([`crate::color_continuum`]), in PSF Studio.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(default, deny_unknown_fields)]
+pub struct ColorContinuum {
+    pub colors: ContinuumColors,
+    /// How much of the continuum found is subtracted, in the whole picture.
+    pub strength: f64,
+    /// A further scale for the reddest third of a galaxy, its core.
+    pub core_strength: f64,
+    /// How many times the sky's noise a galaxy's light must reach in R, G and
+    /// B for its color to be used.
+    pub edge: f64,
+}
+
+impl Default for ColorContinuum {
+    fn default() -> Self {
+        Self {
+            colors: ContinuumColors::Stars,
+            strength: 1.0,
+            core_strength: 1.0,
+            edge: 10.0,
+        }
+    }
+}
+
+impl ColorContinuum {
+    /// The broadband stacks read under `line`: first the two the field
+    /// stars' weights are for, and for a galaxy the third, for its color.
+    pub fn references(&self, line: StackColorRole) -> Vec<StackColorRole> {
+        let (mut stars, third) = if line == StackColorRole::Oiii {
+            (
+                vec![StackColorRole::Green, StackColorRole::Blue],
+                StackColorRole::Red,
+            )
+        } else {
+            (
+                vec![StackColorRole::Red, StackColorRole::Green],
+                StackColorRole::Blue,
+            )
+        };
+        if self.colors == ContinuumColors::Galaxy {
+            stars.push(third);
+        }
+        stars
+    }
+
+    /// The lowest and highest `strength` and `core_strength`.
+    pub const STRENGTHS: [f64; 2] = [0.5, 1.5];
+    /// The lowest and highest `edge`.
+    pub const EDGES: [f64; 2] = [3.0, 60.0];
+
+    pub fn validate(&self) -> Result<(), String> {
+        let within = |value: f64, [low, high]: [f64; 2]| (low..=high).contains(&value);
+        if within(self.strength, Self::STRENGTHS)
+            && within(self.core_strength, Self::STRENGTHS)
+            && within(self.edge, Self::EDGES)
+        {
+            Ok(())
+        } else {
+            Err("Strength and Core strength must be 0.5 to 1.5, and Color cutoff 3 to 60".into())
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
@@ -927,6 +1006,11 @@ pub struct EmissionProcessing {
     /// Optional scientific export in calibrated physical units, independent of display amounts.
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub flux_calibration: Option<seiza_stacking::EmissionFluxCalibration>,
+    /// Follow the color at each place, in PSF Studio. Without it, one scale
+    /// fitted from field stars is used in the whole picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub color: Option<ColorContinuum>,
 }
 impl Default for EmissionProcessing {
     fn default() -> Self {
@@ -946,11 +1030,15 @@ impl Default for EmissionProcessing {
             positive_contribution: true,
             broadband_amount: 0.0,
             flux_calibration: None,
+            color: None,
         }
     }
 }
 impl EmissionProcessing {
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(color) = &self.color {
+            color.validate()?;
+        }
         if self.mode == ContinuumMode::Automatic && self.photometry.max_pixel_residual.is_none() {
             return Err("Automatic continuum subtraction requires pixel profile validation".into());
         }

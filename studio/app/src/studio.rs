@@ -192,6 +192,8 @@ enum SliderId {
     /// Where the selected input's stack saturates, for continuum
     /// subtraction.
     SaturationLevel,
+    /// One setting of continuum subtraction by color.
+    ContinuumColor(crate::studio::tools::ContinuumSetting),
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),

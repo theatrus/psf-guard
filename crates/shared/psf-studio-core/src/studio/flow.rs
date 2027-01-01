@@ -423,11 +423,14 @@ fn program_entry(step: &StepRecord, last: bool, baked: bool) -> Value {
 ///   resolved over the whole image and stored stretched;
 /// - when continuum subtraction is on and the channel is a line it
 ///   subtracts, or the broadband under such a line: red under H-alpha and
-///   SII, green and blue under OIII;
+///   SII, green and blue under OIII. Subtraction by star colors also reads
+///   green under H-alpha and SII, and by a galaxy's colors all three;
 /// - when the channel is an input that a Weighted sum step that is on adds
 ///   into a sum of its set.
 pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
-    use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
+    use crate::color::{
+        role_name, ContinuumMode, EmissionProcessing, StackColorRole, StackStretchRequest,
+    };
     let channels = document.channels();
     let summed = document.stage(StageKind::Linear).steps.iter().any(|step| {
         step.enabled
@@ -484,12 +487,17 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
         if !channels.contains(&name) {
             return false;
         }
-        let under: &[&str] = if name == "oiii" {
-            &["green", "blue"]
-        } else {
-            &["red"]
+        let under = match &emission.color {
+            Some(color) => color.references(*line),
+            None if *line == StackColorRole::Oiii => {
+                vec![StackColorRole::Green, StackColorRole::Blue]
+            }
+            None => vec![StackColorRole::Red],
         };
-        name == channel || under.contains(&channel)
+        name == channel
+            || under
+                .iter()
+                .any(|role| role_name(*role).is_ok_and(|under| under == channel))
     })
 }
 
