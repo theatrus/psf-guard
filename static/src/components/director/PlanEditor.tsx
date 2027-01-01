@@ -7,7 +7,7 @@ import { Check, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import NumberInput from '../shared/NumberInput';
 import { apiClient } from '../../api/client';
 import { useAccess } from '../../auth/access';
-import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/types';
+import type { DirectorContribution, DirectorFrameCounts, DirectorGoal, DirectorObjective, DirectorObjectiveDarkHours, DirectorPlanDraft, DirectorPlanView, DirectorRigProfileSummary, DirectorTemplate } from '../../api/types';
 import { layoutOf } from './framingModel';
 import { hasFilter } from './rigProfileForm';
 import { PURPOSES, bandpassKind, nextObjectiveBand, bandpassOptions, bindOwnTemplates, convertGoal, coverageGaps, goalFor, panelLabelsByRig, speedAdjustedHours, defaultExposure, emptyPlan, formatHours, framesFor, goalExposure, hoursFor, libraryChoice, libraryFor, newContribution, newLibraryContribution, newObjective, objectiveName, onePartEach, ownChoice, ownTwin, panelIds, partStatus, panelsByRig, planProblem, rigPanels, rigStatus, rigTotals, samePlan, shootingRigs, templateValue, templatesFor, withMoonlightLimit } from './planModel';
@@ -163,6 +163,8 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
   const options = useMemo(() => bandpassOptions(templatesByRig, library), [templatesByRig, library]);
   // Frames each rig's Target Scheduler project holds, per objective.
   const progress = useQuery({ queryKey: ['directorPlanProgress', projectId], queryFn: () => apiClient.getDirectorPlanProgress(projectId), retry: retryWhenBusy, retryDelay: 1200, staleTime: 30_000 });
+  // Beside the progress, and never in its way: a rig's first measurement may take a while.
+  const darkHours = useQuery({ queryKey: ['directorDarkHours', projectId], queryFn: () => apiClient.getDirectorDarkHours(projectId), retry: retryWhenBusy, retryDelay: 1200, staleTime: 300_000 });
   const update = (change: (current: DirectorPlanDraft) => DirectorPlanDraft) => setPlan(current => current ? change(current) : current);
   const number = (value: string, fallback: number) => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; };
 
@@ -374,6 +376,7 @@ export default function PlanEditor({ projectId, linkedRigIds = [], rigExtras, fo
                 </span>)}</td>
             <td>{contribution && frames !== null && <span data-testid={`frames-${rig.catalog_slug}-${objective.bandpass_id}`}>{frames}{panels.length > 1 && <small className="director-muted"> per panel</small>}<br /><small className="director-muted">{formatHours(hoursFor(frames, contribution.exposure_seconds))}{panels.length > 1 ? ' each' : ''}</small></span>}</td>
             <td>{contribution && part && part.exposure_plans > 0 && <FramesProgress frames={part.frames} label={`${rig.catalog_name} ${label}`} />}
+              {contribution && <DarkHours hours={darkHours.data?.rigs.find(entry => entry.rig_id === rig.rig.id)?.objectives.find(entry => entry.objective_id === objective.id)} />}
               {/* A plan summing two objectives' frames shows under each, and once in the total. */}
               {contribution && part && (part.shared_with?.length ?? 0) > 0 && <><br /><small className="director-muted" data-testid={`shared-${rig.catalog_slug}-${objective.id}`}>shared with {part.shared_with!.map(id => { const other = plan.objectives.find(o => o.id === id); return other ? objectiveName(other) : 'another objective'; }).join(', ')}</small></>}</td>
             <td>{partStatus(contribution, done, part)}</td>
@@ -457,4 +460,12 @@ function FramesProgress({ frames, label }: { frames: DirectorFrameCounts; label:
     <span>{frames.accepted} / {frames.desired}</span>
     <small className="director-muted">{frames.acquired} taken{frames.rejected > 0 ? `, ${frames.rejected} rejected` : ''}</small>
   </span>;
+}
+
+/** Accepted hours, and the moonless hours that would match them. */
+function DarkHours({ hours }: { hours?: DirectorObjectiveDarkHours }) {
+  if (!hours) return null;
+  const out = hours.frames_left_out;
+  return <small className="director-muted plan-dark-hours" title={`Predicted from where the Moon was and from this rig's own frames. Accepted frames still decide when the goal is done.${out > 0 ? ` ${out} accepted ${out === 1 ? 'frame is' : 'frames are'} left out because ${out === 1 ? 'its' : 'their'} cost is not known.` : ''}`}>
+    {formatHours(hours.accepted_hours)} accepted, {formatHours(hours.dark_equivalent_hours)} dark-equivalent</small>;
 }

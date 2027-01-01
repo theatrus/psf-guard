@@ -2,11 +2,38 @@
 //! moonlight costs each of them now and for the rest of the night.
 use super::*;
 use crate::Goal;
+use serde::{Deserialize, Serialize};
+
+/// What moonlight costs one goal at an instant.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MoonlightCost {
+    pub goal_id: String,
+    /// A multiple of the moonless exposure.
+    pub penalty: f64,
+    /// The most its template accepts, when that has a limit.
+    pub limit: Option<f64>,
+}
 
 /// A goal's place among goals of the same priority; a higher one goes first.
 /// The first part keeps goals that are not measured apart from those that
 /// are, since the two are ranked by different numbers.
 type Place = (u8, u64);
+
+/// Whether the goal still needs a frame, and one begun now would end inside
+/// `windows` and the night.
+fn could_start(goal: &Goal, windows: &[Interval], state: &State) -> bool {
+    let end = state
+        .now_ms
+        .saturating_add(goal.exposure_ms)
+        .saturating_add(goal.overhead_ms);
+    u64::from(goal.accepted) + u64::from(goal.pending) < u64::from(goal.requested)
+        && goal.attempts_remaining > 0
+        && state.completion_deadline_ms.is_none_or(|last| end <= last)
+        && windows
+            .iter()
+            .any(|w| w.start_ms <= state.now_ms && end <= w.end_ms)
+}
 
 /// Ascending order for non-negative numbers.
 fn more(value: f64) -> u64 {
@@ -26,6 +53,36 @@ impl BoundGeometry {
         self.moonlight.get(goal_id)?.penalty_at(at)
     }
 
+    /// What moonlight costs each measured goal that could start now if the
+    /// Moon were down, the costliest first. It lets a host explain a choice;
+    /// [`Self::evaluate`] makes it.
+    pub fn moonlight_costs(&self, request: &Request) -> Result<Vec<MoonlightCost>, Error> {
+        let mut costs = Vec::new();
+        for goal in &request.assignment.goals {
+            let Some(windows) = self.non_lunar_windows.get(&goal.id) else {
+                return Err(Error::InvalidConstraints);
+            };
+            if !could_start(goal, windows, &request.state) {
+                continue;
+            }
+            let Some(penalty) = self.moonlight_penalty(&goal.id, request.state.now_ms) else {
+                continue;
+            };
+            let recipe = self
+                .source
+                .resolve(&goal.id)
+                .map_err(Error::Program)?
+                .recipe;
+            costs.push(MoonlightCost {
+                goal_id: goal.id.clone(),
+                penalty,
+                limit: recipe.moonlight.and_then(|rule| rule.limit),
+            });
+        }
+        costs.sort_by(|a, b| b.penalty.total_cmp(&a.penalty));
+        Ok(costs)
+    }
+
     /// Whether the goals may be ranked for a dark sky now: the one moonlight
     /// harms most, of those that could start, has no clearly darker time
     /// ahead tonight.
@@ -37,17 +94,7 @@ impl BoundGeometry {
         let now = state.now_ms;
         let deadline = state.completion_deadline_ms.unwrap_or(u64::MAX);
         goals
-            .filter(|g| u64::from(g.accepted) + u64::from(g.pending) < u64::from(g.requested))
-            .filter(|g| g.attempts_remaining > 0)
-            .filter(|g| {
-                let end = now
-                    .saturating_add(g.exposure_ms)
-                    .saturating_add(g.overhead_ms);
-                end <= deadline
-                    && self.windows[&g.id]
-                        .iter()
-                        .any(|w| w.start_ms <= now && end <= w.end_ms)
-            })
+            .filter(|g| could_start(g, &self.windows[&g.id], state))
             .filter_map(|g| Some((&g.id, self.moonlight.get(&g.id)?)))
             .max_by(|a, b| a.1.sensitivity().total_cmp(&b.1.sensitivity()))
             .is_none_or(|(id, course)| {

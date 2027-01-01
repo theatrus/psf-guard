@@ -280,3 +280,96 @@ async fn a_moonlight_limit_goes_only_to_a_plugin_that_applies_it() {
     );
     assert_ne!(limited["data"]["revision"], unlimited["data"]["revision"]);
 }
+
+/// The hours a plan's accepted frames are worth under a dark sky: what each
+/// frame's own moment cost, by the rig's own measurement. Rejected and
+/// broadband frames do not count, and progress itself stays as it was.
+#[tokio::test]
+async fn accepted_frames_are_worth_fewer_hours_in_moonlight() {
+    let a = activated().await;
+    place(&a).await;
+    let activation = format!("/projects/{}/activation", a.project);
+    let preview = format!("{activation}/preview");
+    let (_, preview) = call(&a.f.app, "POST", &preview, json!({}), None).await;
+    let digest = json!({"preview_digest": preview["data"]["preview_digest"]});
+    let apply = format!("{activation}/apply");
+    let (status, applied) = call(&a.f.app, "POST", &apply, digest, None).await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    let path = format!("/projects/{}/plan/dark-hours", a.project);
+    let hours = async || {
+        let (status, view) = call(&a.f.app, "GET", &path, Value::Null, None).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["data"]["rigs"][0]["rig_id"], a.rig.to_string());
+        view["data"]["rigs"][0]["objectives"].clone()
+    };
+    assert_eq!(hours().await, json!([]));
+
+    let noise = take_frames(&a);
+    let (project, target, plan): (i64, i64, i64) =
+        a.db.query_row(
+            "SELECT t.projectid, t.Id, e.Id FROM exposureplan e JOIN target t ON t.Id = e.targetid
+             WHERE e.guid IS NOT NULL ORDER BY e.Id LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    a.db.execute(
+        "UPDATE acquiredimage SET projectId = ?1, targetId = ?2, exposureId = ?3",
+        [project, target, plan],
+    )
+    .unwrap();
+    // The newest frames are rejected.
+    a.db.execute(
+        "UPDATE acquiredimage SET gradingStatus = 2 WHERE Id > (SELECT max(Id) - 50 FROM acquiredimage)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(hours().await, json!([]), "nothing is measured yet");
+    scan(&a, &noise, false);
+    let found = hours().await;
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found[0]["objective_id"], a.objective.to_string());
+    assert_eq!(found[0]["frames_left_out"], 0);
+    let response =
+        serde_json::from_value::<psf_guard_director_core::moon::light::MoonlightResponse>(
+            tonight(&a).await["filters"][0]["response"].clone(),
+        )
+        .unwrap();
+    let site = Site {
+        latitude_degrees: 34.2,
+        longitude_degrees: -118.3,
+        elevation_meters: 400.0,
+    };
+    let (ra_hours, dec_degrees): (f64, f64) =
+        a.db.query_row(
+            "SELECT ra, dec FROM target WHERE Id = ?1",
+            [target],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let position = IcrsPosition {
+        ra_degrees: ra_hours * 15.0,
+        dec_degrees,
+    };
+    let mut frames =
+        a.db.prepare(
+            "SELECT acquireddate FROM acquiredimage WHERE gradingStatus = 1 AND filtername = 'Ha'",
+        )
+        .unwrap();
+    let (mut accepted, mut dark) = (0.0, 0.0);
+    for start in frames.query_map([], |row| row.get::<_, i64>(0)).unwrap() {
+        let sky = MoonlitSky::at(site, position, (start.unwrap() as u64 + 150) * 1000).unwrap();
+        accepted += 300.0 / 3600.0;
+        dark += 300.0 / 3600.0 / response.penalty(&sky).unwrap_or(1.0);
+    }
+    let close = |field: &str, expected: f64| {
+        let found = found[0][field].as_f64().unwrap();
+        assert!(
+            (found - expected).abs() < 1e-3,
+            "{field}: {found}, {expected}"
+        );
+    };
+    close("accepted_hours", accepted);
+    close("dark_equivalent_hours", dark);
+    assert!(dark < 0.95 * accepted, "{dark} of {accepted}");
+}

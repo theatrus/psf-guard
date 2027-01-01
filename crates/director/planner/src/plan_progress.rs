@@ -75,10 +75,10 @@ pub struct Progress {
 }
 
 /// One rig's part of the plan, and where to read its frames.
-struct RigRead {
-    rig: Uuid,
-    catalog: Option<psf_guard_core::catalog::Catalog>,
-    project_guid: Option<Uuid>,
+pub(super) struct RigRead {
+    pub(super) rig: Uuid,
+    pub(super) catalog: Option<Arc<dyn Catalog>>,
+    pub(super) project_guid: Option<Uuid>,
     contributions: Vec<Contribution>,
     /// Objective bands, by objective.
     bands: BTreeMap<Uuid, String>,
@@ -96,71 +96,7 @@ pub async fn progress<S: Host>(
     let instance = service.instance_id;
     let reads = service
         .with_reader(move |store| -> Result<Vec<RigRead>, Error> {
-            store.project(id)?.ok_or(Error::Missing)?;
-            let Some(plan) = store.plan_draft(id)? else {
-                return Ok(vec![]);
-            };
-            let activation = store.activation(id)?;
-            let bands: BTreeMap<Uuid, String> = plan
-                .objectives
-                .iter()
-                .map(|o| (o.id, o.bandpass_id.clone()))
-                .collect();
-            let rigs: BTreeSet<Uuid> = plan.contributions.iter().map(|c| c.rig_id).collect();
-            let found = identified_catalogs(&catalogs, instance);
-            let mut reads = Vec::new();
-            for rig in rigs {
-                let mut catalog = None;
-                let mut project_guid = None;
-                for (identity, context) in found.iter() {
-                    if !store
-                        .catalog_rig(identity.id)?
-                        .is_some_and(|binding| binding.rig.id == rig)
-                    {
-                        continue;
-                    }
-                    catalog = Some(context.catalog().clone());
-                    let mut after = None;
-                    while project_guid.is_none() {
-                        let page = store.catalog_project_mappings(identity.id, after, 256)?;
-                        project_guid = page
-                            .items
-                            .iter()
-                            .find(|m| m.project_id == id)
-                            .map(|m| m.source_project_guid);
-                        match page.next_after {
-                            Some(next) => after = Some(next),
-                            None => break,
-                        }
-                    }
-                    break;
-                }
-                let activated_rig = activation
-                    .as_ref()
-                    .and_then(|a| a.rigs.iter().find(|r| r.rig_id == rig));
-                project_guid = project_guid.or(activated_rig.map(|r| r.project_guid));
-                let mut activated: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
-                for plan in activated_rig.iter().flat_map(|r| &r.plans) {
-                    let objectives = activated.entry(plan.exposureplan_guid).or_default();
-                    if !objectives.contains(&plan.objective_id) {
-                        objectives.push(plan.objective_id);
-                    }
-                }
-                reads.push(RigRead {
-                    rig,
-                    catalog,
-                    project_guid,
-                    contributions: plan
-                        .contributions
-                        .iter()
-                        .filter(|c| c.rig_id == rig)
-                        .cloned()
-                        .collect(),
-                    bands: bands.clone(),
-                    activated,
-                });
-            }
-            Ok(reads)
+            rig_reads(store, &catalogs, instance, id)
         })
         .await?;
     // Rig databases are read with nothing of the store held.
@@ -168,6 +104,80 @@ pub async fn progress<S: Host>(
         .await
         .map_err(|_| Error::Internal)?;
     Ok(Json(ApiResponse::success(Progress { rigs })))
+}
+
+/// Each rig with a part in the plan, and where its frames are.
+pub(super) fn rig_reads(
+    store: &MetaStore,
+    catalogs: &[Arc<dyn Catalog>],
+    instance: Uuid,
+    id: Uuid,
+) -> Result<Vec<RigRead>, Error> {
+    store.project(id)?.ok_or(Error::Missing)?;
+    let Some(plan) = store.plan_draft(id)? else {
+        return Ok(vec![]);
+    };
+    let activation = store.activation(id)?;
+    let bands: BTreeMap<Uuid, String> = plan
+        .objectives
+        .iter()
+        .map(|o| (o.id, o.bandpass_id.clone()))
+        .collect();
+    let rigs: BTreeSet<Uuid> = plan.contributions.iter().map(|c| c.rig_id).collect();
+    let found = identified_catalogs(catalogs, instance);
+    let mut reads = Vec::new();
+    for rig in rigs {
+        let mut catalog = None;
+        let mut project_guid = None;
+        for (identity, context) in found.iter() {
+            if !store
+                .catalog_rig(identity.id)?
+                .is_some_and(|binding| binding.rig.id == rig)
+            {
+                continue;
+            }
+            catalog = Some(context.clone());
+            let mut after = None;
+            while project_guid.is_none() {
+                let page = store.catalog_project_mappings(identity.id, after, 256)?;
+                project_guid = page
+                    .items
+                    .iter()
+                    .find(|m| m.project_id == id)
+                    .map(|m| m.source_project_guid);
+                match page.next_after {
+                    Some(next) => after = Some(next),
+                    None => break,
+                }
+            }
+            break;
+        }
+        let activated_rig = activation
+            .as_ref()
+            .and_then(|a| a.rigs.iter().find(|r| r.rig_id == rig));
+        project_guid = project_guid.or(activated_rig.map(|r| r.project_guid));
+        let mut activated: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        for plan in activated_rig.iter().flat_map(|r| &r.plans) {
+            let objectives = activated.entry(plan.exposureplan_guid).or_default();
+            if !objectives.contains(&plan.objective_id) {
+                objectives.push(plan.objective_id);
+            }
+        }
+        reads.push(RigRead {
+            rig,
+            catalog,
+            project_guid,
+            contributions: plan
+                .contributions
+                .iter()
+                .filter(|c| c.rig_id == rig)
+                .cloned()
+                .collect(),
+            bands: bands.clone(),
+            activated,
+        });
+    }
+    Ok(reads)
 }
 
 fn read_rig(read: RigRead) -> RigProgress {
@@ -186,7 +196,7 @@ fn read_rig(read: RigRead) -> RigProgress {
         progress.objectives = objectives_of(&read, &BTreeMap::new());
         return progress;
     };
-    match frames_of(&catalog.reader(), guid, &read) {
+    match frames_of(&catalog.catalog().reader(), guid, &read) {
         Ok(counted) => {
             progress.project = counted.project;
             progress.objectives = objectives_of(&read, &counted.objectives);
@@ -239,21 +249,25 @@ struct Counted {
     total: Frames,
 }
 
-fn frames_of(
+/// The project's row, name and state in the rig's database.
+pub(super) fn project_row(
     connection: &rusqlite::Connection,
     project: Uuid,
-    read: &RigRead,
-) -> rusqlite::Result<Counted> {
-    let row: Option<(i64, String, i64)> = connection
+) -> rusqlite::Result<Option<(i64, String, i64)>> {
+    connection
         .query_row(
             "SELECT Id, IFNULL(name, ''), IFNULL(state, 0) FROM project WHERE lower(guid)=lower(?1)",
             [project.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
-        .optional()?;
-    let Some((row_id, name, state)) = row else {
-        return Ok(Counted::default());
-    };
+        .optional()
+}
+
+/// The project's exposure plans, without their rejected frames.
+pub(super) fn plan_rows(
+    connection: &rusqlite::Connection,
+    project: i64,
+) -> rusqlite::Result<Vec<Row>> {
     let plan_guid = if psf_stacking::ts_schema::has_column(connection, "exposureplan", "guid") {
         "e.guid"
     } else {
@@ -265,6 +279,41 @@ fn frames_of(
         } else {
             "NULL"
         };
+    let mut statement = connection.prepare(&format!(
+        "SELECT e.Id, {plan_guid}, IFNULL(e.desired, 0), IFNULL(e.acquired, 0), IFNULL(e.accepted, 0),
+                CASE WHEN e.exposure IS NULL OR e.exposure <= 0 THEN IFNULL(x.defaultexposure, 0) ELSE e.exposure END,
+                e.exposureTemplateId, {template_guid}, IFNULL(x.filtername, '')
+         FROM exposureplan e JOIN target t ON t.Id = e.targetid
+         LEFT JOIN exposuretemplate x ON x.Id = e.exposureTemplateId
+         WHERE t.projectid = ?1 ORDER BY e.Id"
+    ))?;
+    let rows = statement.query_map([project], |row| {
+        Ok(Row {
+            id: row.get(0)?,
+            guid: row.get::<_, Option<String>>(1)?,
+            frames: Frames {
+                desired: row.get(2)?,
+                acquired: row.get(3)?,
+                accepted: row.get(4)?,
+                rejected: 0,
+            },
+            exposure: row.get(5)?,
+            template_id: row.get(6)?,
+            template_guid: row.get::<_, Option<String>>(7)?,
+            filter: row.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
+fn frames_of(
+    connection: &rusqlite::Connection,
+    project: Uuid,
+    read: &RigRead,
+) -> rusqlite::Result<Counted> {
+    let Some((row_id, name, state)) = project_row(connection, project)? else {
+        return Ok(Counted::default());
+    };
     // Rejected frames name their exposure plan from Target Scheduler 5 on.
     let mut rejected: BTreeMap<i64, i64> = BTreeMap::new();
     if psf_stacking::ts_schema::has_column(connection, "acquiredimage", "exposureId")
@@ -296,36 +345,11 @@ fn frames_of(
             *rejected.entry(plan).or_default() += count;
         }
     }
-    let mut statement = connection.prepare(&format!(
-        "SELECT e.Id, {plan_guid}, IFNULL(e.desired, 0), IFNULL(e.acquired, 0), IFNULL(e.accepted, 0),
-                CASE WHEN e.exposure IS NULL OR e.exposure <= 0 THEN IFNULL(x.defaultexposure, 0) ELSE e.exposure END,
-                e.exposureTemplateId, {template_guid}, IFNULL(x.filtername, '')
-         FROM exposureplan e JOIN target t ON t.Id = e.targetid
-         LEFT JOIN exposuretemplate x ON x.Id = e.exposureTemplateId
-         WHERE t.projectid = ?1 ORDER BY e.Id"
-    ))?;
-    let rows = statement.query_map([row_id], |row| {
-        Ok(Row {
-            id: row.get(0)?,
-            guid: row.get::<_, Option<String>>(1)?,
-            frames: Frames {
-                desired: row.get(2)?,
-                acquired: row.get(3)?,
-                accepted: row.get(4)?,
-                rejected: 0,
-            },
-            exposure: row.get(5)?,
-            template_id: row.get(6)?,
-            template_guid: row.get::<_, Option<String>>(7)?,
-            filter: row.get(8)?,
-        })
-    })?;
     let mut counted = Counted {
         project: Some(ProjectState { name, state }),
         ..Counted::default()
     };
-    for row in rows {
-        let mut row = row?;
+    for mut row in plan_rows(connection, row_id)? {
         row.frames.rejected = rejected.get(&row.id).copied().unwrap_or(0);
         let objectives = objectives_for(&row, read);
         if objectives.is_empty() {
@@ -345,8 +369,8 @@ fn frames_of(
     Ok(counted)
 }
 
-struct Row {
-    id: i64,
+pub(super) struct Row {
+    pub(super) id: i64,
     guid: Option<String>,
     frames: Frames,
     exposure: f64,
@@ -359,7 +383,7 @@ struct Row {
 /// wrote it for, else the rig's with its template and exposure length (the
 /// row's own, or its template's default), else the rig's with its
 /// template, else the only one with its band.
-fn objectives_for(row: &Row, read: &RigRead) -> Vec<Uuid> {
+pub(super) fn objectives_for(row: &Row, read: &RigRead) -> Vec<Uuid> {
     let parse = |value: &Option<String>| {
         value
             .as_deref()

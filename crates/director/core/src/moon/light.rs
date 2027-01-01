@@ -91,6 +91,9 @@ impl MoonlitSky {
     }
 }
 
+/// A measured sky share below this is too close to none to scale by.
+const LEAST_SKY_SHARE: f64 = 0.1;
+
 /// The Moon over one site at one instant, for any number of targets.
 #[derive(Clone, Copy)]
 pub struct SkyInstant {
@@ -154,5 +157,27 @@ impl MoonlightResponse {
     pub fn penalty(&self, sky: &MoonlitSky) -> Option<f64> {
         let dark = 1.0 + self.sky * (sky.dark_sky()? - 1.0);
         Some(1.0 + self.moonlight * sky.moonlight()? / dark)
+    }
+
+    /// The light a frame collects from the sky, in any one unit: compare two
+    /// of them. Where the rig's frames did not tell its sky from its camera,
+    /// all of their dark noise counts as sky, which gives moonlight the
+    /// smallest part. `None` when the model does not cover the sky.
+    pub fn sky_level(&self, sky: &MoonlitSky) -> Option<f64> {
+        let share = match self.sky {
+            share if share < LEAST_SKY_SHARE => 1.0,
+            share => share,
+        };
+        Some(share * sky.dark_sky()? + self.moonlight * sky.moonlight()?)
+    }
+
+    /// The moonless exposure that matches `seconds` under this sky: all of
+    /// it while the Moon is down, at any altitude. `None` when the model
+    /// does not cover a sky with the Moon up.
+    pub fn dark_equivalent(&self, sky: &MoonlitSky, seconds: f64) -> Option<f64> {
+        if sky.moon_altitude_degrees <= 0.0 {
+            return Some(seconds);
+        }
+        Some(seconds / self.penalty(sky)?)
     }
 }

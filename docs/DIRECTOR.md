@@ -701,6 +701,16 @@ Scheduler goes to the objective with its template and exposure length (a
 plan left at the template's default runs at that default), else the one
 with its template, else the one with its filter's band.
 `GET /projects/{id}/plan/progress` returns the counts.
+
+Under a narrowband objective's progress, the row also shows its accepted hours
+and their **dark-equivalent** hours: the moonless time that would match them.
+Ten hours accepted at a cost of 2× are worth five. PSF Guard predicts the value
+from where the Moon was during each frame and from
+[the rig's measured cost of moonlight](#what-moonlight-costs). It does not
+account for cloud. Accepted frames still decide when a goal is done. Frames
+whose cost is not known are left out of both values; point at the text to see
+how many. No hours appear for a comet, or for a filter with no measured cost.
+`GET /projects/{id}/plan/dark-hours` returns the hours.
 **Rigs** shows whether each rig matches the saved plan. If the project
 has a different name in the rig's database, that name appears beside the
 rig. **Add a rig** offers every
