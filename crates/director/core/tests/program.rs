@@ -63,6 +63,7 @@ fn program() -> Program {
             readout_mode: 2,
             dither_override: Some(0),
             moon: None,
+            moonlight: None,
         }],
         bindings: vec![Binding {
             goal_id: "goal".into(),

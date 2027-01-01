@@ -16,6 +16,8 @@ mod comets;
 mod dispatch;
 #[path = "geometry/meridian_overrides.rs"]
 mod meridian_overrides;
+#[path = "geometry/moonlight.rs"]
+mod moonlight;
 #[path = "geometry/priority.rs"]
 mod priority_preview;
 #[path = "geometry/quality_probe.rs"]

@@ -121,7 +121,7 @@ impl ExecutionMode {
         let moon_required = p
             .recipes
             .iter()
-            .any(|r| r.moon.as_ref().is_some_and(|m| m.enabled));
+            .any(psf_guard_director_core::program::Recipe::minds_the_moon);
         let supported = match self {
             Self::PreparedTargetV1 => {
                 p.observing_preferences.is_none() && !moon_required && supports_prepared_target(p)

@@ -46,6 +46,10 @@ impl BoundGeometry {
             request.state.now_ms,
         )
         .map_err(|e| PriorityError::Geometry(Error::Geometry(e)))?;
+        let goals = &request.assignment.goals;
+        let moonlight = self
+            .moonlight_opportunities(goals, &request.state)
+            .map_err(PriorityError::Geometry)?;
         let mut candidates = vec![];
         for goal in &request.assignment.goals {
             let resolved = self
@@ -57,20 +61,12 @@ impl BoundGeometry {
                 .map_err(|e| PriorityError::Geometry(Error::Geometry(e)))?;
             // A simple geometric quality preference, not pixel-derived quality.
             let altitude = observed.altitude_degrees.to_radians().sin().clamp(0.0, 1.0);
-            // Prefer sensitive recipes while their hard lunar windows permit
-            // them. This is the recipe's declared sensitivity, not a sky model.
-            let moon = resolved
-                .recipe
-                .moon
-                .as_ref()
-                .map_or(Ok(0.0), |p| p.aversion())
-                .map_err(|_| PriorityError::Geometry(Error::InvalidConstraints))?;
             candidates.push(Candidate {
                 goal_id: goal.id.clone(),
                 target_id: resolved.target.id.clone(),
                 policy: policies[&goal.id].clone(),
                 altitude: Some((altitude * f64::from(SCALE)).round() as u16),
-                moon_opportunity: Some((moon * f64::from(SCALE)).round() as u16),
+                moon_opportunity: Some((moonlight[&goal.id] * f64::from(SCALE)).round() as u16),
             });
         }
         priority::preview(

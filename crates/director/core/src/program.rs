@@ -191,6 +191,17 @@ pub struct Recipe {
     /// Absent in legacy programs. Older executors reject this extra field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moon: Option<crate::moon::MoonPolicy>,
+    /// What moonlight costs this recipe, and the most it may. Absent leaves
+    /// moonlight out of the choice. Older executors reject this extra field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moonlight: Option<crate::moon::rule::MoonlightRule>,
+}
+
+impl Recipe {
+    /// Whether the Moon decides when this recipe may run or comes first.
+    pub fn minds_the_moon(&self) -> bool {
+        self.moon.as_ref().is_some_and(|policy| policy.enabled) || self.moonlight.is_some()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -391,12 +402,7 @@ impl BoundProgram {
         local: LocalState,
         estimates: Estimates,
     ) -> Result<Preparation, Error> {
-        if self
-            .program
-            .recipes
-            .iter()
-            .any(|r| r.moon.as_ref().is_some_and(|p| p.enabled))
-        {
+        if self.program.recipes.iter().any(Recipe::minds_the_moon) {
             return Err(Error::InvalidLocalState);
         }
         self.validate_projection(&request.assignment)?;
@@ -607,6 +613,7 @@ pub(crate) fn validate_recipe_shape(recipe: &Recipe) -> Result<(), Error> {
             .moon
             .as_ref()
             .is_some_and(|policy| policy.validate().is_err())
+        || recipe.moonlight.is_some_and(|rule| !rule.is_valid())
     {
         return Err(Error::InvalidRecipe);
     }

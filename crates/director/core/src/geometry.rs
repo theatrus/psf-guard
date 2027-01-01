@@ -2,6 +2,7 @@
 //! This cannot widen an allocation and is not yet the production dispatch path.
 //! Darkness, conditions, durable reservation and native safety remain required.
 
+use crate::moon::rule::{Course, SkyTrack, TargetSky};
 use crate::program::BoundProgram;
 use crate::visibility::{
     altitude_windows_with_budget, meridian_windows_with_budget, AltitudeLimits, EarthOrientation,
@@ -11,6 +12,7 @@ use crate::windows::{Interval, MeridianExclusion, MAX_WINDOWS};
 use crate::{Decision, Request, State, CONTRACT_VERSION};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod moonlight;
 mod preparation;
 mod priority;
 pub use preparation::{GeometryPreparation, PreparationStart};
@@ -75,6 +77,9 @@ pub struct BoundGeometry {
     windows: BTreeMap<String, Vec<Interval>>,
     non_lunar_windows: BTreeMap<String, Vec<Interval>>,
     priorities: BTreeMap<String, u32>,
+    /// What moonlight costs each measured goal; empty when no recipe has a
+    /// moonlight rule, and the Moon then ranks by the recipes' own aversion.
+    moonlight: BTreeMap<String, Course>,
 }
 
 /// A recovery's quality probe: the goal it measures, the attempt that runs
@@ -142,6 +147,9 @@ impl BoundGeometry {
         let mut windows = BTreeMap::new();
         let mut non_lunar_windows = BTreeMap::new();
         let mut moon_track = None;
+        let mut moonlight = BTreeMap::new();
+        let mut sky_track = None;
+        let mut target_skies: BTreeMap<String, TargetSky> = BTreeMap::new();
         let mut cache: Vec<(String, AltitudeLimits, MeridianExclusion, Vec<Interval>)> = vec![];
         for (goal, allocated) in assignment.goals.iter().zip(permitted) {
             let resolved = source.resolve(&goal.id).map_err(Error::Program)?;
@@ -217,6 +225,25 @@ impl BoundGeometry {
                     .map_err(Error::Geometry)?;
                 eligible = intersect(&eligible, &lunar)?;
             }
+            if let Some(rule) = &resolved.recipe.moonlight {
+                let target = resolved.target;
+                if !target_skies.contains_key(&target.id) {
+                    let track = match sky_track.take() {
+                        Some(track) => track,
+                        None => {
+                            SkyTrack::new(constraints.rig.site, span).map_err(Error::Geometry)?
+                        }
+                    };
+                    let sky = sky_track
+                        .insert(track)
+                        .over(target)
+                        .map_err(Error::Geometry)?;
+                    target_skies.insert(target.id.clone(), sky);
+                }
+                let course = Course::new(rule, &target_skies[&target.id]);
+                eligible = intersect(&eligible, &course.windows().map_err(Error::Geometry)?)?;
+                moonlight.insert(goal.id.clone(), course);
+            }
             windows.insert(goal.id.clone(), eligible);
         }
         // Preserve objective priority first, then prefer Moon-sensitive work
@@ -259,6 +286,7 @@ impl BoundGeometry {
             windows,
             non_lunar_windows,
             priorities,
+            moonlight,
         })
     }
 
@@ -478,7 +506,10 @@ impl BoundGeometry {
         let mut narrowed = Self::allocated_request(request)?;
         for goal in &mut narrowed.assignment.goals {
             goal.eligible_windows = self.windows[&goal.id].clone();
-            goal.priority = self.priorities[&goal.id];
+        }
+        let ranked = self.rank_by_moonlight(&narrowed)?;
+        for goal in &mut narrowed.assignment.goals {
+            goal.priority = ranked.as_ref().unwrap_or(&self.priorities)[&goal.id];
         }
         Ok(narrowed)
     }
