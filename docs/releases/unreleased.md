@@ -106,3 +106,10 @@
   this. (#1437)
 - `psf-guard-cli worker-service install` stops the desktop worker that uses
   the same settings and turns off **Start worker at login**. (#1437)
+
+- PSF Studio's continuum subtraction now follows color. Under **Method**,
+  **Stars** clears red and blue stars alike from Ha and SII, and **Galaxy**
+  clears a galaxy's core and arms together while its H II regions stay. Set
+  **Strength %** if too much or too little is subtracted. Pictures you
+  already made keep **One scale** until you change **Method**.
+  [Subtract continuum from a line](../../studio/README.md#subtract-continuum-from-a-line).

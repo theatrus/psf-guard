@@ -18,6 +18,7 @@ use crate::studio_model::{
     flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, Context};
+use psf_studio_core::color::ColorContinuum;
 use psf_studio_core::tools::host::LocalHost;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -386,8 +387,37 @@ impl Studio {
             })
     }
 
-    /// Turns continuum subtraction on, with Seiza's automatic fit, or off.
-    /// It takes effect when the store is prepared again.
+    /// How the continuum follows color, or `None` with one scale for each
+    /// line or with no subtraction.
+    pub(super) fn continuum_color(&self) -> Option<ColorContinuum> {
+        let (_, settings) = self.continuum_step()?;
+        serde_json::from_value(settings["color"].clone()).ok()
+    }
+
+    /// Sets how the continuum follows color; with `None`, each line has one
+    /// scale. It takes effect when the store is prepared again.
+    pub(super) fn set_continuum_color(&mut self, color: Option<ColorContinuum>) {
+        let Some((id, settings)) = self.continuum_step() else {
+            return;
+        };
+        let mut settings =
+            crate::studio_model::filled_settings(flow_operations::EMISSION, &settings);
+        let Some(held) = settings.as_object_mut() else {
+            return;
+        };
+        match color.and_then(|color| serde_json::to_value(color).ok()) {
+            Some(color) => {
+                held.insert("color".to_string(), color);
+            }
+            None => {
+                held.remove("color");
+            }
+        }
+        self.document.set_step_settings(id, settings);
+    }
+
+    /// Turns continuum subtraction on, by star colors, or off. It takes
+    /// effect when the store is prepared again.
     pub(super) fn set_continuum(&mut self, on: bool) {
         match (on, self.continuum_step()) {
             (true, None) => {
@@ -398,9 +428,13 @@ impl Studio {
                     // with none.
                     settings: crate::studio_model::starting_settings(flow_operations::EMISSION),
                 });
-                let _ = self
+                if self
                     .document
-                    .insert_step(StageKind::Linear, usize::MAX, step);
+                    .insert_step(StageKind::Linear, usize::MAX, step)
+                    .is_ok()
+                {
+                    self.set_continuum_color(Some(ColorContinuum::default()));
+                }
             }
             (false, Some((id, _))) => {
                 self.document.remove_step(id);
@@ -3074,6 +3108,54 @@ fn marked_as_read_with_edges(
 /// calibration was asked to do ([`crate::studio_model::calibration_settings`]).
 const CALIBRATION_KEY: &str = "calibration";
 
+/// One number of [`ColorContinuum`], as its slider shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum ContinuumSetting {
+    /// In percent.
+    Strength,
+    /// In percent.
+    CoreStrength,
+    Edge,
+}
+
+impl ContinuumSetting {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Strength => "Strength %",
+            Self::CoreStrength => "Core strength %",
+            Self::Edge => "Color cutoff",
+        }
+    }
+
+    pub(super) fn range(self) -> [f64; 2] {
+        match self {
+            Self::Strength | Self::CoreStrength => {
+                ColorContinuum::STRENGTHS.map(|strength| strength * 100.0)
+            }
+            Self::Edge => ColorContinuum::EDGES,
+        }
+    }
+
+    pub(super) fn get(self, color: &ColorContinuum) -> f64 {
+        match self {
+            Self::Strength => color.strength * 100.0,
+            Self::CoreStrength => color.core_strength * 100.0,
+            Self::Edge => color.edge,
+        }
+    }
+
+    /// Sets the number, within its range and to a whole step.
+    pub(super) fn set(self, color: &mut ColorContinuum, value: f64) {
+        let [low, high] = self.range();
+        let value = value.clamp(low, high).round();
+        match self {
+            Self::Strength => color.strength = value / 100.0,
+            Self::CoreStrength => color.core_strength = value / 100.0,
+            Self::Edge => color.edge = value,
+        }
+    }
+}
+
 /// Which of `channels` have Linear steps in `now` other than those in
 /// `prepared`, both as [`Studio::all_chains`] lists them: by input,
 /// continuum subtraction, which counts for each line, and color
@@ -3276,6 +3358,29 @@ fn stars_await_separation(stars_missing: bool, any_removal: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each continuum slider sets its own number, in percent for the
+    /// strengths, and no value it can be given is refused by the run.
+    #[test]
+    fn a_continuum_slider_stays_within_what_a_run_takes() {
+        for setting in [
+            ContinuumSetting::Strength,
+            ContinuumSetting::CoreStrength,
+            ContinuumSetting::Edge,
+        ] {
+            let [low, high] = setting.range();
+            for (value, kept) in [(low - 9.0, low), (high + 9.0, high), (42.3, 42.3)] {
+                let mut color = ColorContinuum::default();
+                setting.set(&mut color, value);
+                assert_eq!(color.validate(), Ok(()), "{setting:?} {value}");
+                let kept = kept.clamp(low, high).round();
+                assert!(
+                    (setting.get(&color) - kept).abs() < 1e-9,
+                    "{setting:?} {value}"
+                );
+            }
+        }
+    }
 
     /// A plane no scene reads stays while it was read recently and the
     /// planes kept fit in memory, the most recently read first.

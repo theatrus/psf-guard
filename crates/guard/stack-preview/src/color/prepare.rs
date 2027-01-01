@@ -31,6 +31,16 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path as FsPath;
 
+/// Refuses continuum subtraction by color, which PSF Studio alone runs.
+pub(crate) fn one_scale_for_each_line(
+    config: &psf_studio_core::color::EmissionProcessing,
+) -> Result<(), String> {
+    if config.color.is_none() {
+        return Ok(());
+    }
+    Err("PSF Guard subtracts continuum at one scale for each line. Choose One scale under Method in PSF Studio, or keep the picture in PSF Studio".into())
+}
+
 pub(super) fn validate_request(request: &StackColorRequest) -> Result<(), AppError> {
     if let Some(recipe) = request.combination {
         let config = request
@@ -41,6 +51,7 @@ pub(super) fn validate_request(request: &StackColorRequest) -> Result<(), AppErr
                 AppError::BadRequest("Combined previews require emission settings".into())
             })?;
         config.validate().map_err(AppError::BadRequest)?;
+        one_scale_for_each_line(config).map_err(AppError::BadRequest)?;
         if matches!(
             (recipe, request.kind),
             (

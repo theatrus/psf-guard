@@ -5292,7 +5292,18 @@ mod tests {
             0.0,
             (red_clip, None),
         );
-        let stacks: Vec<PrepareStack> = [&ha, &red]
+        prepare_fields(folder, &[ha, red], &["ha", "red"], document)
+    }
+
+    /// Prepares a picture of the stacks `files` with continuum subtraction
+    /// on, and returns what the run reported.
+    fn prepare_fields(
+        folder: &Path,
+        files: &[PathBuf],
+        channels: &[&str],
+        document: impl FnOnce(&mut Document),
+    ) -> (Vec<String>, PathBuf) {
+        let stacks: Vec<PrepareStack> = files
             .iter()
             .map(|path| {
                 StackFile::new(channel_of_file(path).unwrap(), path)
@@ -5303,7 +5314,7 @@ mod tests {
         let mut picture = crate::studio::document_from_color_setup(
             "Field",
             &serde_json::json!({ "emission": {} }),
-            &["ha", "red"],
+            channels,
         )
         .unwrap();
         document(&mut picture);
@@ -5323,6 +5334,61 @@ mod tests {
         })
         .unwrap();
         (lines.into_inner().unwrap(), output)
+    }
+
+    /// The continuum by star colors, on stars whose Ha rises as their G
+    /// falls: the weight of G is negative, and the nebula stays.
+    #[test]
+    fn star_colors_weigh_two_stacks_under_ha() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let field = |file: &str, filter: &str, light, nebula| {
+            write_line_field(folder, file, filter, light, nebula, (None, None))
+        };
+        let ha = field("Field_Ha.xisf", "Ha", (0.25, 0.2), 0.05);
+        let red = field("Field_R.xisf", "R", (1.0, 0.0), 0.0);
+        let green = field("Field_G.xisf", "G", (1.0, -0.8), 0.0);
+        let by = |colors: &str| {
+            let color = serde_json::json!({ "color": { "colors": colors } });
+            move |document: &mut Document| {
+                let step = document
+                    .stage(crate::studio::StageKind::Linear)
+                    .steps
+                    .iter()
+                    .find(|step| step.kind.name() == crate::studio::flow_operations::EMISSION)
+                    .unwrap()
+                    .id;
+                document.set_step_settings(step, color);
+            }
+        };
+        let said = |lines: &[String]| {
+            lines
+                .iter()
+                .find(|line| line.contains("continuum:"))
+                .unwrap_or_else(|| panic!("no continuum line in {lines:#?}"))
+                .clone()
+        };
+        let three = [ha.clone(), red.clone(), green];
+        let (lines, output) = prepare_fields(folder, &three, &["ha", "red", "green"], by("stars"));
+        let words = said(&lines);
+        let weight = |of: &str| -> f64 {
+            let (_, rest) = words.split_once(of).unwrap_or_else(|| panic!("{words}"));
+            rest.split([',', ' ']).next().unwrap().parse().unwrap()
+        };
+        assert!((weight("weights R ") - 0.3125).abs() < 0.01, "{words}");
+        assert!((weight(", G ") + 0.0625).abs() < 0.01, "{words}");
+        assert!(output.exists());
+
+        // A galaxy's colors need all three stacks.
+        let (lines, _) = prepare_fields(folder, &three, &["ha", "red", "green"], by("galaxy"));
+        assert!(
+            said(&lines).contains("need the R, G and B stacks"),
+            "{lines:#?}"
+        );
+
+        // Without G, the line has one scale.
+        let (lines, _) = prepare_fields(folder, &[ha, red], &["ha", "red"], by("stars"));
+        assert!(said(&lines).contains("weights 0.2"), "{lines:#?}");
     }
 
     /// A stack with no clipping map and no saturation level has its

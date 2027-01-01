@@ -197,6 +197,32 @@ export type ContinuumFitOptions = {
 export type ContinuumMode = "automatic" | "manual" | "off";
 
 /**
+ * Whose colors continuum subtraction by color follows.
+ */
+export type ContinuumColors = "stars" | "galaxy";
+
+/**
+ * Continuum subtraction whose scale follows the color at each place
+ * ([`crate::color_continuum`]), in PSF Studio.
+ */
+export type ColorContinuum = {
+  colors: ContinuumColors;
+  /**
+   * How much of the continuum found is subtracted, in the whole picture.
+   */
+  strength: number;
+  /**
+   * A further scale for the reddest third of a galaxy, its core.
+   */
+  core_strength: number;
+  /**
+   * How many times the sky's noise a galaxy's light must reach in R, G and
+   * B for its color to be used.
+   */
+  edge: number;
+};
+
+/**
  * Aperture and sky-annulus radii in pixels on the common grid.
  */
 export type ContinuumPhotometryOptions = {
@@ -382,6 +408,11 @@ export type EmissionProcessing = {
    * Optional scientific export in calibrated physical units, independent of display amounts.
    */
   flux_calibration?: EmissionFluxCalibration | null;
+  /**
+   * Follow the color at each place, in PSF Studio. Without it, one scale
+   * fitted from field stars is used in the whole picture.
+   */
+  color?: ColorContinuum | null;
 };
 
 /**

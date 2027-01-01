@@ -1401,6 +1401,14 @@ impl Studio {
                     self.set_saturation(&channel, Some(level));
                 }
             }
+            SliderId::ContinuumColor(setting) => {
+                let range = self.slider_ranges.borrow().get(&slider).copied();
+                if let (Some(range), Some(mut color)) = (range, self.continuum_color()) {
+                    let value = range.low + (range.high - range.low) * f64::from(position);
+                    setting.set(&mut color, value);
+                    self.set_continuum_color(Some(color));
+                }
+            }
             SliderId::CropAngle => {
                 // From 45 degrees one way to 45 the other.
                 self.set_crop_fine_angle(f64::from(position) * 90.0 - 45.0);

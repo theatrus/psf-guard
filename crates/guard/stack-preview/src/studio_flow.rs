@@ -56,7 +56,12 @@ pub fn document_from_setup(
 
 /// The color processing settings a document's steps hold.
 pub fn processing_from_document(document: &Document) -> Result<StackColorProcessing, StudioError> {
-    serde_json::from_value(color_setup_from_document(document)?).map_err(refuse)
+    let processing: StackColorProcessing =
+        serde_json::from_value(color_setup_from_document(document)?).map_err(refuse)?;
+    if let Some(emission) = &processing.emission {
+        crate::color::one_scale_for_each_line(emission).map_err(refuse)?;
+    }
+    Ok(processing)
 }
 
 /// `GET /studio-documents/{id}/processing`: the current revision as
@@ -185,6 +190,20 @@ mod tests {
         );
         let back = processing_from_document(&document).unwrap();
         assert_eq!(as_json(&back), as_json(&processing));
+    }
+
+    /// A setup with it would be saved, and then refused by every preview.
+    #[test]
+    fn continuum_subtraction_by_color_is_not_made_a_setup() {
+        let mut processing = default_processing();
+        processing.emission = Some(Default::default());
+        let one_scale = document_from_processing("One scale", &processing, &SHO).unwrap();
+        assert!(processing_from_document(&one_scale).is_ok());
+
+        processing.emission.as_mut().unwrap().color = Some(Default::default());
+        let by_color = document_from_processing("Stars", &processing, &SHO).unwrap();
+        let refused = processing_from_document(&by_color).unwrap_err();
+        assert!(refused.to_string().contains("One scale"), "{refused}");
     }
 
     #[test]

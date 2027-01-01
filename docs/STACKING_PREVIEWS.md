@@ -907,7 +907,8 @@ An editor also has:
 - **Save as a Color setup**, which saves the document's steps as a Color
   processing setup that color previews can start from. It works when every
   step is one PSF Guard's color pipeline runs; otherwise the page explains
-  which step is not.
+  which step is not. Continuum subtraction must use **One scale** under
+  **Method** in PSF Studio.
 - **Delete**, which asks first and then deletes the document, its revisions,
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.

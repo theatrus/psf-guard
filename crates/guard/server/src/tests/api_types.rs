@@ -284,6 +284,8 @@ const FILES: &[(&str, &[&[Declaration]])] = &[
             declaration::<psf_studio_core::calibration::CalibrationFilters>(),
             declaration::<seiza_stacking::ContinuumFitOptions>(),
             declaration::<psf_studio_core::color::ContinuumMode>(),
+            declaration::<psf_studio_core::color::ContinuumColors>(),
+            declaration::<psf_studio_core::color::ColorContinuum>(),
             declaration::<seiza_stacking::ContinuumPhotometryOptions>(),
             declaration::<seiza_background::CorrectionMode>(),
             declaration::<seiza_stacking::EmissionFluxCalibration>(),

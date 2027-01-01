@@ -3,6 +3,8 @@
 //! and continuum.
 
 use super::*;
+use crate::studio::tools::ContinuumSetting;
+use psf_studio_core::color::{ColorContinuum, ContinuumColors};
 
 impl Studio {
     /// The head of a group of inputs, such as R, G and B or their stars.
@@ -793,9 +795,69 @@ impl Studio {
                         .children(Self::help(
                             "Subtract applies to Ha, OIII and SII together. It fits the broadband light under each line from the R, G and B stacks and adds each line without that light as an input, such as Ha line. Run tools to prepare the store with them.",
                         ))
+                        .children(on.then(|| self.continuum_color_block(cx)))
                 })
                 .children(on.then(|| self.saturation_block(channel, cx))),
         )
+    }
+
+    /// Whose colors the continuum follows, with the settings of that choice.
+    fn continuum_color_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let color = self.continuum_color();
+        let colors = color.map(|color| color.colors);
+        let choose = move |colors: Option<ContinuumColors>| {
+            move |this: &mut Self| {
+                let held = this.continuum_color().unwrap_or_default();
+                this.set_continuum_color(colors.map(|colors| ColorContinuum { colors, ..held }));
+            }
+        };
+        let choices = [
+            ("Stars", "continuum-stars", Some(ContinuumColors::Stars)),
+            ("Galaxy", "continuum-galaxy", Some(ContinuumColors::Galaxy)),
+            ("One scale", "continuum-one-scale", None),
+        ]
+        .into_iter()
+        .fold(Self::choice_row(), |row, (label, id, choice)| {
+            row.child(Self::act(label, id, colors == choice, cx, choose(choice)))
+        });
+        let shown: &[ContinuumSetting] = match colors {
+            None => &[],
+            Some(ContinuumColors::Stars) => &[ContinuumSetting::Strength],
+            Some(ContinuumColors::Galaxy) => &[
+                ContinuumSetting::Strength,
+                ContinuumSetting::CoreStrength,
+                ContinuumSetting::Edge,
+            ],
+        };
+        let sliders = color.into_iter().flat_map(|color| {
+            shown.iter().enumerate().map(move |(at, setting)| {
+                let [low, high] = setting.range();
+                let value = crate::studio::sliders::SliderValue::new(
+                    setting.label(),
+                    setting.get(&color),
+                    low,
+                    high,
+                    false,
+                );
+                (at, *setting, value)
+            })
+        });
+        column()
+            .child(Self::field("Method", choices))
+            .children(sliders.map(|(at, setting, value)| {
+                self.value_slider(value, SliderId::ContinuumColor(setting), at + 1, cx)
+            }))
+            .children(Self::help(match colors {
+                Some(ContinuumColors::Stars) => {
+                    "For nebulae. Field stars of every color set how much of two broadband stacks lies under each line: R and G under Ha and SII, G and B under OIII. Lower Strength if stars or the sky turn dark, and raise it if stars stay bright."
+                }
+                Some(ContinuumColors::Galaxy) => {
+                    "For galaxies. The core, the disk and the arms each get a fit to their own color, and the stars around the galaxy are fitted as with Stars. It needs the R, G and B stacks, with their background gradients removed. Core strength changes the reddest third alone. Color cutoff is how many times the sky's noise the galaxy must reach: lower it to follow fainter arms."
+                }
+                None => {
+                    "Each line has one scale, whatever the color. Ha and SII use the R stack alone."
+                }
+            }))
     }
 
     /// Where the input `channel`'s stack saturates, for continuum

@@ -1152,8 +1152,55 @@ fitted from the R, G and B stacks, so the line shows only its emission.
 1. Select an Ha, OIII or SII input in the tree.
 2. Under **Continuum**, click **Subtract**. The setting applies to every
    line in the picture.
-3. Click **Run tools**. PSF Studio adds each line without its continuum
+3. Under **Method**, choose how the continuum is fitted:
+   - **Stars**, for nebulae and star fields. New subtractions start with
+     it.
+   - **Galaxy**, for galaxies.
+   - **One scale**, which gives each line one scale whatever the color.
+     Pictures made before **Method** was added use it.
+4. Click **Run tools**. PSF Studio adds each line without its continuum
    as an input, such as **Ha line**.
+
+### Fit the color of the stars
+
+A red star gives a line another share of its broadband light than a blue
+star does, so one scale leaves light at some stars and dark spots at others.
+**Stars** measures field stars of every color and fits a weight for each of
+two stacks: R and G under Ha and SII, G and B under OIII. A weight may be
+negative. Without a G stack, Ha and SII use one scale from R.
+
+**Strength %** changes how much of the continuum is subtracted. Lower it if
+stars or dust turn dark, and raise it if stars stay bright.
+
+### Fit the color of a galaxy
+
+The old stars in a galaxy's core and the young stars in its arms need
+different scales. **Galaxy** finds the galaxy, splits it by color into a
+red, a middle and a blue third, and fits each to its own color. Regions
+brighter in the line than their color explains are left out of the fit, so
+the H II regions stay. Around the galaxy, the field stars' weights are used.
+
+It needs the R, G and B stacks. Remove background gradients from the line
+and from R, G and B first: a gradient changes the color of faint arms.
+
+- **Strength %** changes how much is subtracted in the whole picture.
+- **Core strength %** also scales the red third. Lower it if the core turns
+  dark.
+- **Color cutoff** is how many times the sky's noise the galaxy must reach
+  in R, G and B before its color is used. Lower it to follow fainter arms.
+  Raise it if the edge of the galaxy looks blotchy.
+
+The run's report lists the weights, how many stars were used and how much
+of their light is left. For a galaxy it also lists how the scale changes
+with color in each third. If the galaxy is too faint to fit, the report
+explains why and the line is not added.
+
+The galaxy fit follows the published method of Ogle et al. 2026
+([doi:10.3847/1538-4357/ae733a](https://doi.org/10.3847/1538-4357/ae733a)).
+Splitting the galaxy into thirds follows Photometric & Color Continuum
+Subtraction by Tim Schaeffer of the Deep Sky Collective.
+
+### Saturated stars
 
 The fit leaves out stars whose cores saturated. PSF Studio finds them in
 one of two ways:

@@ -46,6 +46,7 @@ pub mod calibration;
 pub mod catalog_install;
 pub mod channels;
 pub mod color;
+pub mod color_continuum;
 pub mod empty_edges;
 pub mod filter_sets;
 #[cfg(feature = "calibration")]

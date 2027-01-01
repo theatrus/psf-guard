@@ -38,6 +38,7 @@ mod tools;
 pub(super) use after_build::{
     named_families, requests_after_build, with_newest_sources, SourceFamily,
 };
+pub(crate) use prepare::one_scale_for_each_line;
 #[cfg(test)]
 pub(super) use prepare::{channel_card_processing, prepare_color_job};
 pub(super) use prepare::{prepare_color_job_with_mosaic_solve, reference_camera};
