@@ -1234,7 +1234,7 @@ pub fn nights_asked(
 
 /// Asks the work to stop when the request that started it is dropped, as
 /// it is when its caller hangs up or cancels.
-struct StopWhenDropped(Stop);
+pub(crate) struct StopWhenDropped(pub(crate) Stop);
 
 impl Drop for StopWhenDropped {
     fn drop(&mut self) {

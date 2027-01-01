@@ -2746,6 +2746,42 @@ gives the same numbers for the coming week, with each night's clear hours
 and the marks or forecast that set them (see [Nights](#nights)). Pick
 another rig from the list to compare sites.
 
+### What moonlight costs
+
+Under the altitude chart, a strip for each narrowband filter shows how much
+longer to expose in tonight's moonlight, on the same time axis. At 2×, two
+hours in moonlight match one hour with the Moon down. A brighter strip means a
+longer exposure. Point at the strip for the value at that time, or open
+**Moonlight by the hour** for a table. The strip covers only the time the rig
+can image the target.
+
+The values are predictions for a clear sky. They combine the Moon's position
+and phase with measurements from the rig's own frames, because the same filter
+can cost several times more at a dark site than under city light. They do not
+change what the rig shoots, and no frame is rejected because of them.
+
+To measure a filter, PSF Guard needs:
+
+- a [quality scan](SCREENING.md) of the rig's frames, which records each
+  frame's background noise;
+- a site location for the rig;
+- at least 40 scanned frames with the same exposure, gain, offset and binning,
+  not rejected;
+- at least 20 of them in moonlight, including bright moonlight on three nights
+  or more.
+
+PSF Guard uses the filter's last 12 months, and looks back up to three years
+when the last 12 months do not have enough moonlight. If a filter has dark
+frames but too few in moonlight, its cost is **estimated** from another of the
+rig's filters with the same gain, offset and binning. H-alpha, SII and OIII
+can be estimated from each other. H-beta and dual-band filters are shown only
+when measured. A filter without enough frames is listed as such, with no value.
+No value is shown when the target is below 20° or within 10° of the Moon.
+
+The Moon's brightness follows Krisciunas and Schaefer (1991).
+
+### Estimates for a rig in the plan
+
 A rig in the plan gets two estimates:
 
 - **The hours it still owes**, its goal less the frames Target Scheduler
@@ -2776,6 +2812,7 @@ A rig in the plan gets two estimates:
 | Method | Route | Body or query |
 | --- | --- | --- |
 | POST | `/projects/{id}/feasibility` | Optional `nights` (1 to 14, default 7), `center` (defaults to the saved framing's center; a rig framed on its own center is timed there), `rig_centers` (rig id to center: where the framing view has a separately framed rig now, saved or not; up to 64) and `start_ms` (default now; the first night is the one under way then). For every rig with a site: the `center` it was timed at, the applied `limits`, `nights` summaries, tonight's `curve` (five-minute samples of Sun, Moon and target altitude with the horizon at each azimuth), `availability` (each night's state, clear windows and marks, as on the night plans), `hours_needed` (the plan's goal less accepted frames) and `nights_to_complete` (at the target's hours up and available, marks and forecast counted, tonight's from `start_ms` on; nights past these count as clear; the rig's other plans are not counted); `warnings` lists rigs without a site. `400` for a `start_ms` outside 1970-01-02 to 2099-01-01; `422` until there is a center to time. |
+| POST | `/rigs/{rig}/moonlight` | `position` (`ra_degrees`, `dec_degrees`) and optional `start_ms` (default now; the night under way then). For each narrowband filter in the rig's frames: `filter_name`, `exposure_seconds`, `frames` and `moonlit_frames` the measurement used, `basis` (`measured`, or `estimated` with the filter it is estimated `from`), `response` (moonlight's share of the dark background variance, or `null` when unknown) and `penalties`: one value every `step_ms` from `start_ms`, `null` in daylight or where there is no prediction. `422` for a rig without a location. |
 | POST | `/projects/{id}/projection` | Optional `nights` (1 to 31, default 14), `start_ms` (plan from this instant; default now) and `runtime` (`auto`, the default, is each rig's own; or `target_scheduler` or `director`). One entry per rig the plan is activated on: `rig_id`, `catalog_name`, `runtime` and `outcome`. The `outcome` is `scheduled` (`completes_on`, the night the plan's last frame is planned or `null` when not within the nights, and `unscheduled`, its exposure plans that owe frames but the schedule leaves out), `done`, or `skipped` with a `reason`. For a scheduled rig, `dates`, `planned` (the plan's frames each night) and `others` (the rig's other plans scheduled while the plan owes frames, with their hours). Each entry's `notes` are the rig's night-plan warnings, and a push not yet applied. `warnings` lists rigs left out of the night plans. Writes nothing; a read-only account that may run calculations can call it. |
 
 Times come from the shared core's planning-grade Sun and Moon positions and

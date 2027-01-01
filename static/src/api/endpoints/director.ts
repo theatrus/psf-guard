@@ -563,6 +563,14 @@ export const directorApi = {
     return data.data;
   },
 
+  /** What tonight's moonlight costs each narrowband filter of a rig. */
+  getDirectorMoonlight: async (rigId: string, request: import('../types').DirectorMoonlightRequest): Promise<import('../types').DirectorMoonlight> => {
+    const api = await getApi();
+    const { data } = await api.post<ApiResponse<import('../types').DirectorMoonlight>>(`/director/v1/rigs/${encodeURIComponent(rigId)}/moonlight`, request);
+    if (!data.data) throw new Error(data.error || 'Failed to compute the cost of moonlight');
+    return data.data;
+  },
+
   /** `signal` cancels the request: the server stops measuring for it. */
   getDirectorVisibleSky: async (request: import('../types').DirectorVisibleSkyRequest, signal?: AbortSignal): Promise<import('../types').DirectorVisibleSky> => {
     const api = await getApi();

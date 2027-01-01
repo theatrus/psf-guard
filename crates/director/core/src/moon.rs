@@ -3,6 +3,8 @@
 //! module accepts evidence explicitly; it does not read clocks or devices.
 
 use serde::{Deserialize, Serialize};
+pub mod light;
+pub mod response;
 mod windows;
 pub use windows::moon_windows;
 pub(crate) use windows::{Cell as MoonCell, MoonTrack};

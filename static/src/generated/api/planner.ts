@@ -525,6 +525,23 @@ export type DirectorMoonPolicy = {
   moon_down: boolean;
 };
 
+/**
+ * How a rig's frames through one filter respond to moonlight. Both numbers
+ * are shares of the background noise of a frame taken overhead in a dark
+ * sky, as a variance: what sets how long an exposure has to be.
+ */
+export type MoonlightResponse = {
+  /**
+   * What moonlight as bright as a dark sky overhead adds.
+   */
+  moonlight: number;
+  /**
+   * The part that is sky, and so grows toward the horizon. The rest is
+   * the camera's.
+   */
+  sky: number;
+};
+
 export type DirectorNight = {
   /**
    * Local calendar date of the evening, `YYYY-MM-DD`.
@@ -1968,6 +1985,77 @@ export type DirectorRigProfileSummary = {
 export type DefaultExposures = {
   broadband: number;
   narrowband: number;
+};
+
+export type DirectorMoonlightRequest = {
+  /**
+   * The sky the rig points at.
+   */
+  position: DirectorSkyPosition;
+  /**
+   * The night under way at this instant; now when absent.
+   */
+  start_ms?: number | null;
+};
+
+/**
+ * Predicted from the Moon's place and the rig's own frames. It never says
+ * anything about a frame, and never rejects one.
+ */
+export type DirectorMoonlight = {
+  rig: DirectorIdentity;
+  start_ms: number;
+  step_ms: number;
+  /**
+   * The rig's narrowband filters, by name.
+   */
+  filters: Array<DirectorMoonlightTonight>;
+};
+
+/**
+ * Where a filter's response comes from.
+ */
+export type DirectorMoonlightBasis =
+  | { "kind": "measured" }
+  | { "kind": "estimated", from: string, };
+
+/**
+ * What moonlight costs one filter of a rig.
+ */
+export type DirectorFilterMoonlight = {
+  filter_name: string;
+  exposure_seconds: number;
+  /**
+   * Scanned frames the measurement used, and how many were moonlit.
+   */
+  frames: number;
+  moonlit_frames: number;
+  /**
+   * `None` until there are enough frames to tell.
+   */
+  response: MoonlightResponse | null;
+  basis: DirectorMoonlightBasis | null;
+};
+
+export type DirectorMoonlightTonight = {
+  /**
+   * At each step from `start_ms`, how many times longer to expose than
+   * with the Moon down. `None` while it is light, and where the model
+   * does not reach: low targets, and close to the Moon.
+   */
+  penalties: Array<number | null>;
+  filter_name: string;
+  exposure_seconds: number;
+  /**
+   * Scanned frames the measurement used, and how many were moonlit.
+   */
+  frames: number;
+  moonlit_frames: number;
+  /**
+   * `None` until there are enough frames to tell.
+   */
+  response: MoonlightResponse | null;
+  basis: DirectorMoonlightBasis | null;
 };
 
 export type DirectorMosaicPreview = {

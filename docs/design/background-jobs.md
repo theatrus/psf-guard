@@ -54,7 +54,9 @@ opens, with no click, so a request is `Viewed` unless it says
 chose in the group. A `Viewed` request waits for a person's work before
 it takes its turn, takes no guard and leases from the background share.
 The field takes those two values and no other, so a client can claim no
-more than a click gets.
+more than a click gets. The cost of moonlight
+(`POST /rigs/{rig}/moonlight`) is answered in place too, always as `Viewed`,
+and its measurement is kept until the rig's frames or scans change.
 
 ## The parts
 

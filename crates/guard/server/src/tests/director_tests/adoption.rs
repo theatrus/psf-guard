@@ -11,6 +11,7 @@ mod file_delivery;
 mod forecasts;
 mod framing;
 mod image_uploads;
+mod moonlight;
 mod mosaic;
 mod new_rig;
 mod night_overrides;
