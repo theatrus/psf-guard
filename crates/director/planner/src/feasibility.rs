@@ -4,20 +4,23 @@
 //! Planning estimates from the shared core; the rig still decides at
 //! dispatch time.
 
+use super::night_plans::{runtime_of, Runtime};
 use super::rig_availability::{NightAvailability, RigConditions};
 use super::*;
 use crate::Host;
 use psf_guard_director_core::{
+    moon::rule::MoonlightRule,
     night::{
-        night_curve, night_curve_under, night_summary, night_summary_under, Night, NightCurve,
-        NightDate, NightRequest, NightTarget, EARLIEST_START_MS, LATEST_START_MS,
+        night_curve, night_curve_under, night_summary, night_summary_under, FilterMoon, Night,
+        NightCurve, NightDate, NightRequest, NightTarget, EARLIEST_START_MS, LATEST_START_MS,
     },
     visibility::{AltitudeLimits, Horizon, IcrsPosition, Site},
-    windows::MeridianExclusion,
+    windows::{Interval, MeridianExclusion},
 };
 use psf_guard_director_meta::{
     activation::ActivatedRig,
-    plan::Goal,
+    moonlight::RigMoonlight,
+    plan::{Contribution, Goal, PlanDraft},
     preferences::SchedulingValues,
     profile::{Limits, RigProfile},
 };
@@ -220,11 +223,12 @@ pub async fn evaluate<S: Host>(
         warnings.extend(found.duplicates.iter().cloned());
         for (identity, catalog) in found.iter() {
             if let Some(binding) = store.catalog_rig(identity.id)? {
-                names.insert(binding.rig.id, (binding.rig, catalog.catalog().name.clone()));
+                let catalog = catalog.catalog();
+                names.insert(binding.rig.id, (binding.rig, catalog.name.clone(), catalog.id.clone()));
             }
         }
         let mut inputs = Vec::new();
-        for (rig_id, (rig, catalog_name)) in names {
+        for (rig_id, (rig, catalog_name, database)) in names {
             // A rig with no profile yet can still take its site's location
             // and horizon; its limits are the defaults until it has one.
             let profile = store.rig_profile(rig_id)?;
@@ -309,6 +313,15 @@ pub async fn evaluate<S: Host>(
                 let last = *dates.last().unwrap_or(&first);
                 conditions = Some(RigConditions::read(store, rig_id, &placed, first, last)?);
             }
+            // Target Scheduler has no moonlight limit, so only a rig that runs
+            // under Director loses hours to one.
+            let limited = contributions.iter().any(|c| c.template.moonlight_limit.is_some())
+                && runtime_of(store, rig_id, Some(&profile))? == Runtime::Director;
+            let moonlight = if limited {
+                super::moonlight::known(&service, store, rig_id, &database)?
+            } else {
+                None
+            };
             inputs.push(RigInput {
                 rig,
                 catalog_name,
@@ -319,6 +332,7 @@ pub async fn evaluate<S: Host>(
                 scheduling,
                 contributions,
                 accepted,
+                moonlight,
                 center: rig_center,
                 offset,
                 panels: panels_for(rig_id),
@@ -329,7 +343,7 @@ pub async fn evaluate<S: Host>(
         // night is thousands of SOFA transforms and the browser is waiting.
         use rayon::prelude::*;
         let outcomes: Vec<Result<RigFeasibility, String>> = inputs.into_par_iter().map(|input| {
-            let RigInput { rig, catalog_name, profile, placed, dates, conditions, scheduling, contributions, accepted, center, offset, panels } = input;
+            let RigInput { rig, catalog_name, profile, placed, dates, conditions, scheduling, contributions, accepted, moonlight, center, offset, panels } = input;
             let Some(site) = placed.location else {
                 return Err(format!("{catalog_name} has no location. Choose a site in Rig setup."));
             };
@@ -359,6 +373,13 @@ pub async fn evaluate<S: Host>(
             } else {
                 Horizon::FixedMinimum {}
             };
+            let owed = plan
+                .as_ref()
+                .and_then(|plan| hours_owed(plan, &contributions, &accepted, &panels));
+            let moon = match (&owed, &moonlight) {
+                (Some(owed), Some(measured)) => limited_filters(&contributions, owed, measured),
+                _ => vec![],
+            };
             let night_request = NightRequest {
                 site,
                 horizon: horizon.clone(),
@@ -366,7 +387,7 @@ pub async fn evaluate<S: Host>(
                 targets: vec![NightTarget {
                     id: "center".into(),
                     position: center,
-                    moon: vec![],
+                    moon: moon.clone(),
                 }],
                 start_ms,
                 nights,
@@ -376,31 +397,32 @@ pub async fn evaluate<S: Host>(
                 meridian_window_ms: u64::from(applied.meridian_window_minutes) * 60_000,
                 available: available.as_ref().and_then(|nights| nights.available.clone()),
             };
+            let one_night = |night_request: &NightRequest, index: u32| {
+                if let Some(name) = &comet {
+                    use psf_guard_director_core::{night::night_for_track, program::Target};
+                    let start_ms = night_request.noon_ms(index).ok_or("Missing night start")?;
+                    let span = Interval { start_ms, end_ms: start_ms + 86_400_000 };
+                    let mut path = Target { id: "center".into(), name: "Comet".into(), icrs_ra_mas: 0,
+                        icrs_dec_mas: 0, position_angle_mas: None, track: None };
+                    orbits.follow(&mut path, name, span, offset)?;
+                    let sky = skies.get(index as usize).and_then(|s| s.as_ref().ok()).map(|s| &**s);
+                    let curve = night_for_track(night_request, index, index == 0, sky, &path)
+                        .map_err(|err| format!("{name}: {err:?}"))?;
+                    return Ok::<_, String>((curve.night.clone(), (index == 0).then_some(curve)));
+                }
+                match (index, skies.get(index as usize)) {
+                    (0, Some(Ok(sky))) => night_curve_under(night_request, 0, sky)
+                        .map(|curve| (curve.night.clone(), Some(curve))),
+                    (0, _) => night_curve(night_request, 0)
+                        .map(|curve| (curve.night.clone(), Some(curve))),
+                    (_, Some(Ok(sky))) => night_summary_under(night_request, index, sky)
+                        .map(|night| (night, None)),
+                    _ => night_summary(night_request, index).map(|night| (night, None)),
+                }.map_err(|err| format!("{err:?}"))
+            };
             let computed: Vec<Result<(Night, Option<NightCurve>), _>> = (0..nights)
                 .into_par_iter()
-                .map(|index| {
-                    if let Some(name) = &comet {
-                        use psf_guard_director_core::{night::night_for_track, program::Target, windows::Interval};
-                        let start_ms = night_request.noon_ms(index).ok_or("Missing night start")?;
-                        let span = Interval { start_ms, end_ms: start_ms + 86_400_000 };
-                        let mut path = Target { id: "center".into(), name: "Comet".into(), icrs_ra_mas: 0,
-                            icrs_dec_mas: 0, position_angle_mas: None, track: None };
-                        orbits.follow(&mut path, name, span, offset)?;
-                        let sky = skies.get(index as usize).and_then(|s| s.as_ref().ok()).map(|s| &**s);
-                        let curve = night_for_track(&night_request, index, index == 0, sky, &path)
-                            .map_err(|err| format!("{name}: {err:?}"))?;
-                        return Ok::<_, String>((curve.night.clone(), (index == 0).then_some(curve)));
-                    }
-                    match (index, skies.get(index as usize)) {
-                        (0, Some(Ok(sky))) => night_curve_under(&night_request, 0, sky)
-                            .map(|curve| (curve.night.clone(), Some(curve))),
-                        (0, _) => night_curve(&night_request, 0)
-                            .map(|curve| (curve.night.clone(), Some(curve))),
-                        (_, Some(Ok(sky))) => night_summary_under(&night_request, index, sky)
-                            .map(|night| (night, None)),
-                        _ => night_summary(&night_request, index).map(|night| (night, None)),
-                    }.map_err(|err| format!("{err:?}"))
-                })
+                .map(|index| one_night(&night_request, index))
                 .collect();
             let mut nights_out = Vec::with_capacity(computed.len());
             let mut curve = None;
@@ -427,31 +449,12 @@ pub async fn evaluate<S: Host>(
                 availability.push(entry.map_or_else(NightAvailability::whole, |(_, shown)| shown));
             }
             let in_plan = !contributions.is_empty();
-            let hours_needed = plan.as_ref().and_then(|p| {
-                let mut total = 0.0;
-                for c in &contributions {
-                    let objective = p.objectives.iter().find(|o| o.id == c.objective_id)?;
-                    let frames = match c.goal_for(objective) {
-                        Goal::Hours { value } => (value * 3600.0 / c.exposure_seconds).ceil(),
-                        Goal::Frames { value } => f64::from(value),
-                    };
-                    let shot = accepted.get(&c.id);
-                    let left: f64 = if c.panel_ids.is_empty() { &panels } else { &c.panel_ids }
-                        .iter()
-                        .map(|panel| {
-                            let taken = shot.and_then(|by_panel| by_panel.get(panel)).copied().unwrap_or(0);
-                            (frames - f64::from(taken)).max(0.0)
-                        })
-                        .sum();
-                    total += left * c.exposure_seconds / 3600.0;
-                }
-                in_plan.then_some(total)
-            });
+            let hours_needed = owed.filter(|_| in_plan).map(|owed| owed.iter().sum());
             // Each night's hours up and clear; tonight's from now on, since
             // the hours already past are gone.
             let mut usable: Vec<f64> = nights_out
                 .iter()
-                .map(|n| n.targets.first().map_or(0.0, |t| t.hours_up_available))
+                .map(|n| n.targets.first().map_or(0.0, |t| t.hours_up_moon_allowed))
                 .collect();
             if let Some(tonight) = usable.first_mut() {
                 let windows = night_request.available.as_deref();
@@ -468,6 +471,22 @@ pub async fn evaluate<S: Host>(
                     * STEP_MS as f64
                     / 3_600_000.0;
                 *tonight = tonight.min(left);
+                if !moon.is_empty() && let Some(span) = nights_out.first() {
+                    let end_ms = span.noon_ms + 86_400_000;
+                    let mut from_now = night_request.clone();
+                    from_now.available = Some(
+                        from_now
+                            .available
+                            .unwrap_or_else(|| vec![Interval { start_ms: span.noon_ms, end_ms }])
+                            .into_iter()
+                            .filter(|window| window.end_ms > start_ms)
+                            .map(|window| Interval { start_ms: window.start_ms.max(start_ms), ..window })
+                            .collect(),
+                    );
+                    let (rest, _) = one_night(&from_now, 0)
+                        .map_err(|error| format!("{catalog_name}: feasibility could not be computed ({error})."))?;
+                    *tonight = rest.targets.first().map_or(0.0, |t| t.hours_up_moon_allowed);
+                }
             }
             // Between dawn and noon the night under way has ended: the count
             // starts with the coming night.
@@ -524,13 +543,77 @@ struct RigInput {
     dates: Vec<NightDate>,
     conditions: Option<RigConditions>,
     scheduling: SchedulingValues,
-    contributions: Vec<psf_guard_director_meta::plan::Contribution>,
+    contributions: Vec<Contribution>,
     /// Accepted frames by contribution, then panel.
     accepted: BTreeMap<Uuid, BTreeMap<String, u32>>,
+    /// How the rig's filters respond to moonlight, where a limit applies.
+    moonlight: Option<RigMoonlight>,
     center: IcrsPosition,
     /// The panels of the grid this rig shoots.
     panels: Vec<String>,
     offset: [i32; 2],
+}
+
+/// The hours each contribution still owes: its goal on every panel it
+/// shoots, less the accepted frames.
+fn hours_owed(
+    plan: &PlanDraft,
+    contributions: &[Contribution],
+    accepted: &BTreeMap<Uuid, BTreeMap<String, u32>>,
+    panels: &[String],
+) -> Option<Vec<f64>> {
+    let owed = |c: &Contribution| {
+        let objective = plan.objectives.iter().find(|o| o.id == c.objective_id)?;
+        let frames = match c.goal_for(objective) {
+            Goal::Hours { value } => (value * 3600.0 / c.exposure_seconds).ceil(),
+            Goal::Frames { value } => f64::from(value),
+        };
+        let shot = accepted.get(&c.id);
+        let panels = if c.panel_ids.is_empty() {
+            panels
+        } else {
+            &c.panel_ids
+        };
+        let left: f64 = panels
+            .iter()
+            .map(|panel| {
+                let taken = shot
+                    .and_then(|by_panel| by_panel.get(panel))
+                    .copied()
+                    .unwrap_or(0);
+                (frames - f64::from(taken)).max(0.0)
+            })
+            .sum();
+        Some(left * c.exposure_seconds / 3600.0)
+    };
+    contributions.iter().map(owed).collect()
+}
+
+/// What the filters that still owe hours ask of the Moon. Empty when one of
+/// them shoots whatever the Moon does, as it can use every hour.
+fn limited_filters(
+    contributions: &[Contribution],
+    owed: &[f64],
+    measured: &RigMoonlight,
+) -> Vec<FilterMoon> {
+    let moon: Vec<FilterMoon> = contributions
+        .iter()
+        .zip(owed)
+        .filter(|(_, hours)| **hours > 0.0)
+        .map(|(c, _)| FilterMoon {
+            policy: c.template.moon.clone().unwrap_or_default(),
+            moonlight: measured
+                .response(&c.template.filter_name)
+                .map(|response| MoonlightRule {
+                    response,
+                    limit: c.template.moonlight_limit,
+                }),
+        })
+        .collect();
+    if moon.iter().any(FilterMoon::allows_any_moon) {
+        return vec![];
+    }
+    moon
 }
 
 /// How many nights until `needed` hours are shot: each night gives its

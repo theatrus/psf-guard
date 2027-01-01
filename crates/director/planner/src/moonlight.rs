@@ -24,11 +24,12 @@ use psf_guard_director_core::{
     night::{NightDate, EARLIEST_START_MS, LATEST_START_MS},
     visibility::{IcrsPosition, Site},
 };
+use psf_guard_director_meta::moonlight::{FilterResponse, RigMoonlight};
 use psf_stacking::concurrency::{plan_workers, ComputePool, Priority, Stop};
 use psf_stacking::ids::{DatabaseId, ImageId};
 use rayon::prelude::*;
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How often waiting work looks for a person's work to end.
@@ -132,7 +133,18 @@ struct Evidence {
 
 /// The measurements kept across requests, one per catalog.
 #[derive(Default)]
-pub struct Kept(Mutex<HashMap<DatabaseId, KeptMeasurement>>);
+pub struct Kept {
+    measurements: Mutex<HashMap<DatabaseId, KeptMeasurement>>,
+    /// Rigs being measured for their program now.
+    running: Mutex<BTreeSet<Uuid>>,
+}
+
+impl Kept {
+    fn running(&self) -> MutexGuard<'_, BTreeSet<Uuid>> {
+        // A poisoned lock still holds a usable set.
+        self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 struct KeptMeasurement {
     evidence: Evidence,
@@ -411,7 +423,7 @@ pub fn filter_responses<S: Host>(
         Error::Internal
     };
     let evidence = evidence(&connection, &noise, site).map_err(failed)?;
-    let kept = &service.moonlight.0;
+    let kept = &service.moonlight.measurements;
     if let Some(known) = kept.lock().unwrap_or_else(|e| e.into_inner()).get(&id)
         && known.evidence == evidence
     {
@@ -441,6 +453,119 @@ pub fn filter_responses<S: Host>(
     Ok(found)
 }
 
+/// What is known now of how the rig's filters respond to moonlight: the last
+/// measurement of its database since the server started, else the saved one.
+/// Nothing is measured here.
+pub(crate) fn known(
+    service: &Service,
+    store: &MetaStore,
+    rig: Uuid,
+    database: &DatabaseId,
+) -> Result<Option<RigMoonlight>, Error> {
+    let kept = &service.moonlight.measurements;
+    let latest = kept
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(database)
+        .map(|known| known.filters.clone());
+    match latest {
+        Some(filters) => Ok(Some(saved(&filters, now_ms()))),
+        None => Ok(store.rig_moonlight(rig)?),
+    }
+}
+
+/// How long a saved measurement serves the rig's program. One more night of
+/// frames barely moves it, and a new one makes the rig take a new program.
+const SAVED_FOR_MS: u64 = 24 * 3_600_000;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// What the rig's program uses of a measurement.
+fn saved(filters: &[FilterMoonlight], measured_at_ms: u64) -> RigMoonlight {
+    RigMoonlight {
+        measured_at_ms,
+        filters: filters
+            .iter()
+            .filter_map(|filter| {
+                Some(FilterResponse {
+                    filter_name: filter.filter_name.clone(),
+                    response: filter.response?,
+                })
+            })
+            .collect(),
+    }
+}
+
+/// Measure the rig again for its program, beside the request, when one of
+/// its activated plans has a moonlight limit and the saved measurement is
+/// missing or old. A program issued before the first measurement ends has no
+/// moonlight rules; the rig's next check-in reports the new one.
+pub(crate) fn remeasure_when_due<S: Host>(
+    state: &Arc<S>,
+    service: &Arc<Service>,
+    rig: Uuid,
+    catalog_id: Uuid,
+) {
+    if !service.moonlight.running().insert(rig) {
+        return;
+    }
+    let (state, service) = (state.clone(), service.clone());
+    tokio::spawn(async move {
+        if let Err(error) = remeasure(&state, &service, rig, catalog_id).await {
+            tracing::warn!(?error, %rig, "the rig's moonlight was not measured");
+        }
+        service.moonlight.running().remove(&rig);
+    });
+}
+
+async fn remeasure<S: Host>(
+    state: &Arc<S>,
+    service: &Arc<Service>,
+    rig: Uuid,
+    catalog_id: Uuid,
+) -> Result<(), Error> {
+    let due = move |store: &MetaStore| {
+        let limited = store
+            .activations_for_rig(rig)?
+            .iter()
+            .flat_map(|activation| &activation.rigs)
+            .filter(|entry| entry.rig_id == rig)
+            .any(|entry| entry.plans.iter().any(|p| p.moonlight_limit.is_some()));
+        let old = store
+            .rig_moonlight(rig)?
+            .is_none_or(|saved| now_ms().saturating_sub(saved.measured_at_ms) > SAVED_FOR_MS);
+        if !limited || !old {
+            return Ok(None);
+        }
+        let profile = store.rig_profile(rig)?;
+        Ok::<_, Error>(store.rig_site(rig, profile.as_ref())?.location)
+    };
+    let Some(site) = service.clone().with_reader(due).await? else {
+        return Ok(());
+    };
+    let catalogs = state.all_databases();
+    let Some(catalog) = identified_catalogs(&catalogs, service.instance_id)
+        .get(catalog_id)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let filters = {
+        let (state, service) = (state.clone(), service.clone());
+        blocking(move || filter_responses(&*state, &service, &catalog, site, &Stop::new()))
+            .await??
+    };
+    let measured = saved(&filters, now_ms());
+    service
+        .clone()
+        .with_writer(move |store| Ok(store.save_rig_moonlight(rig, &measured)?))
+        .await
+}
+
 /// Tonight's cost of moonlight for each narrowband filter of a rig, for one
 /// place in the sky.
 pub async fn tonight<S: Host>(
@@ -455,10 +580,7 @@ pub async fn tonight<S: Host>(
     {
         return Err(Error::Invalid.into());
     }
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let asked_ms = request.start_ms.unwrap_or(now_ms);
+    let asked_ms = request.start_ms.unwrap_or_else(now_ms);
     if !(EARLIEST_START_MS..=LATEST_START_MS).contains(&asked_ms) {
         return Err(Error::Invalid.into());
     }

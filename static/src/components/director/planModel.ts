@@ -1,4 +1,5 @@
 import type { DirectorContribution, DirectorObjectiveProgress, DirectorRigProgress, DirectorGoal, DirectorLibraryTemplate, DirectorMoonPolicy, DirectorLayout, DirectorMosaic, DirectorObjective, DirectorPlanDraft, DirectorRigProfileSummary, DirectorTemplate, DirectorTemplateChoice, DirectorFramingDraft} from '../../api/types';
+import { moonlightLimitProblem } from './moonPolicy';
 import { gridLayout, layoutCells, panelLabel } from './mosaicLayout';
 import { layoutOf } from './framingModel';
 
@@ -46,10 +47,24 @@ export function libraryFor(bandpassId: string, library: DirectorLibraryTemplate[
   return library.filter(template => template.bandpass.id === bandpassId);
 }
 
+/** A choice with this moonlight limit; none is left out, as the server
+ *  sends it, so a plan without limits compares equal to its saved copy. */
+export function withMoonlightLimit(choice: DirectorTemplateChoice, limit: number | null | undefined): DirectorTemplateChoice {
+  const next = { ...choice };
+  delete next.moonlight_limit;
+  return limit == null ? next : { ...next, moonlight_limit: limit };
+}
+
+/** A rig's own template, keeping the limit the plan had: Target Scheduler
+ *  has nowhere to store one. */
+export function ownChoice(template: DirectorTemplate, before: DirectorTemplateChoice | undefined): DirectorTemplateChoice {
+  return withMoonlightLimit(choiceFrom(template), before?.moonlight_limit);
+}
+
 /** A library template as a plan binds to it: by its library GUID and its
  *  settings, with no row id, since the rig database has no such row yet. */
 export function libraryChoice(template: DirectorLibraryTemplate): DirectorTemplateChoice {
-  return { template_guid: template.id, template_id: null, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon, dither_every: template.dither_every ?? null };
+  return withMoonlightLimit({ template_guid: template.id, template_id: null, name: template.name, filter_name: template.filter_name, gain: template.gain, offset: template.offset, bin: template.bin, readout_mode: template.readout_mode, moon: template.moon, dither_every: template.dither_every ?? null }, template.moonlight_limit);
 }
 
 export function newLibraryContribution(objective: DirectorObjective, rig: DirectorRigProfileSummary, template: DirectorLibraryTemplate): DirectorContribution {
@@ -91,7 +106,7 @@ export function bindOwnTemplates(plan: DirectorPlanDraft, templatesByRig: Record
     const twin = ownTwin(contribution.template, templatesByRig[contribution.rig_id] ?? []);
     if (!twin) return contribution;
     changed = true;
-    return { ...contribution, template: choiceFrom(twin) };
+    return { ...contribution, template: ownChoice(twin, contribution.template) };
   });
   return changed ? { ...plan, contributions } : plan;
 }
@@ -245,6 +260,8 @@ export function planProblem(plan: DirectorPlanDraft): string | null {
   }
   for (const contribution of plan.contributions) {
     if (!(contribution.exposure_seconds > 0)) return 'Every rig exposure must be above zero seconds.';
+    const limit = moonlightLimitProblem(contribution.template.moonlight_limit);
+    if (limit) return limit;
   }
   return null;
 }

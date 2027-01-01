@@ -60,6 +60,12 @@ pub struct TemplateChoice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub dither_every: Option<u32>,
+    /// Skip the template's exposures while moonlight makes them cost more
+    /// than this many times the moonless exposure. Director applies it;
+    /// Target Scheduler has no such setting. Absent sets no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub moonlight_limit: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -194,6 +200,9 @@ pub(crate) fn validate_plan(plan: &PlanDraft) -> Result<(), Error> {
             || template.filter_name.is_empty()
             || template.template_id.is_some_and(|id| id <= 0)
             || template.bin.is_some_and(|bin| bin <= 0)
+            || template
+                .moonlight_limit
+                .is_some_and(|limit| !psf_guard_director_core::moon::rule::limit_is_valid(limit))
             || template
                 .moon
                 .as_ref()

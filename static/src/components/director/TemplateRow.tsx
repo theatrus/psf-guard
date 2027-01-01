@@ -14,6 +14,7 @@ interface Props {
     readout_mode: number | null;
     dither_every?: number | null;
     moon?: DirectorMoonPolicy;
+    moonlight_limit?: number | null;
   };
   rig?: boolean;
   dirty: boolean;
@@ -33,7 +34,9 @@ export default function TemplateRow({ name, filter, note, seconds, camera, rig, 
   const id = useId();
   const { gain, offset, bin, readout_mode: mode, dither_every: every, moon } = camera;
   const settings = [gain != null && `Gain ${gain}`, offset != null && `Offset ${offset}`, mode != null && `Readout ${mode}`].filter(Boolean);
-  const moonText = !moon?.enabled ? 'Off' : moon.moon_down ? 'Down' : `${moon.separation_degrees}°`;
+  const limit = camera.moonlight_limit != null && `${camera.moonlight_limit}×`;
+  const avoidance = moon?.enabled && (moon.moon_down ? 'Down' : `${moon.separation_degrees}°`);
+  const moonText = [avoidance, limit].filter(Boolean).join(', ') || 'Off';
   const label = name || 'template';
   return <li className={`template-row${dirty ? ' is-dirty' : ''}`}>
     <div className="template-summary">

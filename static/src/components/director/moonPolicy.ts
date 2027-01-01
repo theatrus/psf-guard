@@ -6,6 +6,13 @@ export const defaultMoonPolicy = (): DirectorMoonPolicy => ({
   relax_max_altitude_degrees: 5, moon_down: false,
 });
 
+/** Where a new moonlight limit starts: three times the exposure. */
+export const DEFAULT_MOONLIGHT_LIMIT = 3;
+
+export function moonlightLimitProblem(limit: number | null | undefined): string | null {
+  return limit == null || (limit >= 1.1 && limit <= 100) ? null : 'A moonlight limit must be between 1.1 and 100 times the exposure.';
+}
+
 export function moonProblem(moon: DirectorMoonPolicy | undefined): string | null {
   if (!moon) return null;
   const bounded = (value: number, low: number, high: number) => Number.isFinite(value) && value >= low && value <= high;

@@ -36,6 +36,12 @@ pub struct ExposureTemplate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub dither_every: Option<u32>,
+    /// Skip the template's exposures while moonlight makes them cost more
+    /// than this many times the moonless exposure. Director applies it;
+    /// Target Scheduler has no such setting. Absent sets no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub moonlight_limit: Option<f64>,
     pub updated_at_ms: u64,
 }
 
@@ -72,6 +78,9 @@ pub(crate) fn validate_template(template: &ExposureTemplate) -> Result<(), Error
         || template
             .dither_every
             .is_some_and(|value| value > MAX_DITHER_EVERY)
+        || template
+            .moonlight_limit
+            .is_some_and(|limit| !psf_guard_director_core::moon::rule::limit_is_valid(limit))
         || template
             .moon
             .as_ref()

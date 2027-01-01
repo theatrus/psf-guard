@@ -71,6 +71,10 @@ export type ActivatedPlan = {
    * edited. Absent in records written before it was kept.
    */
   intent?: PlanIntent;
+  /**
+   * The contribution's moonlight limit as activated.
+   */
+  moonlight_limit?: number;
 };
 
 export type ActivatedRig = {
@@ -1281,6 +1285,12 @@ export type DirectorTemplateChoice = {
    * template activation writes, to the project or Director Session.
    */
   dither_every?: number | null;
+  /**
+   * Skip the template's exposures while moonlight makes them cost more
+   * than this many times the moonless exposure. Director applies it;
+   * Target Scheduler has no such setting. Absent sets no limit.
+   */
+  moonlight_limit?: number | null;
 };
 
 /**
@@ -3087,6 +3097,12 @@ export type DirectorLibraryTemplate = {
    * Session's under Director.
    */
   dither_every?: number | null;
+  /**
+   * Skip the template's exposures while moonlight makes them cost more
+   * than this many times the moonless exposure. Director applies it;
+   * Target Scheduler has no such setting. Absent sets no limit.
+   */
+  moonlight_limit?: number | null;
   updated_at_ms: number;
 };
 

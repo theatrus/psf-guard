@@ -17,6 +17,12 @@
   narrowband filter in extra exposure time. The values are measured from your
   rig's own scanned frames, so they match your site, camera and filters.
 
+- On a rig that Director schedules, you can
+  [skip a filter while moonlight costs too much](../DIRECTOR.md#limit-what-moonlight-costs),
+  such as more than 3× the exposure. Limits are off until you set one. They need
+  a Director plugin that supports them: an older plugin starts no new work from
+  a plan with a limit.
+
 - Color previews and PSF Studio can combine
   [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),
   such as 1×1 H-alpha with 2×2 OIII.

@@ -20,6 +20,7 @@ pub mod framing;
 pub mod inbox;
 pub mod liveness;
 pub mod merge;
+pub mod moonlight;
 pub mod night_availability;
 pub mod night_forecast;
 pub mod night_override;

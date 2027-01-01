@@ -196,6 +196,7 @@ pub async fn request<S: Host>(
             let (hash, profile) = credential(&headers)?;
             let catalogs = state.all_databases();
             let orbits = super::comet_track::CometOrbits::load(state.astrometry());
+            super::moonlight::remeasure_when_due(&state, &service, rig, input.catalog_id);
             service
                 .clone()
                 .with_writer(move |store| {

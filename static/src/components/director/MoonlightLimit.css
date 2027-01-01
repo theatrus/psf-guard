@@ -1,0 +1,3 @@
+.moonlight-limit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
+.moonlight-limit label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.moonlight-limit input[type='number'] { width: 70px; flex: none; }
