@@ -1117,7 +1117,8 @@ fn requires_write(method: &Method, path: &str, can_compute: bool) -> bool {
         || path.contains("/stack-previews")
         || path == "/astrometry/catalogs/validate"
         || path == "/director/v1/night-plans"
-        || (path.starts_with("/director/v1/projects/") && path.ends_with("/projection")))
+        || (path.starts_with("/director/v1/projects/") && path.ends_with("/projection"))
+        || (path.starts_with("/director/v1/rigs/") && path.ends_with("/moonlight")))
 }
 
 pub fn api_path(path: &str) -> &str {
@@ -1547,6 +1548,12 @@ mod tests {
         assert!(!requires_write(
             &Method::POST,
             "/director/v1/projects/x/projection",
+            true
+        ));
+        // What moonlight costs a rig is worked out from its frames.
+        assert!(!requires_write(
+            &Method::POST,
+            "/director/v1/rigs/x/moonlight",
             true
         ));
         // Fetch now sends a site's location to a provider: an editor's.

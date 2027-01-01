@@ -12,6 +12,7 @@
 //! workers, and the measurement is kept until the frames change.
 
 use super::feasibility::{FeasibilityError, DARK_BELOW_DEGREES, STEP_MS};
+use super::visible_sky::StopWhenDropped;
 use super::*;
 use crate::host::{FrameNoise, Host};
 use psf_guard_director_core::{
@@ -23,7 +24,7 @@ use psf_guard_director_core::{
     night::{NightDate, EARLIEST_START_MS, LATEST_START_MS},
     visibility::{IcrsPosition, Site},
 };
-use psf_stacking::concurrency::{plan_workers, ComputePool, Priority};
+use psf_stacking::concurrency::{plan_workers, ComputePool, Priority, Stop};
 use psf_stacking::ids::{DatabaseId, ImageId};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -131,7 +132,12 @@ struct Evidence {
 
 /// The measurements kept across requests, one per catalog.
 #[derive(Default)]
-pub struct Kept(Mutex<HashMap<DatabaseId, (Evidence, Arc<Vec<FilterMoonlight>>)>>);
+pub struct Kept(Mutex<HashMap<DatabaseId, KeptMeasurement>>);
+
+struct KeptMeasurement {
+    evidence: Evidence,
+    filters: Arc<Vec<FilterMoonlight>>,
+}
 
 /// Frames one fit may compare: one filter with one set of camera settings.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -388,12 +394,14 @@ fn evidence(
 }
 
 /// How each narrowband filter in `catalog` responds to moonlight at `site`,
-/// kept from the last request while its frames are the same.
+/// kept from the last request while its frames are the same. `stop` is asked
+/// for once the caller has gone.
 pub fn filter_responses<S: Host>(
     state: &S,
     service: &Service,
     catalog: &Arc<dyn Catalog>,
     site: Site,
+    stop: &Stop,
 ) -> Result<Arc<Vec<FilterMoonlight>>, Error> {
     let noise = catalog.frame_noise();
     let id = catalog.catalog().id.clone();
@@ -404,16 +412,18 @@ pub fn filter_responses<S: Host>(
     };
     let evidence = evidence(&connection, &noise, site).map_err(failed)?;
     let kept = &service.moonlight.0;
-    if let Some((known, found)) = kept.lock().unwrap_or_else(|e| e.into_inner()).get(&id)
-        && *known == evidence
+    if let Some(known) = kept.lock().unwrap_or_else(|e| e.into_inner()).get(&id)
+        && known.evidence == evidence
     {
-        return Ok(found.clone());
+        return Ok(known.filters.clone());
     }
-    let (filters, frames) = read_frames(&connection, &noise).map_err(failed)?;
     drop(connection);
-    if !state.wait_for_interactive_work(NAP, |_| {}) {
+    let running = state.wait_for_interactive_work_unless(NAP, || stop.requested(), |_| {});
+    if !running || stop.requested() {
+        tracing::debug!(catalog = %id, "moonlight left unmeasured: its request has gone");
         return Err(Error::Internal);
     }
+    let (filters, frames) = read_frames(&catalog.catalog().reader(), &noise).map_err(failed)?;
     let budget = plan_workers(None, &state.worker_policy(), Priority::Viewed, None);
     let lease = state.lease_workers(Priority::Viewed, budget.workers);
     let pool = ComputePool::take("moonlight", lease.workers).map_err(|error| {
@@ -421,9 +431,13 @@ pub fn filter_responses<S: Host>(
         Error::Internal
     })?;
     let found = Arc::new(pool.install(|| responses(filters, frames, site)));
-    kept.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, (evidence, found.clone()));
+    kept.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        id,
+        KeptMeasurement {
+            evidence,
+            filters: found.clone(),
+        },
+    );
     Ok(found)
 }
 
@@ -481,7 +495,9 @@ pub async fn tonight<S: Host>(
         .start_ms;
     let filters = match catalog {
         Some(catalog) => {
-            blocking(move || filter_responses(&state, &service, &catalog, site)).await??
+            let stop = Stop::new();
+            let _gone = StopWhenDropped(stop.clone());
+            blocking(move || filter_responses(&state, &service, &catalog, site, &stop)).await??
         }
         None => Arc::default(),
     };

@@ -55,7 +55,7 @@ function Strip({ rig, view }: { rig: DirectorRigFeasibility; view: DirectorMoonl
     {drawn.length > 0 && <svg className="moonlight-strip" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img"
       aria-label={`Exposure needed in tonight's moonlight at ${rig.catalog_name}`} onPointerMove={point} onPointerLeave={() => setPointed(null)}>
       <text className="reading" x={PAD.left} y={HEAD - 5}>{pointed === null ? 'Exposure needed in moonlight (1× with the Moon down)'
-        : `${clock(pointed)}  ${drawn.flatMap(row => { const step = at(row, pointed); return step ? [`${row.filter.filter_name} ${times(step.penalty)}`] : []; }).join('  ')}`}</text>
+        : [clock(pointed), ...drawn.flatMap(row => { const step = at(row, pointed); return step ? [`${row.filter.filter_name} ${times(step.penalty)}`] : []; })].join(' · ')}</text>
       {drawn.map((row, index) => <g key={row.filter.filter_name} transform={`translate(0 ${HEAD + index * ROW})`}>
         {row.steps.map(step => <rect key={step.t} className="cost" x={x(step.t)} y={1} height={ROW - 3}
           width={x(step.t + view.step_ms) - x(step.t)} fillOpacity={strength(step.penalty)} />)}
