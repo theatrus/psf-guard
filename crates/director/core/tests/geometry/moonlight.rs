@@ -158,6 +158,33 @@ fn a_night_past_every_limit_waits_for_the_moon() {
 }
 
 #[test]
+fn work_that_opens_again_by_day_still_waits_for_the_moon() {
+    let (mut program, mut request, mut constraints) =
+        night(rule(H_ALPHA, Some(1.1)), rule(OIII, Some(1.1)));
+    // The assignment outlasts the night, and the Moon sets after dawn.
+    let expires = DUSK + 24 * HOUR;
+    program.assignment.expires_at_ms = expires;
+    for goal in &mut program.assignment.goals {
+        goal.eligible_windows = vec![interval(DUSK, expires)];
+    }
+    constraints.rig.orientation.valid_until_ms = expires + HOUR;
+    request.assignment = program.assignment.clone();
+    request.state.now_ms = DAWN - HOUR;
+    let geometry = compile(program, &request, constraints.clone()).unwrap();
+    let windows = geometry.windows("oiii").unwrap();
+    assert!(windows.iter().any(|window| window.start_ms > DAWN));
+    let mut waits = |now_ms| {
+        request.state.now_ms = now_ms;
+        match geometry.evaluate(&request, &constraints).unwrap() {
+            Decision::Wait { reason } => reason,
+            other => panic!("expected a wait: {other:?}"),
+        }
+    };
+    assert_eq!(waits(DAWN - HOUR), "moon_avoidance");
+    assert_eq!(waits(DAWN - 1), "observing_night_window_too_short");
+}
+
+#[test]
 fn a_program_without_moonlight_rules_keeps_its_wire_form_and_order() {
     let (program, request, constraints) = night(None, None);
     let written = serde_json::to_string(&program).unwrap();

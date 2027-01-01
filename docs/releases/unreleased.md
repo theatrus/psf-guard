@@ -27,6 +27,9 @@
   a Director plugin that supports them: an older plugin starts no new work from
   a plan with a limit.
 
+- When the Moon rules out the rest of a plan until dawn, the night forecast
+  now gives the Moon as the reason instead of **Nothing fits**.
+
 - Color previews and PSF Studio can combine
   [channels of different binning](../STACKING_PREVIEWS.md#combine-channels-of-different-binning),
   such as 1×1 H-alpha with 2×2 OIII.
