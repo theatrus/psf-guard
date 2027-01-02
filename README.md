@@ -23,23 +23,15 @@ Scheduler plans and reviewed grades.
 · **[Repository guides](docs/README.md)**
 · **[Report an issue](https://github.com/theatrus/psf-guard/issues)**
 
-## New in 0.17
+## New in 0.18
 
-**PSF Guard** compares each night’s forecast with the frames you captured
-by target and filter. Check where time went between exposures, then use
-[coverage and rejection maps](docs/STACKING_PREVIEWS.md#coverage-and-rejection-maps)
-to see which parts of a stack have fewer samples. If several rigs captured
-the same field, [fuse their stacks](docs/STACKING_PREVIEWS.md#fuse-projects-of-several-rigs)
-without moving frames or grades between databases.
+[Plan narrowband exposures around moonlight](docs/DIRECTOR.md#what-moonlight-costs),
+[find frames with a query](docs/QUERY.md) and [show finished pictures on the Sky](docs/SKY_COVERAGE.md#show-a-finished-picture).
+Guard and Studio can combine channels with different binning, save partial
+mosaics and subtract continuum based on star or galaxy colors.
 
-**PSF Studio** can [combine lights from several telescopes](studio/README.md#stack-lights-from-several-telescopes),
-process foreground dust separately and [make a video](studio/README.md#make-a-fly-through-video)
-of a flight through your picture or the steps you took to process it.
-
-> **Before you upgrade**, back up your planning database if you might return
-> to 0.16. It cannot open the upgraded database. Read the
-> [0.17 release notes](docs/releases/v0.17.0.md) for backup steps, worker
-> updates and changes to collaboration target names.
+Read the [0.18 release notes](docs/releases/v0.18.0.md) before updating remote
+workers or setting a moonlight limit in Director.
 
 ![PSF Studio with the layers of a narrowband picture and the Adjustment menu](docs/screenshots/studio-015.jpg)
 
@@ -178,7 +170,7 @@ also offers a custom destination path. See
 For new Target Scheduler databases, choose **Settings → Databases & rigs → New / import → Import
 from Target Scheduler** to import the database and set up sync.
 
-Your current direct Target Scheduler connection keeps working in 0.17,
+Your current direct Target Scheduler connection keeps working in 0.18,
 including saving grades and plans. Direct access is deprecated, and PSF Guard does
 not automatically replace it. For a new setup, import the database into a
 PSF Guard catalog and keep the source connected, or use PSF Guard Sync.

@@ -1,5 +1,53 @@
 [
   {
+    "version": "0.18.0",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Update remote workers",
+        "body": "Update workers to match the server for stacking. Older workers can still run processing tools."
+      },
+      {
+        "title": "Before you set a moonlight limit",
+        "body": "Update the Director plugin first. Older plugins start no new work from plans with limits. Limits are off by default."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Plan around moonlight",
+        "body": "Open Visibility to see how much longer each narrowband filter needs tonight. Exposures shows what your accepted hours would yield under a dark sky."
+      },
+      {
+        "title": "Find unusual frames",
+        "body": "Choose View → Advanced query in the grid or Sequence. Compare frames with the median for a filter and share the results by URL."
+      },
+      {
+        "title": "Show finished pictures on the Sky",
+        "body": "Add a picture from Studio or a JPEG, PNG or TIFF file to a project. Save PNG includes the pictures and stacks you see."
+      },
+      {
+        "title": "Combine different binning",
+        "body": "Use 1×1 H-alpha with 2×2 OIII from the same telescope in a color preview or in Studio."
+      },
+      {
+        "title": "Save partial mosaics",
+        "body": "Guard and Studio can build a mosaic from two or more contributing panels. Check the missing panels before reusing crops and masks."
+      },
+      {
+        "title": "Subtract continuum by color",
+        "body": "Choose Stars or Galaxy under Method in Guard or Studio. Existing pictures and previews keep One scale."
+      },
+      {
+        "title": "Process new stacks automatically",
+        "body": "Save a View processing setup and click Make default in Settings → Presets → Processing setups. Existing stacks keep their processing."
+      },
+      {
+        "title": "Show each edit in Studio",
+        "body": "Steps videos can show masks, slider changes and the difference after RGB calibration or background extraction."
+      }
+    ]
+  },
+  {
     "version": "0.17.0",
     "deprecations": [],
     "upgradeNotes": [
