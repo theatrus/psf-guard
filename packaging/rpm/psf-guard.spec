@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.17.0
+Version:        0.18.0
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,10 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Fri Jan 01 2027 Yann Ramin <github@theatr.us> - 0.18.0-1
+- Plan narrowband exposures around moonlight and search frames with queries.
+- Combine channels with different binning and save partial mosaics.
+
 * Sun Dec 27 2026 Yann Ramin <github@theatr.us> - 0.17.0-1
 - Combine stacks from several rigs and compare captures with night forecasts
 - Add coverage and rejection maps, Gaia DR4 color calibration and Studio video
